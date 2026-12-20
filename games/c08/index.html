@@ -1,0 +1,3151 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>&#8203;</title>
+<style>
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #88c4e8;
+    touch-action: none;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // CONSTANTS & DETERMINISTIC PRNG
+  // =========================================================================
+  const LOGICAL_W = 1366;
+  const LOGICAL_H = 1024;
+  const MARGIN_X = 160;
+  const TOWER_SPAN_W = LOGICAL_W - MARGIN_X * 2; // 1046 px
+  const TIER_STEP = 256; // 4 tiers per 1024 px vertical screen
+  const BASE_SEA_THICKNESS = 220;
+  const INITIAL_TIERS = 120; // 30,720 px initial tower height
+  const MAX_SINK_LIMIT = 110;
+  const JUMPER_HEIGHT = 128; // 2x large scale so legs, knees, ankles & soles read unmistakably
+  const SCARF_SEGMENTS = 8;
+  const SCARF_SEG_LEN = 15.5;
+  const GRAVITY = 1480;
+  const MAX_FALL_SPEED = 1900;
+  const CYCLE_DURATION = 240; // 4 stages x 60s
+  const MAX_CHARGE = 8;
+  const MAX_CHARGE_MOTES = 48; // 6 per charge stage
+  const MAX_DEW = 30;
+  const MAX_CONDENSE = 5;
+  const PARTICLE_POOL_SIZE = 400;
+  const DISTANT_CLOUD_COUNT = 24; // 3 parallax layers x 8 faint small distant clouds
+  const MOTE_COUNT = 80;
+  const STAR_COUNT = 90;
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const rng = mulberry32(20261221);
+  const bgRng = mulberry32(9876543);
+
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (e0, e1, x) => {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+
+  function lerpRGB(c1, c2, t) {
+    return [
+      c1[0] + (c2[0] - c1[0]) * t,
+      c1[1] + (c2[1] - c1[1]) * t,
+      c1[2] + (c2[2] - c1[2]) * t
+    ];
+  }
+
+  function rgbStr(c, alpha = 1) {
+    const r = Math.round(clamp(c[0], 0, 255));
+    const g = Math.round(clamp(c[1], 0, 255));
+    const b = Math.round(clamp(c[2], 0, 255));
+    return alpha >= 0.999 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${clamp(alpha, 0, 1).toFixed(3)})`;
+  }
+
+  // =========================================================================
+  // CANVAS & VIEWPORT SCALING (1366x1024 logical + DPR support)
+  // =========================================================================
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  const view = {
+    vw: LOGICAL_W,
+    vh: LOGICAL_H,
+    dpr: 1,
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+    visLeft: 0,
+    visRight: LOGICAL_W,
+    visTop: 0,
+    visBottom: LOGICAL_H
+  };
+
+  function resizeCanvas() {
+    const vw = window.innerWidth || LOGICAL_W;
+    const vh = window.innerHeight || LOGICAL_H;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    view.vw = vw;
+    view.vh = vh;
+    view.dpr = dpr;
+    canvas.width = Math.round(vw * dpr);
+    canvas.height = Math.round(vh * dpr);
+
+    const scale = Math.min(vw / LOGICAL_W, vh / LOGICAL_H);
+    view.scale = scale;
+    view.offsetX = (vw - LOGICAL_W * scale) * 0.5;
+    view.offsetY = (vh - LOGICAL_H * scale) * 0.5;
+
+    view.visLeft = -view.offsetX / scale;
+    view.visRight = LOGICAL_W + (vw - (view.offsetX + LOGICAL_W * scale)) / scale;
+    view.visTop = -view.offsetY / scale;
+    view.visBottom = LOGICAL_H + (vh - (view.offsetY + LOGICAL_H * scale)) / scale;
+  }
+
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  function screenToLogicalX(clientX) {
+    return (clientX - view.offsetX) / view.scale;
+  }
+
+  // =========================================================================
+  // PROCEDURAL WEBAUDIO SYNTHESIS (ZERO EXTERNAL ASSETS)
+  // =========================================================================
+  const audio = {
+    ctx: null,
+    master: null,
+    noiseBuf: null,
+    ready: false
+  };
+
+  function initAudio() {
+    if (audio.ready) {
+      if (audio.ctx && audio.ctx.state === 'suspended') {
+        audio.ctx.resume();
+      }
+      return;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const actx = new AC();
+    const comp = actx.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.knee.value = 18;
+    comp.ratio.value = 4;
+    comp.attack.value = 0.005;
+    comp.release.value = 0.15;
+
+    const master = actx.createGain();
+    master.gain.value = 0.66;
+    master.connect(comp);
+    comp.connect(actx.destination);
+
+    const sr = actx.sampleRate;
+    const len = sr * 2;
+    const buf = actx.createBuffer(1, len, sr);
+    const data = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99765 * b0 + white * 0.0990460;
+      b1 = 0.96300 * b1 + white * 0.2965164;
+      b2 = 0.57000 * b2 + white * 1.0526913;
+      data[i] = clamp((b0 + b1 + b2 + white * 0.18) * 0.22, -1, 1);
+    }
+
+    audio.ctx = actx;
+    audio.master = master;
+    audio.noiseBuf = buf;
+    audio.ready = true;
+    if (actx.state === 'suspended') {
+      actx.resume();
+    }
+  }
+
+  window.addEventListener('touchstart', initAudio, { passive: true, once: true });
+
+  function playSinkCompressionSound(maxSink, sinkDur) {
+    if (!audio.ready || !audio.ctx) return;
+    const actx = audio.ctx;
+    const now = actx.currentTime;
+    const depthRatio = clamp(maxSink / MAX_SINK_LIMIT, 0.15, 1);
+
+    const src = actx.createBufferSource();
+    src.buffer = audio.noiseBuf;
+    src.loop = true;
+
+    const filter = actx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.setValueAtTime(1.9 + depthRatio * 1.7, now);
+    filter.frequency.setValueAtTime(270 + depthRatio * 115, now);
+    filter.frequency.exponentialRampToValueAtTime(72 + (1 - depthRatio) * 45, now + sinkDur);
+
+    const nGain = actx.createGain();
+    const peakGain = 0.17 + depthRatio * 0.23;
+    nGain.gain.setValueAtTime(0.001, now);
+    nGain.gain.linearRampToValueAtTime(peakGain, now + sinkDur * 0.35);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + sinkDur + 0.16);
+
+    src.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(audio.master);
+    src.start(now);
+    src.stop(now + sinkDur + 0.18);
+
+    const osc = actx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(112 + depthRatio * 24, now);
+    osc.frequency.exponentialRampToValueAtTime(46 + (1 - depthRatio) * 18, now + sinkDur);
+
+    const oGain = actx.createGain();
+    oGain.gain.setValueAtTime(0.001, now);
+    oGain.gain.linearRampToValueAtTime(0.15 + depthRatio * 0.17, now + 0.04);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + sinkDur + 0.12);
+
+    osc.connect(oGain);
+    oGain.connect(audio.master);
+    osc.start(now);
+    osc.stop(now + sinkDur + 0.14);
+  }
+
+  function playSweetKickSound(chargeLevel, depthRatio, condenseBoost) {
+    if (!audio.ready || !audio.ctx) return;
+    const actx = audio.ctx;
+    const now = actx.currentTime;
+
+    const scaleHz = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25, 783.99];
+    const root = scaleHz[clamp(chargeLevel, 0, 8)];
+
+    const bodyOsc = actx.createOscillator();
+    bodyOsc.type = 'triangle';
+    bodyOsc.frequency.setValueAtTime(115 + depthRatio * 42, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(root * 0.5, now + 0.075);
+    bodyOsc.frequency.exponentialRampToValueAtTime(root * 0.38, now + 0.28);
+
+    const bodyGain = actx.createGain();
+    bodyGain.gain.setValueAtTime(0.001, now);
+    bodyGain.gain.linearRampToValueAtTime(0.25 + depthRatio * 0.12, now + 0.012);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+
+    bodyOsc.connect(bodyGain);
+    bodyGain.connect(audio.master);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.32);
+
+    const harmonicRatios = [1, 1.5, 2, 2.5, 3, 4];
+    const activePartials = clamp(2 + Math.floor(chargeLevel * 0.6), 2, harmonicRatios.length);
+
+    for (let i = 0; i < activePartials; i++) {
+      const ratio = harmonicRatios[i];
+      const osc = actx.createOscillator();
+      osc.type = i === 0 ? 'sine' : (i % 2 === 1 ? 'sine' : 'triangle');
+      const freq = root * ratio;
+      osc.frequency.setValueAtTime(freq * 0.96, now);
+      osc.frequency.exponentialRampToValueAtTime(freq, now + 0.03);
+
+      const g = actx.createGain();
+      const amp = (0.17 / (1 + i * 0.72)) * (1 + chargeLevel * 0.045);
+      const decay = 0.26 + i * 0.05 + chargeLevel * 0.03;
+      g.gain.setValueAtTime(0.0008, now);
+      g.gain.linearRampToValueAtTime(amp, now + 0.008 + i * 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + decay);
+
+      osc.connect(g);
+      g.connect(audio.master);
+      osc.start(now);
+      osc.stop(now + decay + 0.02);
+    }
+
+    if (condenseBoost > 1.01) {
+      const cOsc = actx.createOscillator();
+      cOsc.type = 'sine';
+      cOsc.frequency.setValueAtTime(root * 0.75, now);
+      cOsc.frequency.exponentialRampToValueAtTime(root * 1.125, now + 0.14);
+      const cGain = actx.createGain();
+      cGain.gain.setValueAtTime(0.001, now);
+      cGain.gain.linearRampToValueAtTime(0.15 * (condenseBoost - 1) * 4, now + 0.015);
+      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      cOsc.connect(cGain);
+      cGain.connect(audio.master);
+      cOsc.start(now);
+      cOsc.stop(now + 0.26);
+    }
+  }
+
+  function playEarlyAbsorbedSound(hadCharge) {
+    if (!audio.ready || !audio.ctx) return;
+    const actx = audio.ctx;
+    const now = actx.currentTime;
+
+    const osc = actx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(165, now);
+    osc.frequency.exponentialRampToValueAtTime(68, now + 0.16);
+
+    const lp = actx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(240, now);
+    lp.frequency.exponentialRampToValueAtTime(110, now + 0.16);
+
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.22, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(audio.master);
+    osc.start(now);
+    osc.stop(now + 0.2);
+
+    const nSrc = actx.createBufferSource();
+    nSrc.buffer = audio.noiseBuf;
+    const bp = actx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(340, now);
+    bp.Q.value = 1.4;
+    const ng = actx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(0.16, now + 0.02);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+
+    nSrc.connect(bp);
+    bp.connect(ng);
+    ng.connect(audio.master);
+    nSrc.start(now);
+    nSrc.stop(now + 0.21);
+
+    if (hadCharge) playStaticScatterSound();
+  }
+
+  function playLateWhiffSound(hadCharge) {
+    if (!audio.ready || !audio.ctx) return;
+    const actx = audio.ctx;
+    const now = actx.currentTime;
+
+    const nSrc = actx.createBufferSource();
+    nSrc.buffer = audio.noiseBuf;
+
+    const bp = actx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.setValueAtTime(3.6, now);
+    bp.frequency.setValueAtTime(580, now);
+    bp.frequency.exponentialRampToValueAtTime(1480, now + 0.055);
+    bp.frequency.exponentialRampToValueAtTime(460, now + 0.16);
+
+    const ng = actx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(0.20, now + 0.03);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+
+    nSrc.connect(bp);
+    bp.connect(ng);
+    ng.connect(audio.master);
+    nSrc.start(now);
+    nSrc.stop(now + 0.19);
+
+    if (hadCharge) playStaticScatterSound();
+  }
+
+  function playStaticScatterSound() {
+    if (!audio.ready || !audio.ctx) return;
+    const actx = audio.ctx;
+    const now = actx.currentTime;
+    for (let i = 0; i < 4; i++) {
+      const t = now + i * 0.018;
+      const osc = actx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1500 - i * 240, t);
+      osc.frequency.exponentialRampToValueAtTime(680 - i * 90, t + 0.05);
+      const g = actx.createGain();
+      g.gain.setValueAtTime(0.05, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+      osc.connect(g);
+      g.connect(audio.master);
+      osc.start(t);
+      osc.stop(t + 0.06);
+    }
+  }
+
+  function playDewUnleashSound() {
+    if (!audio.ready || !audio.ctx) return;
+    const actx = audio.ctx;
+    const now = actx.currentTime;
+
+    const nSrc = actx.createBufferSource();
+    nSrc.buffer = audio.noiseBuf;
+    const hp = actx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(1600, now);
+    const ng = actx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(0.22, now + 0.03);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    nSrc.connect(hp);
+    hp.connect(ng);
+    ng.connect(audio.master);
+    nSrc.start(now);
+    nSrc.stop(now + 0.48);
+
+    const notes = [880, 1046.5, 1174.66, 1318.5, 1567.98, 1760, 2093, 2349.3, 2637, 3135.96];
+    for (let i = 0; i < 12; i++) {
+      const t = now + i * 0.022 + (i % 3) * 0.006;
+      const freq = notes[i % notes.length] * (1 + i * 0.015);
+      const osc = actx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * 0.9, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.06, t + 0.09);
+
+      const g = actx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.095, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.22);
+
+      osc.connect(g);
+      g.connect(audio.master);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    }
+
+    const sub = actx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(110, now);
+    sub.frequency.exponentialRampToValueAtTime(293.66, now + 0.36);
+    const sg = actx.createGain();
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.22, now + 0.05);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    sub.connect(sg);
+    sg.connect(audio.master);
+    sub.start(now);
+    sub.stop(now + 0.50);
+  }
+
+  function playNaturalLiftoffSoftSound() {
+    if (!audio.ready || !audio.ctx) return;
+    const actx = audio.ctx;
+    const now = actx.currentTime;
+    const osc = actx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(145, now);
+    osc.frequency.exponentialRampToValueAtTime(205, now + 0.11);
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.075, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.connect(g);
+    g.connect(audio.master);
+    osc.start(now);
+    osc.stop(now + 0.15);
+  }
+
+  // =========================================================================
+  // 4-STAGE SKY & ATMOSPHERE ENGINE (240s SEAMLESS CYCLE)
+  // =========================================================================
+  const SKY_STAGES = [
+    { // 0: 朝凪の白雲 (0-60s)
+      skyTop: [122, 188, 232],
+      skyMid: [188, 222, 244],
+      skyBot: [232, 244, 252],
+      cloudBody: [252, 254, 255],
+      cloudShadow: [132, 162, 196],
+      cloudDeepShadow: [78, 108, 146],
+      cloudContour: [54, 82, 118],
+      cloudRim: [255, 255, 255],
+      coreShell: [48, 86, 138],
+      corePearl: [164, 232, 255],
+      innerGlow: [136, 214, 255],
+      innerGlowAlpha: 0.24,
+      particleTint: [255, 255, 255],
+      lightX: 0.55,
+      lightY: 0.83,
+      updraft: 28,
+      windX: 0,
+      starAlpha: 0,
+      moonAlpha: 0,
+      sunsetFlank: 0,
+      nightGlowBoost: 0
+    },
+    { // 1: 真昼の積乱光 (60-120s)
+      skyTop: [22, 100, 184],
+      skyMid: [64, 148, 224],
+      skyBot: [150, 206, 245],
+      cloudBody: [254, 255, 255],
+      cloudShadow: [88, 118, 156],
+      cloudDeepShadow: [44, 70, 108],
+      cloudContour: [30, 54, 88],
+      cloudRim: [255, 255, 255],
+      coreShell: [30, 66, 122],
+      corePearl: [148, 228, 255],
+      innerGlow: [140, 222, 255],
+      innerGlowAlpha: 0.22,
+      particleTint: [255, 255, 255],
+      lightX: 0.04,
+      lightY: 1.0,
+      updraft: 72,
+      windX: 0,
+      starAlpha: 0,
+      moonAlpha: 0,
+      sunsetFlank: 0,
+      nightGlowBoost: 0
+    },
+    { // 2: 茜の夕映え (120-180s)
+      skyTop: [72, 50, 108],
+      skyMid: [196, 84, 92],
+      skyBot: [245, 186, 96],
+      cloudBody: [254, 232, 210],
+      cloudShadow: [122, 74, 116],
+      cloudDeepShadow: [70, 38, 82],
+      cloudContour: [52, 28, 66],
+      cloudRim: [255, 206, 118],
+      coreShell: [86, 42, 98],
+      corePearl: [255, 198, 124],
+      innerGlow: [255, 158, 96],
+      innerGlowAlpha: 0.36,
+      particleTint: [255, 216, 112],
+      lightX: -0.92,
+      lightY: 0.36,
+      updraft: 34,
+      windX: 98,
+      starAlpha: 0.08,
+      moonAlpha: 0.12,
+      sunsetFlank: 1.0,
+      nightGlowBoost: 0.22
+    },
+    { // 3: 星月夜の夜雲 (180-240s)
+      skyTop: [7, 16, 40],
+      skyMid: [17, 38, 78],
+      skyBot: [30, 62, 112],
+      cloudBody: [58, 88, 138],
+      cloudShadow: [24, 42, 78],
+      cloudDeepShadow: [11, 21, 46],
+      cloudContour: [152, 196, 242],
+      cloudRim: [216, 238, 255],
+      coreShell: [20, 74, 138],
+      corePearl: [138, 238, 255],
+      innerGlow: [108, 224, 255],
+      innerGlowAlpha: 0.82,
+      particleTint: [210, 238, 255],
+      lightX: -0.38,
+      lightY: 0.92,
+      updraft: 20,
+      windX: 16,
+      starAlpha: 1.0,
+      moonAlpha: 1.0,
+      sunsetFlank: 0,
+      nightGlowBoost: 1.0
+    }
+  ];
+
+  const env = {
+    elapsed: 0,
+    skyTop: [...SKY_STAGES[0].skyTop],
+    skyMid: [...SKY_STAGES[0].skyMid],
+    skyBot: [...SKY_STAGES[0].skyBot],
+    cloudBody: [...SKY_STAGES[0].cloudBody],
+    cloudShadow: [...SKY_STAGES[0].cloudShadow],
+    cloudDeepShadow: [...SKY_STAGES[0].cloudDeepShadow],
+    cloudContour: [...SKY_STAGES[0].cloudContour],
+    cloudRim: [...SKY_STAGES[0].cloudRim],
+    coreShell: [...SKY_STAGES[0].coreShell],
+    corePearl: [...SKY_STAGES[0].corePearl],
+    innerGlow: [...SKY_STAGES[0].innerGlow],
+    innerGlowAlpha: SKY_STAGES[0].innerGlowAlpha,
+    particleTint: [...SKY_STAGES[0].particleTint],
+    lightX: 0.55,
+    lightY: 0.83,
+    updraft: 28,
+    windX: 0,
+    starAlpha: 0,
+    moonAlpha: 0,
+    sunsetFlank: 0,
+    nightGlowBoost: 0,
+    dawnGlow: 0
+  };
+
+  function updateEnvironment(dt) {
+    env.elapsed += dt;
+    const cycleT = env.elapsed % CYCLE_DURATION;
+    const stageIdx = Math.floor(cycleT / 60) % 4;
+    const nextIdx = (stageIdx + 1) % 4;
+    const localT = cycleT - stageIdx * 60;
+    const blend = smoothstep(40, 60, localT);
+
+    const A = SKY_STAGES[stageIdx];
+    const B = SKY_STAGES[nextIdx];
+
+    env.skyTop = lerpRGB(A.skyTop, B.skyTop, blend);
+    env.skyMid = lerpRGB(A.skyMid, B.skyMid, blend);
+    env.skyBot = lerpRGB(A.skyBot, B.skyBot, blend);
+    env.cloudBody = lerpRGB(A.cloudBody, B.cloudBody, blend);
+    env.cloudShadow = lerpRGB(A.cloudShadow, B.cloudShadow, blend);
+    env.cloudDeepShadow = lerpRGB(A.cloudDeepShadow, B.cloudDeepShadow, blend);
+    env.cloudContour = lerpRGB(A.cloudContour, B.cloudContour, blend);
+    env.cloudRim = lerpRGB(A.cloudRim, B.cloudRim, blend);
+    env.coreShell = lerpRGB(A.coreShell, B.coreShell, blend);
+    env.corePearl = lerpRGB(A.corePearl, B.corePearl, blend);
+    env.innerGlow = lerpRGB(A.innerGlow, B.innerGlow, blend);
+    env.innerGlowAlpha = lerp(A.innerGlowAlpha, B.innerGlowAlpha, blend);
+    env.particleTint = lerpRGB(A.particleTint, B.particleTint, blend);
+    env.lightX = lerp(A.lightX, B.lightX, blend);
+    env.lightY = lerp(A.lightY, B.lightY, blend);
+    env.updraft = lerp(A.updraft, B.updraft, blend);
+    env.windX = lerp(A.windX, B.windX, blend);
+    env.starAlpha = lerp(A.starAlpha, B.starAlpha, blend);
+    env.moonAlpha = lerp(A.moonAlpha, B.moonAlpha, blend);
+    env.sunsetFlank = lerp(A.sunsetFlank, B.sunsetFlank, blend);
+    env.nightGlowBoost = lerp(A.nightGlowBoost, B.nightGlowBoost, blend);
+
+    env.dawnGlow = cycleT > 216 ? smoothstep(216, 240, cycleT) : (cycleT < 14 ? 1 - smoothstep(0, 14, cycleT) : 0);
+  }
+
+  // =========================================================================
+  // BACKGROUND: 90 STARS, 1 MOON, 3x8 FAINT SMALL DISTANT CLOUDS, 80 MOTES
+  // =========================================================================
+  const stars = [];
+  for (let i = 0; i < STAR_COUNT; i++) {
+    stars.push({
+      x: bgRng() * LOGICAL_W,
+      y: bgRng() * (LOGICAL_H * 0.88),
+      r: 0.8 + bgRng() * 1.9,
+      twinkleSpeed: 1.4 + bgRng() * 3.2,
+      phase: bgRng() * Math.PI * 2,
+      warmth: bgRng()
+    });
+  }
+
+  // Distant clouds kept deliberately MUCH SMALLER & FAINTER so rideable clouds stand apart unmistakably
+  const distantClouds = [];
+  const PARALLAX_FACTORS = [0.06, 0.13, 0.22];
+  for (let layer = 0; layer < 3; layer++) {
+    for (let j = 0; j < 8; j++) {
+      const puffCount = 3 + Math.floor(bgRng() * 3);
+      const puffs = [];
+      const baseW = (62 + bgRng() * 52) * (0.78 + layer * 0.18); // Small distant wisps (50..128 px)
+      const baseH = (14 + bgRng() * 12) * (0.78 + layer * 0.18); // Thin horizon bands (11..28 px)
+      for (let p = 0; p < puffCount; p++) {
+        const u = puffCount === 1 ? 0 : (p / (puffCount - 1)) * 2 - 1;
+        puffs.push({
+          ox: u * baseW * 0.35 + (bgRng() - 0.5) * 8,
+          oy: Math.abs(u) * baseH * 0.18 + (bgRng() - 0.5) * 3,
+          rx: baseW * (0.25 + (1 - Math.abs(u) * 0.45) * 0.14),
+          ry: baseH * (0.40 + (1 - Math.abs(u) * 0.45) * 0.22)
+        });
+      }
+      distantClouds.push({
+        layer,
+        parallax: PARALLAX_FACTORS[layer],
+        x: bgRng() * (LOGICAL_W + 240) - 120,
+        y: (j / 8) * (LOGICAL_H + 300) + bgRng() * 80,
+        driftRise: 0,
+        driftX: 0,
+        alpha: 0.065 + layer * 0.038, // Subtle 0.065 .. 0.141 atmospheric haze opacity
+        w: baseW,
+        h: baseH,
+        puffs
+      });
+    }
+  }
+
+  const lightMotes = [];
+  for (let i = 0; i < MOTE_COUNT; i++) {
+    lightMotes.push({
+      x: bgRng() * LOGICAL_W,
+      y: bgRng() * LOGICAL_H,
+      r: 1.1 + bgRng() * 2.2,
+      speedMult: 0.65 + bgRng() * 0.75,
+      swayAmp: 8 + bgRng() * 18,
+      swayFreq: 0.7 + bgRng() * 1.4,
+      phase: bgRng() * Math.PI * 2,
+      parallax: 0.42 + bgRng() * 0.32
+    });
+  }
+
+  // =========================================================================
+  // 400-PARTICLE OBJECT POOL
+  // =========================================================================
+  const particles = [];
+  for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+    particles.push({
+      active: false,
+      type: 0, // 0: cloud puff, 1: mist droplet, 2: static spark, 3: rainbow mist, 4: dew trail, 5: leak puff
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      r: 4,
+      life: 0,
+      maxLife: 1,
+      hue: 0,
+      gravityScale: 0.2,
+      drag: 2.5
+    });
+  }
+  let particleCursor = 0;
+
+  function spawnParticle(type, x, y, vx, vy, r, maxLife, hue = 0, gravityScale = 0.25, drag = 2.4) {
+    for (let step = 0; step < PARTICLE_POOL_SIZE; step++) {
+      const idx = (particleCursor + step) % PARTICLE_POOL_SIZE;
+      const p = particles[idx];
+      if (!p.active) {
+        particleCursor = (idx + 1) % PARTICLE_POOL_SIZE;
+        p.active = true;
+        p.type = type;
+        p.x = x;
+        p.y = y;
+        p.vx = vx;
+        p.vy = vy;
+        p.r = r;
+        p.life = 0;
+        p.maxLife = maxLife;
+        p.hue = hue;
+        p.gravityScale = gravityScale;
+        p.drag = drag;
+        return;
+      }
+    }
+    const p = particles[particleCursor];
+    particleCursor = (particleCursor + 1) % PARTICLE_POOL_SIZE;
+    p.active = true;
+    p.type = type;
+    p.x = x;
+    p.y = y;
+    p.vx = vx;
+    p.vy = vy;
+    p.r = r;
+    p.life = 0;
+    p.maxLife = maxLife;
+    p.hue = hue;
+    p.gravityScale = gravityScale;
+    p.drag = drag;
+  }
+
+  function spawnCloudSplash(x, y, count, speedScale, upwardBias, isDeep) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI;
+      const dirX = Math.cos(angle);
+      const dirY = Math.sin(angle);
+      const spd = (65 + Math.random() * 230) * speedScale;
+      const isMist = (i % 3 === 0) || (isDeep && i % 2 === 0);
+      const vx = dirX * spd * (isMist ? 1.18 : 0.96);
+      const vy = dirY * spd * upwardBias + (isMist ? 65 : 24);
+      const r = isMist ? (2.6 + Math.random() * 4.2) : (7.0 + Math.random() * 12.0);
+      const life = isMist ? (0.44 + Math.random() * 0.48) : (0.52 + Math.random() * 0.56);
+      spawnParticle(isMist ? 1 : 0, x + (Math.random() - 0.5) * 44, y + (Math.random() - 0.5) * 10, vx, vy, r, life, 0, isMist ? 0.36 : -0.06, isMist ? 1.8 : 3.2);
+    }
+  }
+
+  function spawnEarlyLeakPuffs(x, y) {
+    const count = 26;
+    for (let i = 0; i < count; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const spd = 140 + Math.random() * 210;
+      const vx = side * spd;
+      const vy = -10 + Math.random() * 60;
+      const r = 6 + Math.random() * 9.5;
+      spawnParticle(5, x + side * (16 + Math.random() * 18), y + (Math.random() - 0.5) * 10, vx, vy, r, 0.40 + Math.random() * 0.32, 0, -0.05, 3.5);
+    }
+  }
+
+  function spawnRainbowDewBurst(x, y) {
+    const count = 104;
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 1.16 - Math.PI * 0.08;
+      const spd = 180 + Math.random() * 400;
+      const vx = Math.cos(angle) * spd;
+      const vy = Math.sin(angle) * spd * 1.16 + 75;
+      const hue = (i * 11 + Math.random() * 25) % 360;
+      const r = 3.8 + Math.random() * 6.2;
+      spawnParticle(3, x + (Math.random() - 0.5) * 38, y + Math.random() * 34, vx, vy, r, 0.68 + Math.random() * 0.68, hue, 0.24, 1.62);
+    }
+  }
+
+  function updateParticles(dt) {
+    const windPush = env.windX * 0.28;
+    for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+      const p = particles[i];
+      if (!p.active) continue;
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        p.active = false;
+        continue;
+      }
+      const damp = Math.exp(-p.drag * dt);
+      p.vx = p.vx * damp + windPush * dt;
+      p.vy = p.vy * damp - GRAVITY * p.gravityScale * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+  }
+
+  // =========================================================================
+  // CLOUD PLATFORMS (9..13 SPRING PUFFS + DEFORMABLE CRATER SURFACE) & BASE SEA
+  // =========================================================================
+  const platforms = [];
+  let highestGeneratedTier = 0;
+  let lastGeneratedX = LOGICAL_W * 0.5;
+
+  function createCloudPlatform(tier, x, y) {
+    const w = 248 + rng() * 52; // 248..300 px (within 220..300 spec, generous for 2x jumper)
+    const h = 82 + rng() * 13;  // 82..95 px (within 75..95 spec)
+    const puffCount = 10 + Math.floor(rng() * 4); // 10..13 puffs (within 9..13 spec)
+
+    const puffs = [];
+    const topCount = Math.ceil(puffCount * 0.55);
+    const botCount = puffCount - topCount;
+
+    for (let i = 0; i < topCount; i++) {
+      const u = topCount === 1 ? 0 : (i / (topCount - 1)) * 2 - 1;
+      const dome = 1 - u * u * 0.62;
+      puffs.push({
+        layer: 1,
+        ox: u * (w * 0.38) + (rng() - 0.5) * 8,
+        oy: h * (0.11 * dome) - (1 - dome) * h * 0.13 + (rng() - 0.5) * 3,
+        rx: (w / topCount) * (0.82 + dome * 0.30),
+        ry: h * (0.36 + dome * 0.18),
+        dx: 0,
+        dy: 0,
+        vx: 0,
+        vy: 0,
+        swell: 0,
+        stiff: 175 + rng() * 42,
+        damp: 13.0 + rng() * 2.8,
+        phase: rng() * Math.PI * 2
+      });
+    }
+
+    for (let i = 0; i < botCount; i++) {
+      const u = botCount === 1 ? 0 : (i / (botCount - 1)) * 2 - 1;
+      const centerWeight = 1 - Math.abs(u) * 0.42;
+      puffs.push({
+        layer: 0,
+        ox: u * (w * 0.34) + (rng() - 0.5) * 10,
+        oy: -h * (0.20 + (1 - centerWeight) * 0.05) + (rng() - 0.5) * 3,
+        rx: (w / Math.max(3, botCount)) * (0.76 + centerWeight * 0.24),
+        ry: h * (0.33 + centerWeight * 0.12),
+        dx: 0,
+        dy: 0,
+        vx: 0,
+        vy: 0,
+        swell: 0,
+        stiff: 155 + rng() * 38,
+        damp: 12.2 + rng() * 2.8,
+        phase: rng() * Math.PI * 2
+      });
+    }
+
+    puffs.sort((a, b) => a.ox - b.ox);
+
+    const wisps = [];
+    for (let k = 0; k < 3; k++) {
+      wisps.push({
+        ox: (rng() - 0.5) * w * 0.55,
+        oy: h * (0.30 + rng() * 0.14),
+        rx: 15 + rng() * 16,
+        ry: 5 + rng() * 5
+      });
+    }
+
+    return {
+      tier,
+      x,
+      y,
+      w,
+      h,
+      puffs,
+      wisps,
+      activeSink: 0,
+      activeFootOffset: 0,
+      condenseLevel: 0, // 0..5 persistent condensation core stages
+      condenseAnim: 0,
+      dentDepth: 0,     // persistent upper saddle depth (up to 38 px)
+      dentOffset: 0,
+      coreFlash: 0,
+      reboundWave: 0,
+      reboundPhase: 0,
+      sleeping: false
+    };
+  }
+
+  function generateNextTier() {
+    highestGeneratedTier++;
+    const tier = highestGeneratedTier;
+    const y = tier * TIER_STEP;
+
+    const minCX = MARGIN_X + 150;
+    const maxCX = LOGICAL_W - MARGIN_X - 150;
+
+    let candidateX = minCX + rng() * (maxCX - minCX);
+    for (let tries = 0; tries < 10; tries++) {
+      const cand = minCX + rng() * (maxCX - minCX);
+      const dist = Math.abs(cand - lastGeneratedX);
+      if (dist >= 175 && dist <= 520) {
+        candidateX = cand;
+        break;
+      }
+    }
+    if (Math.abs(candidateX - lastGeneratedX) < 155) {
+      candidateX = lastGeneratedX < LOGICAL_W * 0.5
+        ? clamp(lastGeneratedX + 230 + rng() * 180, minCX, maxCX)
+        : clamp(lastGeneratedX - 230 - rng() * 180, minCX, maxCX);
+    }
+
+    const plat = createCloudPlatform(tier, candidateX, y);
+    const halfW = plat.w * 0.5;
+    plat.x = clamp(plat.x, MARGIN_X + halfW, LOGICAL_W - MARGIN_X - halfW);
+    lastGeneratedX = plat.x;
+    platforms.push(plat);
+  }
+
+  lastGeneratedX = LOGICAL_W * 0.46;
+  for (let i = 0; i < INITIAL_TIERS; i++) {
+    generateNextTier();
+  }
+
+  // Tier 0 Base Cloud Sea (full 1366 px+ width, 220 px thick, stores persistent craters & cores across landing spots)
+  const baseSea = {
+    tier: 0,
+    x: LOGICAL_W * 0.5,
+    y: 0,
+    w: LOGICAL_W + 520,
+    h: BASE_SEA_THICKNESS,
+    puffs: [],
+    activeSink: 0,
+    activeFootX: LOGICAL_W * 0.46,
+    craters: [], // Up to 10 persistent { x, dentDepth, condenseLevel, condenseAnim, flash }
+    reboundWave: 0,
+    reboundPhase: 0,
+    reboundX: LOGICAL_W * 0.46
+  };
+
+  const SEA_PUFF_COUNT = 28;
+  for (let i = 0; i < SEA_PUFF_COUNT; i++) {
+    const u = i / (SEA_PUFF_COUNT - 1);
+    const px = -220 + u * (LOGICAL_W + 440);
+    baseSea.puffs.push({
+      x: px,
+      oy: Math.sin(i * 1.7) * 5,
+      rx: 76 + (i % 3) * 16,
+      ry: 56 + (i % 2) * 12,
+      dx: 0,
+      dy: 0,
+      vx: 0,
+      vy: 0,
+      swell: 0,
+      stiff: 168 + (i % 4) * 12,
+      damp: 12.8
+    });
+  }
+
+  // Flank bulge kernel: 0 at center, peaks cleanly at |dist| = peakDist with value 1.0, decays outward
+  function flankBulgeKernel(absDist, peakDist) {
+    const u = absDist / peakDist;
+    return (u * u) * Math.exp(2 - 2 * u);
+  }
+
+  function evalBaseSeaDentAt(worldX) {
+    let totalDent = 0;
+    for (let i = 0; i < baseSea.craters.length; i++) {
+      const c = baseSea.craters[i];
+      const dx = worldX - c.x;
+      const core = Math.exp(-(dx * dx) / (2 * 44 * 44));
+      const rim = flankBulgeKernel(Math.abs(dx), 74);
+      totalDent = Math.max(totalDent, c.dentDepth * core - c.dentDepth * 0.22 * rim);
+    }
+    return totalDent;
+  }
+
+  function getPlatformRestingTopY(plat, worldX) {
+    if (plat.tier === 0) {
+      return 16 - Math.max(0, evalBaseSeaDentAt(worldX));
+    }
+    const relX = clamp((worldX - plat.x) / (plat.w * 0.5), -1, 1);
+    const domeDrop = relX * relX * 13;
+    const dd = worldX - (plat.x + plat.dentOffset);
+    const dentCore = Math.exp(-(dd * dd) / (2 * 42 * 42));
+    const dentRim = flankBulgeKernel(Math.abs(dd), 68);
+    const dent = Math.max(0, plat.dentDepth * dentCore - plat.dentDepth * 0.22 * dentRim);
+    return plat.y + plat.h * 0.40 - domeDrop - dent;
+  }
+
+  function updateCloudPlatformSpring(plat, dt) {
+    const puffs = plat.puffs;
+    const n = puffs.length;
+    const sink = plat.activeSink;
+    const footOff = plat.activeFootOffset;
+    const dentOff = plat.dentOffset;
+    const dentDepth = plat.dentDepth;
+
+    let maxMotion = sink + plat.reboundWave * 20;
+
+    if (plat.reboundWave > 0.001) {
+      plat.reboundPhase += dt * 22;
+      plat.reboundWave *= Math.exp(-5.2 * dt);
+      if (plat.reboundWave < 0.002) plat.reboundWave = 0;
+    }
+
+    for (let i = 0; i < n; i++) {
+      const p = puffs[i];
+      const distFoot = p.ox - footOff;
+      const absDist = Math.abs(distFoot);
+
+      const distDent = p.ox - dentOff;
+      const dentW = Math.exp(-(distDent * distDent) / (2 * 44 * 44));
+      const dentTarget = p.layer === 1 ? dentDepth * 0.75 * dentW : dentDepth * 0.35 * dentW;
+
+      let targetDy = dentTarget;
+      let targetDx = 0;
+      let targetSwell = 0;
+
+      if (sink > 0.1) {
+        const coreW = Math.exp(-(distFoot * distFoot) / (2 * 46 * 46));
+        const flankW = flankBulgeKernel(absDist, 72);
+
+        if (p.layer === 1) {
+          // Upper puffs sink deeply at center & bulge strongly upward on both flanks!
+          targetDy += sink * 0.85 * coreW - sink * 0.50 * flankW;
+        } else {
+          // Lower belly bows downward beneath compressed core so cloud cushion never pinches thin!
+          targetDy += sink * 0.62 * coreW - sink * 0.18 * flankW;
+        }
+        const dir = distFoot >= 0 ? 1 : -1;
+        targetDx = dir * sink * 0.42 * flankW;
+        targetSwell = (sink / MAX_SINK_LIMIT) * flankW * 0.34;
+      }
+
+      const leftDy = i > 0 ? puffs[i - 1].dy : p.dy;
+      const rightDy = i < n - 1 ? puffs[i + 1].dy : p.dy;
+      const neighborForce = (leftDy + rightDy - 2 * p.dy) * 26;
+
+      p.vy += (-p.stiff * (p.dy - targetDy) - p.damp * p.vy + neighborForce) * dt;
+      p.dy += p.vy * dt;
+
+      p.vx += (-p.stiff * 0.9 * (p.dx - targetDx) - p.damp * p.vx) * dt;
+      p.dx += p.vx * dt;
+
+      p.swell += (targetSwell - p.swell) * Math.min(1, dt * 14);
+
+      const motion = Math.abs(p.dy - dentTarget) + Math.abs(p.vy) * 0.05;
+      if (motion > maxMotion) maxMotion = motion;
+    }
+
+    if (plat.coreFlash > 0) {
+      plat.coreFlash = Math.max(0, plat.coreFlash - dt * 2.2);
+    }
+    plat.condenseAnim += (plat.condenseLevel - plat.condenseAnim) * Math.min(1, dt * 7.5);
+    plat.sleeping = maxMotion < 0.15 && plat.coreFlash <= 0.001;
+  }
+
+  function kickImpulseCloud(plat, footWorldX, strength) {
+    if (plat.tier === 0) {
+      for (let i = 0; i < baseSea.puffs.length; i++) {
+        const p = baseSea.puffs[i];
+        const dist = p.x - footWorldX;
+        const w = Math.exp(-(dist * dist) / (2 * 76 * 76));
+        p.vy -= strength * w * 1.1;
+      }
+      baseSea.reboundWave = clamp(strength / 700, 0.25, 1.25);
+      baseSea.reboundPhase = 0;
+      baseSea.reboundX = footWorldX;
+      for (let i = 0; i < baseSea.craters.length; i++) {
+        if (Math.abs(baseSea.craters[i].x - footWorldX) < 95) {
+          baseSea.craters[i].flash = 1.0;
+        }
+      }
+      return;
+    }
+    const footOff = footWorldX - plat.x;
+    for (let i = 0; i < plat.puffs.length; i++) {
+      const p = plat.puffs[i];
+      const dist = p.ox - footOff;
+      const w = Math.exp(-(dist * dist) / (2 * 64 * 64));
+      p.vy -= strength * (w * 1.18 - (1 - w) * 0.30);
+      p.vx -= Math.sign(dist || 1) * strength * 0.20 * (1 - w);
+    }
+    plat.reboundWave = clamp(strength / 680, 0.25, 1.3);
+    plat.reboundPhase = 0;
+    plat.coreFlash = 1.0;
+    plat.sleeping = false;
+  }
+
+  function updateBaseSeaSpring(dt) {
+    const puffs = baseSea.puffs;
+    const n = puffs.length;
+    const sink = baseSea.activeSink;
+    const footX = baseSea.activeFootX;
+
+    if (baseSea.reboundWave > 0.001) {
+      baseSea.reboundPhase += dt * 21;
+      baseSea.reboundWave *= Math.exp(-5.0 * dt);
+      if (baseSea.reboundWave < 0.002) baseSea.reboundWave = 0;
+    }
+
+    for (let i = 0; i < baseSea.craters.length; i++) {
+      const c = baseSea.craters[i];
+      c.condenseAnim += (c.condenseLevel - c.condenseAnim) * Math.min(1, dt * 7.5);
+      if (c.flash > 0) c.flash = Math.max(0, c.flash - dt * 2.2);
+    }
+
+    for (let i = 0; i < n; i++) {
+      const p = puffs[i];
+      const dist = p.x - footX;
+      const absDist = Math.abs(dist);
+      let targetDy = Math.max(0, evalBaseSeaDentAt(p.x)) * 0.65;
+      let targetDx = 0;
+      let targetSwell = 0;
+
+      if (sink > 0.1) {
+        const coreW = Math.exp(-(dist * dist) / (2 * 52 * 52));
+        const flankW = flankBulgeKernel(absDist, 80);
+        targetDy += sink * 0.85 * coreW - sink * 0.48 * flankW;
+        targetDx = (dist >= 0 ? 1 : -1) * sink * 0.38 * flankW;
+        targetSwell = (sink / MAX_SINK_LIMIT) * flankW * 0.32;
+      }
+
+      const leftDy = i > 0 ? puffs[i - 1].dy : p.dy;
+      const rightDy = i < n - 1 ? puffs[i + 1].dy : p.dy;
+      const neighborForce = (leftDy + rightDy - 2 * p.dy) * 26;
+
+      p.vy += (-p.stiff * (p.dy - targetDy) - p.damp * p.vy + neighborForce) * dt;
+      p.dy += p.vy * dt;
+
+      p.vx += (-p.stiff * 0.9 * (p.dx - targetDx) - p.damp * p.vx) * dt;
+      p.dx += p.vx * dt;
+
+      p.swell += (targetSwell - p.swell) * Math.min(1, dt * 14);
+    }
+  }
+
+  // =========================================================================
+  // 2X JUMPER STATE (128px), 9-PART SKELETON, 8-SEG SCARF, 48 MOTES, 30 DEW
+  // =========================================================================
+  const player = {
+    x: LOGICAL_W * 0.46,
+    y: 235, // Floats down onto Base Cloud Sea immediately on startup with a clear deep sink!
+    prevY: 235,
+    vx: 0,
+    vy: -240,
+    state: 'AIRBORNE',
+
+    groundedPlat: null,
+    landFootSurfaceY: 16,
+    groundedTimer: 0,
+    sinkDur: 0.27,
+    reboundDur: 0.17, // Strictly within 0.12..0.18s sweet pushback window
+    maxSink: 62,
+    currentSink: 0,
+    priorCondenseLevel: 0,
+    kickedThisGround: false,
+    earlyAbsorbedThisGround: false,
+    lastLandedTier: -1,
+    lastLandedX: -999,
+    consecutivePassiveSameSpot: 0,
+
+    peakY: 235,
+    fallDistance: 0,
+    dewMistAcc: 0,
+    timeSinceLiftoff: 99,
+
+    turnBias: 0.15,
+    facing: 1,
+    kickExtendTimer: 0,
+    whiffTimer: 0,
+    earlyBuckleTimer: 0,
+    springCoilPulse: 0,
+
+    chargeLevel: 0,   // 0..8 stages (up to 48 motes)
+    chargeVisual: 0,
+    dewCount: 0,      // 0..30 plump jewel droplets on tunic hem & hair
+    dewVisual: 0,
+    dewTrailTimer: 0,
+    rainbowFlash: 0,
+
+    scarf: [],
+    motes: []
+  };
+
+  for (let i = 0; i <= SCARF_SEGMENTS; i++) {
+    player.scarf.push({
+      x: player.x - i * SCARF_SEG_LEN * 0.72,
+      y: player.y + 102 + i * 3.5,
+      vx: 0,
+      vy: 0
+    });
+  }
+
+  for (let i = 0; i < MAX_CHARGE_MOTES; i++) {
+    player.motes.push({
+      u: i / MAX_CHARGE_MOTES,
+      speed: 0.36 + (i % 7) * 0.08,
+      phase: i * 2.39996,
+      radius: 9 + (i % 5) * 4.5
+    });
+  }
+
+  // 30 Distinct High-Visibility Anchor Slots for Cloud Dew Drops (18 on tunic hem & waist, 12 on hair & collar)
+  const DEW_SLOTS = [];
+  for (let i = 0; i < 18; i++) {
+    const row = i < 10 ? 0 : 1;
+    const u = row === 0 ? (i / 9) * 2 - 1 : ((i - 10) / 7) * 2 - 1;
+    DEW_SLOTS.push({
+      zone: 'hem',
+      u,
+      row,
+      size: 4.3 + (i % 3) * 0.75
+    });
+  }
+  for (let i = 0; i < 12; i++) {
+    const row = i < 7 ? 0 : 1;
+    const u = row === 0 ? (i / 6) * 2 - 1 : ((i - 7) / 4) * 2 - 1;
+    DEW_SLOTS.push({
+      zone: 'hair',
+      u,
+      row,
+      size: 3.9 + (i % 3) * 0.65
+    });
+  }
+
+  function sampleChargePathWorld(u) {
+    // u in [0..0.44]: ankles -> knees -> torso -> collar; u in [0.44..1.0]: along 8 scarf segments
+    if (u < 0.44) {
+      const t = u / 0.44;
+      const crouchRatio = player.state === 'GROUNDED' ? clamp(player.currentSink / 92, 0.15, 1.0) : 0;
+      const topH = lerp(102, 58, crouchRatio);
+      return {
+        x: player.x + Math.sin(t * 5 + env.elapsed * 4.5) * 9,
+        y: player.y + lerp(10, topH, t)
+      };
+    }
+    const st = clamp((u - 0.44) / 0.56, 0, 0.999);
+    const segF = st * SCARF_SEGMENTS;
+    const idx = Math.floor(segF);
+    const frac = segF - idx;
+    const a = player.scarf[idx];
+    const b = player.scarf[Math.min(SCARF_SEGMENTS, idx + 1)];
+    return {
+      x: lerp(a.x, b.x, frac),
+      y: lerp(a.y, b.y, frac)
+    };
+  }
+
+  function scatterStaticCharge() {
+    if (player.chargeLevel <= 0) return;
+    const activeCount = player.chargeLevel * 6;
+    for (let i = 0; i < activeCount; i++) {
+      const m = player.motes[i];
+      const pos = sampleChargePathWorld(m.u);
+      const ang = (i / activeCount) * Math.PI * 2 + Math.random() * 0.5;
+      const spd = 120 + Math.random() * 230;
+      spawnParticle(2, pos.x, pos.y, Math.cos(ang) * spd, Math.sin(ang) * spd + 45, 3.2 + Math.random() * 2.4, 0.40 + Math.random() * 0.32, 195, 0.08, 2.7);
+    }
+    player.chargeLevel = 0;
+  }
+
+  // =========================================================================
+  // CAMERA (Lag-free vertical tracking keeping Base Sea & craters fully framed)
+  // =========================================================================
+  const camera = {
+    bottomY: -190
+  };
+
+  function updateCamera(dt) {
+    const fallLookAhead = player.vy < -320
+      ? clamp((-player.vy - 320) * 0.24, 0, 320)
+      : 0;
+    const climbLookAhead = player.vy > 600
+      ? clamp((player.vy - 600) * 0.08, 0, 85)
+      : 0;
+
+    const desiredPlayerScreenFromBottom = 315 + fallLookAhead - climbLookAhead;
+    let targetBottomY = player.y - desiredPlayerScreenFromBottom;
+    // Keep full 220px Base Cloud Sea & deep 110px craters framed cleanly
+    targetBottomY = Math.max(-195, targetBottomY);
+
+    const followRate = 8.8 + Math.abs(player.vy) * 0.011;
+    camera.bottomY += (targetBottomY - camera.bottomY) * Math.min(1, followRate * dt);
+  }
+
+  function worldToScreenY(worldY) {
+    return LOGICAL_H - (worldY - camera.bottomY);
+  }
+
+  // =========================================================================
+  // INPUT: SEPARATION & HARMONY OF AIRBORNE HORIZONTAL DRAG & GROUNDED KICK TAP
+  // =========================================================================
+  const pointers = new Map();
+  let activelyDragging = false;
+
+  function handleKickAttemptOnPointerDown() {
+    if (player.state !== 'GROUNDED') return false;
+    if (player.kickedThisGround || player.earlyAbsorbedThisGround) return true;
+
+    const t = player.groundedTimer;
+    const sweetStart = player.sinkDur - 0.016;
+    const sweetEnd = player.sinkDur + player.reboundDur;
+
+    if (t < sweetStart) {
+      // TOO EARLY: Force absorbed into still-sinking cloud; puffs leak sideways
+      const hadCharge = player.chargeLevel > 0;
+      player.earlyAbsorbedThisGround = true;
+      player.earlyBuckleTimer = 0.26;
+      scatterStaticCharge();
+      playEarlyAbsorbedSound(hadCharge);
+      spawnEarlyLeakPuffs(player.x, player.y + 6);
+      return true;
+    }
+
+    if (t <= sweetEnd) {
+      // SWEET WINDOW (0.12..0.18s initial pushback): Execute crisp straight-leg kick!
+      executeSweetKick();
+      return true;
+    }
+
+    return false;
+  }
+
+  function handleAirborneWhiffTap() {
+    if (player.state !== 'AIRBORNE') return;
+    if (player.kickExtendTimer > 0.05) return;
+    const hadCharge = player.chargeLevel > 0;
+    player.whiffTimer = 0.26;
+    scatterStaticCharge();
+    playLateWhiffSound(hadCharge);
+    for (let i = 0; i < 9; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      spawnParticle(1, player.x + side * 14, player.y + 8, side * (55 + Math.random() * 85), -35 - Math.random() * 55, 2.8, 0.26, 0, 0.1, 3.0);
+    }
+  }
+
+  function executeSweetKick() {
+    player.kickedThisGround = true;
+    const plat = player.groundedPlat;
+    const depthRatio = clamp(player.maxSink / MAX_SINK_LIMIT, 0.20, 1.0);
+
+    // 1. Advance Wind-Shear Static Charge chain (max 8 stages / 48 motes)
+    player.chargeLevel = Math.min(MAX_CHARGE, player.chargeLevel + 1);
+
+    // 2. Condensation Core rebound multiplier (up to 1.25x on 5-stage condensed clouds)
+    const condenseMult = 1.0 + 0.25 * (player.priorCondenseLevel / MAX_CONDENSE);
+
+    // 3. Check High-Fall / 30-Dew Rainbow Unleashing
+    const isDewUnleash = (player.dewCount >= MAX_DEW && player.maxSink >= 86);
+
+    let targetApex;
+    if (isDewUnleash) {
+      const fallBonus = clamp((player.fallDistance - 480) / 1700, 0, 1);
+      targetApex = lerp(1090, 1440, Math.max(depthRatio, fallBonus)) * Math.min(1.12, condenseMult);
+    } else {
+      const c = player.chargeLevel;
+      let chainBaseH;
+      if (c === 1) chainBaseH = 395;
+      else if (c === 2) chainBaseH = 595; // > 512 px (1-tier skip!)
+      else if (c === 3) chainBaseH = 720;
+      else chainBaseH = 840 + (c - 4) * 44; // >= 4 chains: > 768 px (2-tier skip!)
+
+      const sinkBonusH = Math.pow(depthRatio, 1.15) * (150 + c * 22);
+      targetApex = (chainBaseH + sinkBonusH) * condenseMult;
+    }
+
+    const launchVy = Math.sqrt(2 * GRAVITY * targetApex);
+
+    if (plat) {
+      if (plat.tier === 0) baseSea.activeSink = 0;
+      else plat.activeSink = 0;
+      kickImpulseCloud(plat, player.x, 460 + depthRatio * 560);
+    }
+
+    player.y = player.landFootSurfaceY + 2;
+    player.prevY = player.y;
+    player.vy = launchVy;
+    player.state = 'AIRBORNE';
+    player.groundedPlat = null;
+    player.kickExtendTimer = 0.25;
+    player.peakY = player.y;
+    player.fallDistance = 0;
+    player.dewMistAcc = 0;
+    player.timeSinceLiftoff = 0;
+    player.consecutivePassiveSameSpot = 0;
+
+    if (isDewUnleash) {
+      player.dewCount = 0;
+      player.rainbowFlash = 1.0;
+      spawnRainbowDewBurst(player.x, player.y);
+      playDewUnleashSound();
+      playSweetKickSound(player.chargeLevel, 1.0, condenseMult);
+    } else {
+      const isBig = depthRatio >= 0.62 || player.chargeLevel >= 3;
+      const pCount = isBig
+        ? Math.round(lerp(64, 118, clamp(depthRatio, 0.4, 1)))
+        : Math.round(lerp(22, 35, depthRatio));
+      spawnCloudSplash(player.x, player.y, pCount, isBig ? 1.38 : 0.98, 1.25, isBig);
+      playSweetKickSound(player.chargeLevel, depthRatio, condenseMult);
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    initAudio();
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+
+    const lx = screenToLogicalX(e.clientX);
+    const consumedByGroundKick = handleKickAttemptOnPointerDown();
+
+    pointers.set(e.pointerId, {
+      startX: lx,
+      lastX: lx,
+      startTime: performance.now(),
+      totalMoveX: 0,
+      isDragging: false,
+      consumedOnDown: consumedByGroundKick,
+      startedGrounded: player.state === 'GROUNDED'
+    });
+  }, { passive: false });
+
+  canvas.addEventListener('pointermove', (e) => {
+    e.preventDefault();
+    const ptr = pointers.get(e.pointerId);
+    if (!ptr) return;
+
+    const lx = screenToLogicalX(e.clientX);
+    const dx = lx - ptr.lastX;
+    ptr.lastX = lx;
+    ptr.totalMoveX += Math.abs(dx);
+
+    if (Math.abs(lx - ptr.startX) > 7 || ptr.totalMoveX > 10) {
+      ptr.isDragging = true;
+    }
+
+    if (player.state === 'AIRBORNE' && Math.abs(dx) > 0.01) {
+      activelyDragging = true;
+      const directShift = dx * 0.74;
+      player.x = clamp(player.x + directShift, 84, LOGICAL_W - 84);
+      const dragVelTarget = clamp(dx * 34, -680, 680);
+      player.vx = lerp(player.vx, dragVelTarget, 0.55);
+      player.turnBias = clamp(player.turnBias + dx * 0.045, -1, 1);
+      if (Math.abs(dx) > 0.6) {
+        player.facing = dx > 0 ? 1 : -1;
+      }
+    }
+  }, { passive: false });
+
+  function finishPointer(e) {
+    const ptr = pointers.get(e.pointerId);
+    if (!ptr) return;
+    pointers.delete(e.pointerId);
+
+    const heldMs = performance.now() - ptr.startTime;
+    if (!ptr.consumedOnDown && !ptr.startedGrounded && !ptr.isDragging && ptr.totalMoveX < 14 && heldMs < 250) {
+      if (player.state === 'AIRBORNE') {
+        handleAirborneWhiffTap();
+      }
+    }
+
+    if (pointers.size === 0) {
+      activelyDragging = false;
+    }
+  }
+
+  canvas.addEventListener('pointerup', finishPointer, { passive: false });
+  canvas.addEventListener('pointercancel', finishPointer, { passive: false });
+
+  // =========================================================================
+  // LANDING, DEEP CRATER SINKING & ACCUMULATION HISTORY
+  // =========================================================================
+  function recordBaseSeaCrater(worldX, condenseAdd) {
+    let hit = null;
+    for (let i = 0; i < baseSea.craters.length; i++) {
+      if (Math.abs(baseSea.craters[i].x - worldX) < 92) {
+        hit = baseSea.craters[i];
+        break;
+      }
+    }
+    if (hit) {
+      const prior = hit.condenseLevel;
+      if (condenseAdd > 0) {
+        hit.condenseLevel = Math.min(MAX_CONDENSE, hit.condenseLevel + condenseAdd);
+        hit.dentDepth = Math.max(hit.dentDepth, lerp(13, 38, hit.condenseLevel / MAX_CONDENSE));
+        hit.x = lerp(hit.x, worldX, 0.45);
+        hit.flash = 0.85;
+      }
+      return prior;
+    }
+    if (condenseAdd > 0) {
+      if (baseSea.craters.length >= 10) {
+        baseSea.craters.shift();
+      }
+      const lvl = Math.min(MAX_CONDENSE, condenseAdd);
+      baseSea.craters.push({
+        x: worldX,
+        condenseLevel: lvl,
+        condenseAnim: 0,
+        dentDepth: lerp(13, 38, lvl / MAX_CONDENSE),
+        flash: 0.85
+      });
+    }
+    return 0;
+  }
+
+  function landOnPlatform(plat, surfaceY, impactSpeed) {
+    player.state = 'GROUNDED';
+    player.groundedPlat = plat;
+    player.landFootSurfaceY = surfaceY;
+    player.y = surfaceY;
+    player.prevY = surfaceY;
+    player.vy = 0;
+    player.vx *= 0.20;
+    player.groundedTimer = 0;
+    player.kickedThisGround = false;
+    player.earlyAbsorbedThisGround = false;
+    player.whiffTimer = 0;
+
+    // Dew boosts cloud bite / sink power up to 1.35x; calibrated so every landing creates a dramatic visible pocket!
+    const dewSinkMult = 1.0 + 0.35 * (player.dewCount / MAX_DEW);
+    const speedNorm = clamp((impactSpeed - 180) / 1120, 0.22, 1.35);
+    const rawSink = (34 + 66 * Math.pow(speedNorm, 0.88)) * dewSinkMult;
+    const maxSink = clamp(rawSink, 44, MAX_SINK_LIMIT);
+
+    player.maxSink = maxSink;
+    player.currentSink = 0;
+
+    player.sinkDur = lerp(0.23, 0.35, (maxSink - 44) / (MAX_SINK_LIMIT - 44));
+    player.reboundDur = lerp(0.165, 0.18, (maxSink - 44) / (MAX_SINK_LIMIT - 44));
+
+    const sameSpot = (plat.tier === player.lastLandedTier && Math.abs(player.x - player.lastLandedX) < 75 && player.fallDistance < 195);
+    if (sameSpot) {
+      player.consecutivePassiveSameSpot++;
+    } else {
+      player.consecutivePassiveSameSpot = 0;
+    }
+    player.lastLandedTier = plat.tier;
+    player.lastLandedX = player.x;
+
+    // 1. Accumulate Cloud Dew on tunic hem & hair (2..3 shallow, 6..10 deep, max 30)
+    const sinkRatio = clamp((maxSink - 40) / (MAX_SINK_LIMIT - 40), 0, 1);
+    if (player.consecutivePassiveSameSpot <= 1) {
+      const dewGain = Math.round(lerp(2, 10, Math.pow(sinkRatio, 1.1)));
+      player.dewCount = Math.min(MAX_DEW, player.dewCount + (player.consecutivePassiveSameSpot === 1 ? 1 : dewGain));
+    }
+
+    // 2. Accumulate Cloud Indentation & Condensation Core (up to 5 visible stages!)
+    const condenseAdd = player.consecutivePassiveSameSpot === 0 ? (maxSink >= 78 ? 2 : 1) : 0;
+
+    if (plat.tier === 0) {
+      player.priorCondenseLevel = recordBaseSeaCrater(player.x, condenseAdd);
+      baseSea.activeFootX = player.x;
+    } else {
+      player.priorCondenseLevel = plat.condenseLevel;
+      if (condenseAdd > 0) {
+        plat.condenseLevel = Math.min(MAX_CONDENSE, plat.condenseLevel + condenseAdd);
+        const targetDent = lerp(13, 38, plat.condenseLevel / MAX_CONDENSE);
+        plat.dentDepth = Math.max(plat.dentDepth, targetDent);
+        const localX = clamp(player.x - plat.x, -plat.w * 0.30, plat.w * 0.30);
+        plat.dentOffset = plat.condenseLevel <= condenseAdd ? localX : lerp(plat.dentOffset, localX, 0.55);
+        plat.coreFlash = 0.75;
+      }
+      plat.activeFootOffset = clamp(player.x - plat.x, -plat.w * 0.38, plat.w * 0.38);
+      plat.sleeping = false;
+    }
+
+    const highFall = player.fallDistance > 500 || maxSink > 86;
+    const pCount = highFall
+      ? Math.round(lerp(62, 92, sinkRatio))
+      : Math.round(lerp(20, 34, sinkRatio));
+    spawnCloudSplash(player.x, surfaceY, pCount, highFall ? 1.18 : 0.82, 0.85, highFall);
+
+    playSinkCompressionSound(maxSink, player.sinkDur);
+  }
+
+  function updatePlayer(dt) {
+    const topNeededTier = Math.ceil((Math.max(player.y, camera.bottomY + LOGICAL_H) + TIER_STEP * 18) / TIER_STEP);
+    while (highestGeneratedTier < topNeededTier) {
+      generateNextTier();
+    }
+
+    if (player.kickExtendTimer > 0) player.kickExtendTimer = Math.max(0, player.kickExtendTimer - dt);
+    if (player.whiffTimer > 0) player.whiffTimer = Math.max(0, player.whiffTimer - dt);
+    if (player.earlyBuckleTimer > 0) player.earlyBuckleTimer = Math.max(0, player.earlyBuckleTimer - dt);
+    if (player.rainbowFlash > 0) player.rainbowFlash = Math.max(0, player.rainbowFlash - dt * 1.4);
+
+    player.chargeVisual += (player.chargeLevel - player.chargeVisual) * Math.min(1, dt * 10);
+    player.dewVisual += (player.dewCount - player.dewVisual) * Math.min(1, dt * 12);
+
+    if (player.state === 'GROUNDED') {
+      const plat = player.groundedPlat;
+      player.groundedTimer += dt;
+      const t = player.groundedTimer;
+      const totalDur = player.sinkDur + player.reboundDur;
+
+      if (t <= player.sinkDur) {
+        const u = clamp(t / player.sinkDur, 0, 1);
+        player.currentSink = player.maxSink * Math.sin(u * Math.PI * 0.5);
+        player.springCoilPulse = smoothstep(0.82, 1.0, u);
+      } else if (t < totalDur) {
+        const v = clamp((t - player.sinkDur) / player.reboundDur, 0, 1);
+        player.currentSink = player.maxSink * Math.cos(v * Math.PI * 0.5);
+        player.springCoilPulse = 1.0 - v * 0.35;
+      } else {
+        player.currentSink = 0;
+        if (plat) {
+          if (plat.tier === 0) baseSea.activeSink = 0;
+          else plat.activeSink = 0;
+          kickImpulseCloud(plat, player.x, 180);
+        }
+
+        const passiveApex = player.earlyAbsorbedThisGround ? 110 : 168;
+        player.y = player.landFootSurfaceY + 1;
+        player.prevY = player.y;
+        player.vy = Math.sqrt(2 * GRAVITY * passiveApex);
+        player.state = 'AIRBORNE';
+        player.groundedPlat = null;
+        player.peakY = player.y;
+        player.fallDistance = 0;
+        player.dewMistAcc = 0;
+        player.timeSinceLiftoff = 0;
+        player.springCoilPulse = 0;
+
+        spawnCloudSplash(player.x, player.y, 18 + Math.floor(Math.random() * 8), 0.58, 0.9, false);
+        playNaturalLiftoffSoftSound();
+      }
+
+      if (player.state === 'GROUNDED' && plat) {
+        player.y = player.landFootSurfaceY - player.currentSink * 0.94;
+        if (plat.tier === 0) {
+          baseSea.activeSink = player.currentSink;
+          baseSea.activeFootX = player.x;
+        } else {
+          plat.activeSink = player.currentSink;
+          plat.activeFootOffset = clamp(player.x - plat.x, -plat.w * 0.38, plat.w * 0.38);
+          plat.sleeping = false;
+        }
+        player.turnBias *= Math.exp(-8 * dt);
+      }
+    } else {
+      // AIRBORNE
+      player.timeSinceLiftoff += dt;
+      player.prevY = player.y;
+
+      player.vy = Math.max(-MAX_FALL_SPEED, player.vy - GRAVITY * dt);
+      player.y += player.vy * dt;
+
+      const airDamp = activelyDragging ? 7.5 : 5.2;
+      player.vx *= Math.exp(-airDamp * dt);
+      player.x = clamp(player.x + player.vx * dt, 84, LOGICAL_W - 84);
+
+      if (!activelyDragging) {
+        player.turnBias *= Math.exp(-4.5 * dt);
+      }
+
+      // Glistening Dew Droplet Trail during horizontal airborne drag
+      if (player.dewCount > 0 && (activelyDragging || Math.abs(player.vx) > 85)) {
+        const dragIntensity = clamp(Math.abs(player.vx) / 340 + (activelyDragging ? 0.55 : 0), 0, 1.5);
+        player.dewTrailTimer += dt * dragIntensity * (10 + player.dewCount * 1.05);
+        while (player.dewTrailTimer >= 1) {
+          player.dewTrailTimer -= 1;
+          const offY = 58 + Math.random() * 64;
+          const offX = -player.facing * (8 + Math.random() * 14);
+          spawnParticle(
+            4,
+            player.x + offX,
+            player.y + offY,
+            -player.vx * 0.28 + (Math.random() - 0.5) * 40,
+            (Math.random() - 0.5) * 40 - 12,
+            2.6 + Math.random() * 2.4,
+            0.34 + Math.random() * 0.28,
+            0,
+            0.22,
+            2.1
+          );
+        }
+      }
+
+      if (player.y > player.peakY) {
+        player.peakY = player.y;
+        player.fallDistance = 0;
+      } else {
+        const newFall = player.peakY - player.y;
+        const deltaFall = Math.max(0, newFall - player.fallDistance);
+        player.fallDistance = newFall;
+
+        // Multi-tier fall rapidly pulls atmospheric mist into jumper's tunic & hair up to 30 droplets!
+        if (player.fallDistance > 340 && player.dewCount < MAX_DEW) {
+          player.dewMistAcc += deltaFall / 14.5;
+          while (player.dewMistAcc >= 1 && player.dewCount < MAX_DEW) {
+            player.dewMistAcc -= 1;
+            player.dewCount = Math.min(MAX_DEW, player.dewCount + 1);
+            const side = Math.random() < 0.5 ? -1 : 1;
+            spawnParticle(4, player.x + side * (36 + Math.random() * 36), player.y + 40 + Math.random() * 75, -side * 90, 95, 3.2, 0.26, 0, -0.1, 3.0);
+          }
+        }
+      }
+
+      // Swept downward collision against cloud platforms & Base Cloud Sea
+      if (player.vy <= 0) {
+        const impactSpeed = Math.abs(player.vy);
+        let hitPlat = null;
+        let hitSurfaceY = -Infinity;
+
+        const minTier = Math.max(1, Math.floor((Math.min(player.y, player.prevY) - 150) / TIER_STEP));
+        const maxTier = Math.min(highestGeneratedTier, Math.ceil((Math.max(player.y, player.prevY) + 150) / TIER_STEP));
+
+        for (let t = maxTier; t >= minTier; t--) {
+          const plat = platforms[t - 1];
+          if (!plat) continue;
+          const halfSpan = plat.w * 0.45;
+          if (Math.abs(player.x - plat.x) <= halfSpan) {
+            const surfY = getPlatformRestingTopY(plat, player.x);
+            if (player.prevY >= surfY - 12 && player.y <= surfY) {
+              if (surfY > hitSurfaceY) {
+                hitSurfaceY = surfY;
+                hitPlat = plat;
+              }
+            }
+          }
+        }
+
+        const seaSurfY = getPlatformRestingTopY(baseSea, player.x);
+        if (!hitPlat && player.y <= seaSurfY) {
+          hitPlat = baseSea;
+          hitSurfaceY = seaSurfY;
+        }
+
+        if (hitPlat) {
+          landOnPlatform(hitPlat, hitSurfaceY, impactSpeed);
+        }
+      }
+    }
+
+    updateScarfAndMotes(dt);
+  }
+
+  function updateScarfAndMotes(dt) {
+    const crouchRatio = player.state === 'GROUNDED'
+      ? clamp(player.currentSink / 92, 0.16, 1.0)
+      : 0;
+    const neckOffsetY = lerp(102, 58, crouchRatio);
+    const leanX = player.turnBias * 11;
+
+    const scarf = player.scarf;
+    scarf[0].x = player.x + leanX * 0.7;
+    scarf[0].y = player.y + neckOffsetY;
+
+    const chargeNorm = player.chargeVisual / MAX_CHARGE;
+    const windX = env.windX * 1.15 - player.vx * 0.18 - player.facing * (24 + chargeNorm * 38);
+    const loftY = 38 + chargeNorm * 105 + env.updraft * 0.42 - clamp(player.vy * 0.15, -120, 90);
+    const waveFreq = 5.5 + chargeNorm * 5.8;
+    const waveAmp = 22 + chargeNorm * 52;
+
+    for (let i = 1; i <= SCARF_SEGMENTS; i++) {
+      const node = scarf[i];
+      const prev = scarf[i - 1];
+      const segRatio = i / SCARF_SEGMENTS;
+
+      const flutterY = Math.sin(env.elapsed * waveFreq - i * 0.85) * waveAmp * segRatio;
+      const flutterX = Math.cos(env.elapsed * (waveFreq * 0.7) - i * 0.7) * (14 + chargeNorm * 28) * segRatio;
+
+      node.vx = lerp(node.vx, windX + flutterX, Math.min(1, dt * 8));
+      node.vy = lerp(node.vy, loftY + flutterY, Math.min(1, dt * 8));
+
+      node.x += node.vx * dt;
+      node.y += node.vy * dt;
+
+      const dx = node.x - prev.x;
+      const dy = node.y - prev.y;
+      const dist = Math.hypot(dx, dy) || 0.0001;
+      const targetLen = SCARF_SEG_LEN * (1 + chargeNorm * 0.16);
+      node.x = prev.x + (dx / dist) * targetLen;
+      node.y = prev.y + (dy / dist) * targetLen;
+    }
+
+    for (let i = 0; i < MAX_CHARGE_MOTES; i++) {
+      const m = player.motes[i];
+      m.u = (m.u + m.speed * dt * (1 + chargeNorm * 0.75)) % 1;
+    }
+  }
+
+  function updateActiveClouds(dt) {
+    updateBaseSeaSpring(dt);
+
+    const viewBot = camera.bottomY;
+    const viewTop = camera.bottomY + LOGICAL_H;
+    const activeMinTier = Math.max(1, Math.floor((viewBot - TIER_STEP * 3.5) / TIER_STEP));
+    const activeMaxTier = Math.min(highestGeneratedTier, Math.ceil((viewTop + TIER_STEP * 3.5) / TIER_STEP));
+
+    for (let t = activeMinTier; t <= activeMaxTier; t++) {
+      const plat = platforms[t - 1];
+      if (plat) updateCloudPlatformSpring(plat, dt);
+    }
+
+    for (let i = 0; i < platforms.length; i++) {
+      const p = platforms[i];
+      if (!p.sleeping && (p.tier < activeMinTier || p.tier > activeMaxTier)) {
+        updateCloudPlatformSpring(p, dt);
+      }
+    }
+  }
+
+  function updateBackgroundMotion(dt) {
+    for (let i = 0; i < distantClouds.length; i++) {
+      const dc = distantClouds[i];
+      dc.driftRise += env.updraft * (0.22 + dc.layer * 0.16) * dt;
+      dc.driftX += env.windX * (0.14 + dc.layer * 0.12) * dt;
+    }
+    for (let i = 0; i < lightMotes.length; i++) {
+      const m = lightMotes[i];
+      m.y -= env.updraft * m.speedMult * dt;
+      m.x += env.windX * 0.36 * m.speedMult * dt;
+    }
+  }
+
+  // =========================================================================
+  // RENDERING HELPERS FOR CONDENSATION CORES & 3D DEFORMABLE CLOUD CRATERS
+  // =========================================================================
+  function drawCondensationCoreVisual(cx, cy, cStage, sinkRatio, flash) {
+    if (cStage <= 0.04 && sinkRatio <= 0.08) return;
+
+    // 1. Inner ambient compression glow (especially luminous at Night & deep compression)
+    const glowA = clamp(
+      env.innerGlowAlpha * (sinkRatio * 0.95 + (cStage / MAX_CONDENSE) * 0.72) + sinkRatio * 0.25 + flash * 0.40,
+      0,
+      0.92
+    );
+    if (glowA > 0.02) {
+      const rad = 50 + cStage * 9 + sinkRatio * 28;
+      const ig = ctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
+      ig.addColorStop(0, rgbStr(env.innerGlow, glowA));
+      ig.addColorStop(0.55, rgbStr(env.innerGlow, glowA * 0.42));
+      ig.addColorStop(1, rgbStr(env.innerGlow, 0));
+      ctx.fillStyle = ig;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rad * 1.35, rad * 0.75, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (cStage <= 0.04) return;
+
+    // 2. High-Visibility Persistent Condensation Core (Stages 1..5 unmistakable inside cloud belly!)
+    const norm = clamp(cStage / MAX_CONDENSE, 0, 1);
+    const pulse = 0.92 + 0.08 * Math.sin(env.elapsed * 3.8 + cx * 0.05);
+    const outerRx = (26 + cStage * 7.5) * pulse;
+    const outerRy = (11 + cStage * 3.1) * pulse;
+
+    // Dense pressurized outer shell gradients (contrasts boldly against white cloud body!)
+    const shellAlpha = clamp(0.32 + norm * 0.44 + flash * 0.2, 0, 0.88);
+    const sg = ctx.createRadialGradient(cx, cy, 2, cx, cy, outerRx);
+    sg.addColorStop(0, rgbStr(env.coreShell, shellAlpha));
+    sg.addColorStop(0.68, rgbStr(env.coreShell, shellAlpha * 0.58));
+    sg.addColorStop(1, rgbStr(env.coreShell, 0));
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, outerRx * 1.15, outerRy * 1.18, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Concentric pressurized swirl rings scaling 1..5
+    const ringCount = Math.ceil(cStage);
+    for (let r = 1; r <= ringCount; r++) {
+      const w = clamp(cStage - (r - 1), 0, 1);
+      const rFrac = r / (MAX_CONDENSE + 0.5);
+      const rx = outerRx * (1.02 - rFrac * 0.55);
+      const ry = outerRy * (1.02 - rFrac * 0.55);
+      ctx.strokeStyle = rgbStr(lerpRGB(env.coreShell, env.corePearl, r / MAX_CONDENSE), (0.34 + r * 0.08) * w);
+      ctx.lineWidth = 1.6 + (r === ringCount ? 0.8 : 0);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, Math.max(5, rx), Math.max(2.5, ry), 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 1 to 5 distinct luminous pressurized Cloud-Pearl Nuclei clustered inside the core!
+    const pearlOffsets = [
+      [0, 0],
+      [-11, 1.5],
+      [11, -1.5],
+      [-21, -2.0],
+      [21, 2.0]
+    ];
+    for (let k = 0; k < ringCount && k < 5; k++) {
+      const w = clamp(cStage - k, 0, 1);
+      const ox = pearlOffsets[k][0] * (0.78 + norm * 0.28);
+      const oy = pearlOffsets[k][1] * (0.78 + norm * 0.28);
+      const pr = (k === 0 ? 5.6 : 4.3) * (0.7 + 0.3 * w) * pulse;
+
+      ctx.fillStyle = rgbStr(env.coreShell, 0.72 * w);
+      ctx.beginPath();
+      ctx.arc(cx + ox, cy + oy, pr * 1.38, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = rgbStr(env.corePearl, (0.86 + flash * 0.14) * w);
+      ctx.beginPath();
+      ctx.arc(cx + ox, cy + oy, pr, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.92 * w).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(cx + ox - pr * 0.28, cy + oy - pr * 0.28, pr * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // =========================================================================
+  // SCENE RENDERING PIPELINE (ZERO TEXT / NUMBERS / SYMBOLS)
+  // =========================================================================
+  function drawSkyAndCelestials() {
+    const left = view.visLeft;
+    const top = view.visTop;
+    const width = view.visRight - view.visLeft;
+    const height = view.visBottom - view.visTop;
+
+    const grad = ctx.createLinearGradient(0, top, 0, top + height);
+    grad.addColorStop(0, rgbStr(env.skyTop));
+    grad.addColorStop(0.54, rgbStr(env.skyMid));
+    grad.addColorStop(1, rgbStr(env.skyBot));
+    ctx.fillStyle = grad;
+    ctx.fillRect(left, top, width, height);
+
+    if (env.dawnGlow > 0.005) {
+      const dawnG = ctx.createRadialGradient(
+        LOGICAL_W * 0.88, LOGICAL_H * 0.96, 30,
+        LOGICAL_W * 0.85, LOGICAL_H * 0.92, 760
+      );
+      dawnG.addColorStop(0, `rgba(255, 240, 224, ${(0.55 * env.dawnGlow).toFixed(3)})`);
+      dawnG.addColorStop(0.45, `rgba(220, 236, 250, ${(0.28 * env.dawnGlow).toFixed(3)})`);
+      dawnG.addColorStop(1, 'rgba(220, 236, 250, 0)');
+      ctx.fillStyle = dawnG;
+      ctx.fillRect(left, top, width, height);
+    }
+
+    if (env.sunsetFlank > 0.01) {
+      const sunG = ctx.createRadialGradient(
+        LOGICAL_W * 0.08, LOGICAL_H * 0.72, 20,
+        LOGICAL_W * 0.12, LOGICAL_H * 0.72, 680
+      );
+      sunG.addColorStop(0, `rgba(255, 224, 146, ${(0.40 * env.sunsetFlank).toFixed(3)})`);
+      sunG.addColorStop(0.5, `rgba(255, 138, 92, ${(0.17 * env.sunsetFlank).toFixed(3)})`);
+      sunG.addColorStop(1, 'rgba(255, 120, 80, 0)');
+      ctx.fillStyle = sunG;
+      ctx.fillRect(left, top, width, height);
+    }
+
+    if (env.starAlpha > 0.01) {
+      for (let i = 0; i < STAR_COUNT; i++) {
+        const s = stars[i];
+        const tw = 0.42 + 0.58 * Math.sin(env.elapsed * s.twinkleSpeed + s.phase);
+        const a = env.starAlpha * (0.28 + 0.72 * tw);
+        if (a <= 0.01) continue;
+
+        const sy = ((s.y + camera.bottomY * 0.025) % (LOGICAL_H * 0.9) + LOGICAL_H * 0.9) % (LOGICAL_H * 0.9);
+        ctx.fillStyle = s.warmth > 0.7
+          ? `rgba(255, 240, 214, ${a.toFixed(3)})`
+          : `rgba(218, 236, 255, ${a.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(s.x, sy, s.r * (0.8 + tw * 0.3), 0, Math.PI * 2);
+        ctx.fill();
+
+        if (s.r > 2.0 && tw > 0.72) {
+          ctx.strokeStyle = `rgba(225, 242, 255, ${(a * 0.45).toFixed(3)})`;
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(s.x - s.r * 2.4, sy);
+          ctx.lineTo(s.x + s.r * 2.4, sy);
+          ctx.moveTo(s.x, sy - s.r * 2.4);
+          ctx.lineTo(s.x, sy + s.r * 2.4);
+          ctx.stroke();
+        }
+      }
+    }
+
+    if (env.moonAlpha > 0.01) {
+      const mx = LOGICAL_W * 0.20;
+      const my = 162 - env.moonAlpha * 16;
+      const mr = 34;
+
+      const halo = ctx.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 4.4);
+      halo.addColorStop(0, `rgba(205, 230, 255, ${(0.32 * env.moonAlpha).toFixed(3)})`);
+      halo.addColorStop(0.45, `rgba(150, 195, 245, ${(0.11 * env.moonAlpha).toFixed(3)})`);
+      halo.addColorStop(1, 'rgba(130, 180, 240, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(mx, my, mr * 4.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(mx, my, mr, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(236, 246, 255, ${(0.94 * env.moonAlpha).toFixed(3)})`;
+      ctx.fill();
+
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = rgbStr(env.skyTop, 0.78 * env.moonAlpha);
+      ctx.beginPath();
+      ctx.arc(mx + mr * 0.44, my - mr * 0.16, mr * 0.88, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawDistantCloudsAndMotes() {
+    const wrapW = LOGICAL_W + 320;
+    const wrapH = LOGICAL_H + 300;
+
+    // Faint, small distant clouds tinted into the sky so they NEVER compete with rideable clouds
+    for (let i = 0; i < DISTANT_CLOUD_COUNT; i++) {
+      const dc = distantClouds[i];
+      const sx = (((dc.x + dc.driftX) % wrapW) + wrapW) % wrapW - 160;
+      const sy = (((dc.y - dc.driftRise + camera.bottomY * dc.parallax) % wrapH) + wrapH) % wrapH - 120;
+
+      const bodyCol = lerpRGB(env.skyMid, env.cloudBody, 0.30 + dc.layer * 0.10);
+      ctx.fillStyle = rgbStr(bodyCol, dc.alpha);
+      for (let p = 0; p < dc.puffs.length; p++) {
+        const pf = dc.puffs[p];
+        ctx.beginPath();
+        ctx.ellipse(sx + pf.ox, sy + pf.oy, pf.rx, pf.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    const moteSpanW = LOGICAL_W + 120;
+    const moteSpanH = LOGICAL_H + 120;
+    for (let i = 0; i < MOTE_COUNT; i++) {
+      const m = lightMotes[i];
+      const sway = Math.sin(env.elapsed * m.swayFreq + m.phase) * m.swayAmp;
+      const mx = (((m.x + sway) % moteSpanW) + moteSpanW) % moteSpanW - 60;
+      const my = (((m.y + camera.bottomY * m.parallax) % moteSpanH) + moteSpanH) % moteSpanH - 60;
+      const pulse = 0.5 + 0.5 * Math.sin(env.elapsed * 2.1 + m.phase);
+      const alpha = (0.22 + 0.34 * pulse) * (1 - env.nightGlowBoost * 0.2);
+
+      ctx.fillStyle = rgbStr(env.particleTint, alpha);
+      ctx.beginPath();
+      ctx.arc(mx, my, m.r * (0.85 + pulse * 0.3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawBaseCloudSea() {
+    const seaRestScreenY = worldToScreenY(16);
+    if (seaRestScreenY > view.visBottom + 200) return;
+
+    const sink = baseSea.activeSink;
+    const sinkRatio = clamp(sink / MAX_SINK_LIMIT, 0, 1);
+    const footX = baseSea.activeFootX;
+    const underShadow = lerpRGB(env.cloudShadow, env.cloudDeepShadow, clamp(0.25 + sinkRatio * 0.75, 0, 1));
+
+    // Sample high-resolution deformable top deck across viewport width
+    const xStart = view.visLeft - 60;
+    const xEnd = view.visRight + 60;
+    const SAMPLES = 92;
+    const topPts = [];
+    const backPts = [];
+    let hasBowl = sink > 2 || baseSea.craters.length > 0;
+
+    for (let i = 0; i <= SAMPLES; i++) {
+      const u = i / SAMPLES;
+      const wx = lerp(xStart, xEnd, u);
+      const gentleRoll = Math.sin(wx * 0.014) * 5 + Math.cos(wx * 0.029) * 3;
+      const persistentDent = evalBaseSeaDentAt(wx);
+
+      let activeDisp = 0;
+      if (sink > 0.1) {
+        const df = wx - footX;
+        const coreW = Math.exp(-(df * df) / (2 * 44 * 44));
+        const flankW = flankBulgeKernel(Math.abs(df), 78);
+        // Plunge flush to jumper's soles at center, bulge boldly UPWARD on both sides!
+        activeDisp = (sink * 0.94) * coreW - (sink * 0.50) * flankW;
+      }
+
+      let reboundDisp = 0;
+      if (baseSea.reboundWave > 0.002) {
+        const dr = wx - baseSea.reboundX;
+        const rw = Math.exp(-(dr * dr) / (2 * 72 * 72));
+        reboundDisp = -Math.sin(baseSea.reboundPhase) * 26 * baseSea.reboundWave * rw;
+      }
+
+      const frontY = seaRestScreenY + gentleRoll + persistentDent + activeDisp + reboundDisp;
+      // Back rim behind jumper's legs only dips slightly so 3D concave pocket bowl is clearly visible!
+      const dipAmount = Math.max(0, persistentDent + activeDisp);
+      const backY = frontY - dipAmount * 0.76;
+
+      topPts.push({ x: wx, y: frontY, dip: dipAmount });
+      backPts.push({ x: wx, y: backY });
+    }
+
+    // 1. Draw 3D Concave Back Bowl Wall wherever surface is dented or sinking
+    if (hasBowl) {
+      const bowlGrad = ctx.createLinearGradient(0, seaRestScreenY - 30, 0, seaRestScreenY + MAX_SINK_LIMIT + 20);
+      bowlGrad.addColorStop(0, rgbStr(lerpRGB(env.cloudBody, env.cloudShadow, 0.45)));
+      bowlGrad.addColorStop(0.5, rgbStr(env.cloudShadow));
+      bowlGrad.addColorStop(1, rgbStr(env.cloudDeepShadow));
+
+      ctx.fillStyle = bowlGrad;
+      ctx.beginPath();
+      ctx.moveTo(backPts[0].x, backPts[0].y);
+      for (let i = 1; i <= SAMPLES; i++) ctx.lineTo(backPts[i].x, backPts[i].y);
+      for (let i = SAMPLES; i >= 0; i--) ctx.lineTo(topPts[i].x, topPts[i].y + 4);
+      ctx.closePath();
+      ctx.fill();
+
+      // Far back-rim contour line across craters
+      ctx.strokeStyle = rgbStr(env.cloudContour, 0.55);
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(backPts[0].x, backPts[0].y);
+      for (let i = 1; i <= SAMPLES; i++) ctx.lineTo(backPts[i].x, backPts[i].y);
+      ctx.stroke();
+    }
+
+    // 2. Clip front Base Cloud Sea body strictly below deformed topPts curve
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(topPts[0].x, topPts[0].y);
+    for (let i = 1; i <= SAMPLES; i++) {
+      ctx.lineTo(topPts[i].x, topPts[i].y);
+    }
+    ctx.lineTo(xEnd, view.visBottom + 260);
+    ctx.lineTo(xStart, view.visBottom + 260);
+    ctx.closePath();
+    ctx.clip();
+
+    // Rich layered Base Cloud Sea body + bold underside shadow bands
+    const bedGrad = ctx.createLinearGradient(0, seaRestScreenY - 35, 0, seaRestScreenY + BASE_SEA_THICKNESS + 40);
+    bedGrad.addColorStop(0, rgbStr(env.cloudBody));
+    bedGrad.addColorStop(0.38, rgbStr(env.cloudBody));
+    bedGrad.addColorStop(0.68, rgbStr(underShadow));
+    bedGrad.addColorStop(1, rgbStr(env.cloudDeepShadow));
+    ctx.fillStyle = bedGrad;
+    ctx.fillRect(xStart, seaRestScreenY - 90, xEnd - xStart, BASE_SEA_THICKNESS + 360);
+
+    // Sculpted lower cushion shadow puffs inside sea
+    ctx.fillStyle = rgbStr(underShadow, 0.78);
+    for (let i = 0; i < baseSea.puffs.length; i++) {
+      const p = baseSea.puffs[i];
+      ctx.beginPath();
+      ctx.ellipse(p.x + p.dx, seaRestScreenY + 56 + p.oy + p.dy * 0.45, p.rx * (1 + p.swell), p.ry * 0.92, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Upper bright cushion puffs
+    ctx.fillStyle = rgbStr(env.cloudBody);
+    for (let i = 0; i < baseSea.puffs.length; i++) {
+      const p = baseSea.puffs[i];
+      ctx.beginPath();
+      ctx.ellipse(p.x + p.dx, seaRestScreenY + 26 + p.oy + p.dy * 0.55, p.rx * (1 + p.swell), p.ry * (0.86 + p.swell * 0.5), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Persistent Condensation Cores stored across the Base Cloud Sea!
+    for (let i = 0; i < baseSea.craters.length; i++) {
+      const c = baseSea.craters[i];
+      const activeHere = Math.abs(c.x - footX) < 88 ? sinkRatio : 0;
+      const coreY = seaRestScreenY + 46 + c.dentDepth * 0.75 + activeHere * sink * 0.75;
+      drawCondensationCoreVisual(c.x, coreY, c.condenseAnim, activeHere, c.flash);
+    }
+
+    ctx.restore();
+
+    // 3. Crisp Rideable Top Deck Highlight & Bold Contour Line tracing the exact U-shaped sink & bulging flanks!
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    ctx.strokeStyle = rgbStr(env.cloudRim, 0.95);
+    ctx.lineWidth = 5.5;
+    ctx.beginPath();
+    ctx.moveTo(topPts[0].x, topPts[0].y + 2.2);
+    for (let i = 1; i <= SAMPLES; i++) ctx.lineTo(topPts[i].x, topPts[i].y + 2.2);
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbStr(env.cloudContour, 0.92);
+    ctx.lineWidth = 3.6;
+    ctx.beginPath();
+    ctx.moveTo(topPts[0].x, topPts[0].y);
+    for (let i = 1; i <= SAMPLES; i++) ctx.lineTo(topPts[i].x, topPts[i].y);
+    ctx.stroke();
+  }
+
+  function drawCloudPlatform(plat) {
+    const baseScreenY = worldToScreenY(plat.y);
+    if (baseScreenY < view.visTop - 220 || baseScreenY > view.visBottom + 220) return;
+
+    const puffs = plat.puffs;
+    const n = puffs.length;
+    const sink = plat.activeSink;
+    const sinkRatio = clamp(sink / MAX_SINK_LIMIT, 0, 1);
+
+    // Bold dark underside shadow color (intensifies further at max compression!)
+    const underShadow = lerpRGB(env.cloudShadow, env.cloudDeepShadow, clamp(0.28 + sinkRatio * 0.72, 0, 1));
+    const deepBellyCol = lerpRGB(underShadow, env.cloudDeepShadow, 0.65);
+
+    // Compute exact deformable top deck spline (34 samples) across platform width + flank swell
+    const halfW = plat.w * 0.5 + sink * 0.28;
+    const SAMPLES = 34;
+    const topPts = [];
+    const backPts = [];
+    const hasBowl = (sink > 2 || plat.dentDepth > 2);
+
+    for (let i = 0; i <= SAMPLES; i++) {
+      const u = (i / SAMPLES) * 2 - 1; // -1..1
+      const lx = u * halfW;
+      const relRest = clamp(lx / (plat.w * 0.5), -1.15, 1.15);
+      const domeDrop = relRest * relRest * 13;
+      const restY = baseScreenY - plat.h * 0.40 + domeDrop;
+
+      // Persistent dent saddle
+      const dd = lx - plat.dentOffset;
+      const dentCore = Math.exp(-(dd * dd) / (2 * 42 * 42));
+      const dentRim = flankBulgeKernel(Math.abs(dd), 68);
+      const persistentDisp = plat.dentDepth * dentCore - plat.dentDepth * 0.22 * dentRim;
+
+      // Active deep U-pocket under soles + big upward flank cheeks on both sides!
+      let activeDisp = 0;
+      let coreSuppression = 0;
+      if (sink > 0.1) {
+        const df = lx - plat.activeFootOffset;
+        const coreW = Math.exp(-(df * df) / (2 * 38 * 38));
+        const flankW = flankBulgeKernel(Math.abs(df), 68);
+        activeDisp = (sink * 0.94) * coreW - (sink * 0.50) * flankW;
+        coreSuppression = coreW;
+      }
+
+      // Post-kick elastic rebound oscillation
+      let reboundDisp = 0;
+      if (plat.reboundWave > 0.002) {
+        const dr = lx - plat.dentOffset;
+        const rw = Math.exp(-(dr * dr) / (2 * 64 * 64));
+        reboundDisp = -Math.sin(plat.reboundPhase) * 24 * plat.reboundWave * rw;
+      }
+
+      // Subtle fluffy scalloped crown lobes outside sole contact
+      const scallop = -Math.abs(Math.cos(u * Math.PI * 2.5)) * 4.5 * (1 - Math.abs(u) * 0.4) * (1 - coreSuppression * 0.9);
+
+      const frontY = restY + persistentDisp + activeDisp + reboundDisp + scallop;
+      const dipAmount = Math.max(0, persistentDisp + activeDisp);
+      const backY = frontY - dipAmount * 0.76;
+
+      topPts.push({ x: plat.x + lx, y: frontY, dip: dipAmount });
+      backPts.push({ x: plat.x + lx, y: backY });
+    }
+
+    // 1. Draw 3D Concave Back Crater Bowl Wall (visible behind jumper's folded legs!)
+    if (hasBowl) {
+      let iMin = 2, iMax = SAMPLES - 2;
+      const bowlTop = baseScreenY - plat.h * 0.65;
+      const bowlBot = baseScreenY + MAX_SINK_LIMIT * 0.85;
+      const bowlGrad = ctx.createLinearGradient(0, bowlTop, 0, bowlBot);
+      bowlGrad.addColorStop(0, rgbStr(lerpRGB(env.cloudBody, env.cloudShadow, 0.42)));
+      bowlGrad.addColorStop(0.55, rgbStr(underShadow));
+      bowlGrad.addColorStop(1, rgbStr(deepBellyCol));
+
+      ctx.fillStyle = bowlGrad;
+      ctx.beginPath();
+      ctx.moveTo(backPts[iMin].x, backPts[iMin].y);
+      for (let i = iMin + 1; i <= iMax; i++) ctx.lineTo(backPts[i].x, backPts[i].y);
+      for (let i = iMax; i >= iMin; i--) ctx.lineTo(topPts[i].x, topPts[i].y + 4);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = rgbStr(env.cloudContour, 0.62);
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(backPts[iMin].x, backPts[iMin].y);
+      for (let i = iMin + 1; i <= iMax; i++) ctx.lineTo(backPts[i].x, backPts[i].y);
+      ctx.stroke();
+    }
+
+    // 2. Clip the composite 9..13-puff cloud strictly below topPts so no puff ever hides the U-shaped crater!
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(plat.x - plat.w, topPts[0].y);
+    ctx.lineTo(topPts[0].x, topPts[0].y);
+    for (let i = 1; i <= SAMPLES; i++) {
+      ctx.lineTo(topPts[i].x, topPts[i].y);
+    }
+    ctx.lineTo(plat.x + plat.w, topPts[SAMPLES].y);
+    ctx.lineTo(plat.x + plat.w, baseScreenY + 260);
+    ctx.lineTo(plat.x - plat.w, baseScreenY + 260);
+    ctx.closePath();
+    ctx.clip();
+
+    // Pass A: Continuous Outer Silhouette Contour (3.6px dark border around entire composite cloud!)
+    const contourPad = 3.6;
+    ctx.fillStyle = rgbStr(env.cloudContour, 0.94);
+    for (let i = 0; i < n; i++) {
+      const p = puffs[i];
+      const px = plat.x + p.ox + p.dx;
+      const py = baseScreenY - p.oy + p.dy + (p.layer === 0 ? 8 + sinkRatio * 8 : 0);
+      const rx = p.rx * (1 + p.swell) + contourPad;
+      const ry = p.ry * (1 + p.swell * 0.85) + contourPad;
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Bridge core cushion body contour so deep 110px sink never separates puffs
+    ctx.beginPath();
+    ctx.ellipse(
+      plat.x + plat.activeFootOffset * 0.45,
+      baseScreenY + 16 + sink * 0.52,
+      plat.w * 0.36 + contourPad,
+      plat.h * 0.38 + sink * 0.30 + contourPad,
+      0, 0, Math.PI * 2
+    );
+    ctx.fill();
+
+    // Pass B: Bold Deep Underside Shadow Shelf ("濃い底面の影" making it unmistakably solid & rideable!)
+    ctx.fillStyle = rgbStr(deepBellyCol);
+    for (let i = 0; i < n; i++) {
+      const p = puffs[i];
+      const px = plat.x + p.ox + p.dx;
+      const py = baseScreenY - p.oy + p.dy + (p.layer === 0 ? 8 + sinkRatio * 8 : 3);
+      const rx = p.rx * (1 + p.swell);
+      const ry = p.ry * (1 + p.swell * 0.85);
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.ellipse(
+      plat.x + plat.activeFootOffset * 0.45,
+      baseScreenY + 16 + sink * 0.52,
+      plat.w * 0.36,
+      plat.h * 0.38 + sink * 0.30,
+      0, 0, Math.PI * 2
+    );
+    ctx.fill();
+
+    // Pass C: Mid-tone sculpted shadow transition
+    ctx.fillStyle = rgbStr(underShadow);
+    for (let i = 0; i < n; i++) {
+      const p = puffs[i];
+      const px = plat.x + p.ox + p.dx + env.lightX * 1.5;
+      const py = baseScreenY - p.oy + p.dy - 5;
+      const rx = p.rx * (0.98 + p.swell);
+      const ry = p.ry * (0.92 + p.swell * 0.8);
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pass D: Luminous Upper Cloud Body (leaving a bold, thick dark shadow band along the bottom 34%!)
+    ctx.fillStyle = rgbStr(env.cloudBody);
+    for (let i = 0; i < n; i++) {
+      const p = puffs[i];
+      const lift = p.layer === 0 ? -13 : -3;
+      const px = plat.x + p.ox + p.dx + env.lightX * 2.5;
+      const py = baseScreenY - p.oy + p.dy + lift;
+      const rx = p.rx * (0.96 + p.swell);
+      const ry = p.ry * (p.layer === 0 ? 0.78 : 0.96) * (1 + p.swell * 0.82);
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Central upper cushion fill so deep U-pocket walls stay lush and solid
+    ctx.beginPath();
+    ctx.ellipse(
+      plat.x + plat.activeFootOffset * 0.35,
+      baseScreenY + 2 + sink * 0.42,
+      plat.w * 0.35,
+      plat.h * 0.34 + sink * 0.24,
+      0, 0, Math.PI * 2
+    );
+    ctx.fill();
+
+    // Pass E: Sunset Coral-Amber Flank Translucency
+    if (env.sunsetFlank > 0.03) {
+      const flankG = ctx.createLinearGradient(plat.x - plat.w * 0.55, baseScreenY, plat.x + plat.w * 0.35, baseScreenY);
+      flankG.addColorStop(0, `rgba(255, 168, 92, ${(0.46 * env.sunsetFlank).toFixed(3)})`);
+      flankG.addColorStop(0.45, `rgba(255, 114, 98, ${(0.22 * env.sunsetFlank).toFixed(3)})`);
+      flankG.addColorStop(1, 'rgba(255, 114, 98, 0)');
+      ctx.fillStyle = flankG;
+      ctx.fillRect(plat.x - plat.w, baseScreenY - 140, plat.w * 2, 320);
+    }
+
+    // Pass F: High-Visibility Persistent Condensation Core (Stages 1..5) + Deep Compression Glow!
+    const coreX = plat.x + lerp(plat.dentOffset, plat.activeFootOffset, sinkRatio > 0.1 ? 0.65 : 0);
+    const coreY = baseScreenY + 12 + plat.dentDepth * 0.55 + sink * 0.68;
+    drawCondensationCoreVisual(coreX, coreY, plat.condenseAnim, sinkRatio, plat.coreFlash);
+
+    // Compression stretch folds radiating toward deeply sunken soles
+    if (sinkRatio > 0.22) {
+      const fx = plat.x + plat.activeFootOffset;
+      const fy = topPts[Math.round(SAMPLES * 0.5)].y;
+      ctx.strokeStyle = rgbStr(underShadow, sinkRatio * 0.55);
+      ctx.lineWidth = 2.2;
+      for (let s = -1; s <= 1; s += 2) {
+        ctx.beginPath();
+        ctx.moveTo(fx + s * 58, fy - sink * 0.35);
+        ctx.quadraticCurveTo(fx + s * 28, fy + 8, fx + s * 12, fy + 16);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+
+    // 3. Unclipped Top Deck Rim Highlight & Bold Front Crater Contour Line!
+    // Trace strictly between the platform's left and right outer edges (indices 2..SAMPLES-2)
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    ctx.strokeStyle = rgbStr(env.cloudRim, 0.96);
+    ctx.lineWidth = 5.2;
+    ctx.beginPath();
+    ctx.moveTo(topPts[2].x, topPts[2].y + 2.2);
+    for (let i = 3; i <= SAMPLES - 2; i++) {
+      ctx.lineTo(topPts[i].x, topPts[i].y + 2.2);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbStr(env.cloudContour, 0.94);
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(topPts[1].x, topPts[1].y);
+    for (let i = 2; i <= SAMPLES - 1; i++) {
+      ctx.lineTo(topPts[i].x, topPts[i].y);
+    }
+    ctx.stroke();
+
+    // 4. Wind-blown wispy cloudlets on surface during Sunset breeze
+    if (Math.abs(env.windX) > 6) {
+      const windNorm = clamp(env.windX / 100, 0, 1.2);
+      ctx.fillStyle = rgbStr(lerpRGB(env.cloudBody, env.cloudRim, 0.5), 0.55 * windNorm);
+      for (let k = 0; k < plat.wisps.length; k++) {
+        const w = plat.wisps[k];
+        const cycle = (env.elapsed * 0.55 + k * 0.33) % 1;
+        const wx = plat.x + w.ox + cycle * 52 * windNorm;
+        const wy = baseScreenY - w.oy - Math.sin(cycle * Math.PI) * 8;
+        ctx.globalAlpha = Math.sin(cycle * Math.PI) * 0.62 * windNorm;
+        ctx.beginPath();
+        ctx.ellipse(wx, wy, w.rx * (0.7 + cycle * 0.5), w.ry * (1 - cycle * 0.35), -0.08 * windNorm, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // Subtle translucent cushion lip right at the bottom 2px of the sole edge (never hiding the feet or ankles!)
+  function drawTranslucentSoleCushionRim() {
+    if (player.state !== 'GROUNDED' || player.currentSink < 6) return;
+    const burial = clamp(player.currentSink / MAX_SINK_LIMIT, 0, 1);
+    const footScreenY = worldToScreenY(player.y);
+
+    ctx.strokeStyle = rgbStr(env.cloudRim, 0.72 * burial);
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(player.x - 28, footScreenY - 3);
+    ctx.quadraticCurveTo(player.x, footScreenY + 5, player.x + 28, footScreenY - 3);
+    ctx.stroke();
+  }
+
+  // =========================================================================
+  // 2X JUMPER RENDERING (128px): BOLD LEGS, KNEES, ANKLES, SOLES + VISIBLE ACCUMULATION
+  // =========================================================================
+  function solveTwoBoneIK(hipX, hipY, ankleX, ankleY, L1, L2, kneeDir) {
+    const dx = ankleX - hipX;
+    const dy = ankleY - hipY;
+    const distRaw = Math.hypot(dx, dy) || 0.001;
+    const maxReach = (L1 + L2) * 0.997;
+    const d = clamp(distRaw, Math.abs(L1 - L2) + 1.0, maxReach);
+
+    const cosA = clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
+    const angleA = Math.acos(cosA);
+    const baseAngle = Math.atan2(dy, dx);
+    const kneeAngle = baseAngle + kneeDir * angleA;
+
+    return {
+      kx: hipX + Math.cos(kneeAngle) * L1,
+      ky: hipY + Math.sin(kneeAngle) * L1
+    };
+  }
+
+  function drawOutlinedCapsule(x1, y1, x2, y2, w1, w2, fillCol, strokeCol, lineW = 2.4) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const a1 = Math.atan2(ny, nx);
+    const a2 = Math.atan2(-ny, -nx);
+
+    ctx.beginPath();
+    ctx.moveTo(x1 + nx * w1, y1 + ny * w1);
+    ctx.lineTo(x2 + nx * w2, y2 + ny * w2);
+    ctx.arc(x2, y2, w2, a1, a2, false);
+    ctx.lineTo(x1 - nx * w1, y1 - ny * w1);
+    ctx.arc(x1, y1, w1, a2, a1, false);
+    ctx.closePath();
+
+    ctx.fillStyle = fillCol;
+    ctx.fill();
+    if (strokeCol) {
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = lineW;
+      ctx.stroke();
+    }
+  }
+
+  function drawPlumpDewDroplet(x, y, r, isRainbow, idx) {
+    // High-contrast 3D jewel-like water droplet (dark shadow + outline + vibrant aqua/rainbow + white highlight)
+    const hue = (env.elapsed * 150 + idx * 23) % 360;
+
+    // Outer glow in night sky or when nearing 30-drop rainbow unleash
+    if (env.nightGlowBoost > 0.2 || isRainbow) {
+      ctx.fillStyle = isRainbow
+        ? `hsla(${hue.toFixed(0)}, 96%, 72%, 0.52)`
+        : `rgba(80, 224, 255, ${(env.nightGlowBoost * 0.48).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Teardrop bead silhouette
+    ctx.beginPath();
+    ctx.moveTo(x, y - r * 1.32);
+    ctx.bezierCurveTo(x + r * 1.15, y - r * 0.35, x + r * 1.12, y + r * 1.05, x, y + r * 1.08);
+    ctx.bezierCurveTo(x - r * 1.12, y + r * 1.05, x - r * 1.15, y - r * 0.35, x, y - r * 1.32);
+    ctx.closePath();
+
+    if (isRainbow) {
+      ctx.fillStyle = `hsla(${hue.toFixed(0)}, 95%, 74%, 0.96)`;
+    } else {
+      const dg = ctx.createRadialGradient(x + r * 0.25, y + r * 0.35, r * 0.1, x, y, r * 1.2);
+      dg.addColorStop(0, '#c8fcff');
+      dg.addColorStop(0.55, '#2ed2ff');
+      dg.addColorStop(1, '#0b78b8');
+      ctx.fillStyle = dg;
+    }
+    ctx.fill();
+
+    ctx.strokeStyle = isRainbow ? 'rgba(28, 46, 82, 0.72)' : 'rgba(10, 48, 84, 0.85)';
+    ctx.lineWidth = 1.35;
+    ctx.stroke();
+
+    // Crisp pure-white specular highlight dot
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.97)';
+    ctx.beginPath();
+    ctx.arc(x - r * 0.32, y - r * 0.22, r * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawJumper() {
+    const px = player.x;
+    const footScreenY = worldToScreenY(player.y);
+    const dir = player.facing;
+    const twist = player.turnBias;
+    const chargeNorm = clamp(player.chargeVisual / MAX_CHARGE, 0, 1);
+
+    // =====================================================================
+    // 1. 8-SEGMENT BILLOWING SCARF (Visibly inflates & lights up 1..8 stages!)
+    // =====================================================================
+    const scarfNodes = player.scarf;
+    const baseHalfW = 5.4 + chargeNorm * 11.5; // Grows dramatically wide as wind charge accumulates!
+    const scarfBaseRGB = lerpRGB([232, 84, 78], [255, 148, 98], env.sunsetFlank * 0.4);
+    const outlineCol = '#18243d';
+
+    if (chargeNorm > 0.05) {
+      // Luminous electrostatic corona surrounding the billowing scarf
+      ctx.strokeStyle = `rgba(72, 214, 255, ${(0.24 + chargeNorm * 0.42 + env.nightGlowBoost * 0.18).toFixed(3)})`;
+      ctx.lineWidth = baseHalfW * 2.8 + 10;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(scarfNodes[0].x, worldToScreenY(scarfNodes[0].y));
+      for (let i = 1; i <= SCARF_SEGMENTS; i++) {
+        ctx.lineTo(scarfNodes[i].x, worldToScreenY(scarfNodes[i].y));
+      }
+      ctx.stroke();
+    }
+
+    for (let i = 0; i < SCARF_SEGMENTS; i++) {
+      const a = scarfNodes[i];
+      const b = scarfNodes[i + 1];
+      const ax = a.x, ay = worldToScreenY(a.y);
+      const bx = b.x, by = worldToScreenY(b.y);
+      const u0 = i / SCARF_SEGMENTS;
+      const u1 = (i + 1) / SCARF_SEGMENTS;
+
+      const billow0 = Math.sin(u0 * Math.PI) * chargeNorm * 7.2;
+      const billow1 = Math.sin(u1 * Math.PI) * chargeNorm * 7.2;
+      const w0 = baseHalfW * (1 - u0 * 0.28) + billow0;
+      const w1 = baseHalfW * (1 - u1 * 0.34) + billow1;
+
+      // Each of the 8 segments lights up progressively as chargeLevel reaches 1..8!
+      const segLit = clamp(player.chargeVisual - i, 0, 1);
+      const segCol = segLit > 0.02
+        ? lerpRGB(scarfBaseRGB, i % 2 === 0 ? [120, 238, 255] : [255, 234, 132], segLit * 0.78)
+        : (i % 2 === 0 ? scarfBaseRGB : lerpRGB(scarfBaseRGB, [255, 190, 175], 0.16));
+
+      drawOutlinedCapsule(ax, ay, bx, by, w0, Math.max(3.0, w1), rgbStr(segCol), segLit > 0.5 ? '#12507a' : '#4a1c24', 2.0);
+    }
+
+    // =====================================================================
+    // 2. 9-PART 2X ARTICULATED SKELETON (128px upright, 100% exposed legs & soles!)
+    // Parts: 1.Head, 2.Torso, 3.Pelvis, 4-5.L/R Thigh, 6-7.L/R Shin, 8-9.L/R Ankle & Sole
+    // =====================================================================
+    const THIGH_LEN = 34;
+    const SHIN_LEN = 34;
+    const ANKLE_H = 9.5;
+
+    let crouch = 0;
+    let toePoint = 0;
+    let bodyTilt = twist * 0.20;
+
+    if (player.state === 'GROUNDED') {
+      const sinkNorm = clamp(player.currentSink / 92, 0.22, 1.0);
+      crouch = sinkNorm;
+      if (player.earlyBuckleTimer > 0) {
+        crouch = clamp(crouch + Math.sin(player.earlyBuckleTimer * 30) * 0.14, 0.30, 1.0);
+      }
+      bodyTilt += dir * crouch * 0.20;
+    } else if (player.kickExtendTimer > 0) {
+      // Full razor-straight leg & pointed-sole extension ("腰・膝・足首・つま先が一気に一直線へ伸びきって")
+      crouch = -0.06;
+      toePoint = clamp(player.kickExtendTimer / 0.15, 0, 1);
+      bodyTilt = twist * 0.10;
+    } else {
+      const vyNorm = clamp(player.vy / 900, -1, 1);
+      crouch = vyNorm > 0 ? 0.10 : lerp(0.26, 0.08, clamp(-player.vy / 900, 0, 1));
+      toePoint = vyNorm > 0 ? 0.42 : 0.15;
+    }
+
+    const coil = (player.state === 'GROUNDED' && !player.earlyAbsorbedThisGround) ? player.springCoilPulse : 0;
+    const coilVibX = coil > 0.45 ? Math.sin(env.elapsed * 76) * 1.4 * coil : 0;
+
+    // Distinct stance spread so BOTH knees and BOTH soles are clearly readable!
+    const straightSnap = player.kickExtendTimer > 0 ? smoothstep(0, 0.12, player.kickExtendTimer) : 0;
+    const legSpread = 9.5 + Math.abs(twist) * 5.0;
+    const whiffPhase = player.whiffTimer > 0 ? (1 - player.whiffTimer / 0.26) : -1;
+
+    let whiffL_X = 0, whiffL_Y = 0, whiffR_X = 0, whiffR_Y = 0;
+    if (whiffPhase >= 0) {
+      whiffL_X = Math.sin(whiffPhase * Math.PI * 2) * 22 * dir;
+      whiffL_Y = -Math.sin(whiffPhase * Math.PI) * 12;
+      whiffR_X = -Math.sin(whiffPhase * Math.PI * 2) * 18 * dir;
+      whiffR_Y = Math.cos(whiffPhase * Math.PI * 1.5) * 9;
+    }
+
+    const ankleYBase = footScreenY - ANKLE_H + toePoint * 4.5;
+
+    const lAnkleX = px - legSpread * (1 - straightSnap * 0.62) + twist * 4.0 + whiffL_X + coilVibX;
+    const lAnkleY = ankleYBase + whiffL_Y;
+    const rAnkleX = px + legSpread * (1 - straightSnap * 0.62) + twist * 4.0 + whiffR_X + coilVibX;
+    const rAnkleY = ankleYBase - twist * 2.5 + whiffR_Y;
+
+    // Hip drops deeply from 61 px down to 19 px above ankles so knees fold past 115 degrees!
+    const hipLift = lerp(61, 19.5, clamp(crouch, 0, 1)) + straightSnap * 5.5;
+    const pelvisX = px + twist * 9.0 - dir * crouch * 4.5 + coilVibX;
+    const pelvisY = ankleYBase - hipLift;
+
+    const lHipX = pelvisX - legSpread * 0.65 * (1 - straightSnap * 0.6);
+    const lHipY = pelvisY;
+    const rHipX = pelvisX + legSpread * 0.65 * (1 - straightSnap * 0.6);
+    const rHipY = pelvisY;
+
+    const kneeDir = -dir;
+    const lKnee = solveTwoBoneIK(lHipX, lHipY, lAnkleX, lAnkleY, THIGH_LEN, SHIN_LEN, kneeDir);
+    const rKnee = solveTwoBoneIK(rHipX, rHipY, rAnkleX, rAnkleY, THIGH_LEN, SHIN_LEN, kneeDir);
+
+    const spineAngle = -Math.PI * 0.5 + bodyTilt;
+    const torsoLen = 30;
+    const shoulderX = pelvisX + Math.cos(spineAngle) * torsoLen;
+    const shoulderY = pelvisY + Math.sin(spineAngle) * torsoLen;
+    const headX = shoulderX + Math.cos(spineAngle) * 15.5;
+    const headY = shoulderY + Math.sin(spineAngle) * 15.5;
+
+    // High-contrast character palette (stands out starkly against white clouds, blue sky, sunset & night!)
+    const legBackCol = '#1c2c4c';
+    const legFrontCol = '#2b4370';
+    const kneeCapBackCol = '#d8d2c5';
+    const kneeCapFrontCol = '#fff6e5';
+    const ankleBandCol = '#eb5752';
+    const bootUpperBack = '#22385e';
+    const bootUpperFront = '#355992';
+    const solePlateBack = '#e3c878';
+    const solePlateFront = coil > 0.3
+      ? rgbStr(lerpRGB([255, 232, 142], [255, 252, 215], coil))
+      : '#ffe694';
+    const tunicMainCol = '#295894';
+    const tunicDarkCol = '#1b3d69';
+    const sashCol = '#f2c15a';
+    const skinCol = '#ffe3cc';
+    const hairCol = '#233254';
+
+    // Sweet-window elastic pushback pressure gleam right under the wide flat soles
+    if (coil > 0.22) {
+      const cg = ctx.createRadialGradient(px, footScreenY + 1, 4, px, footScreenY + 1, 42 + coil * 18);
+      cg.addColorStop(0, `rgba(255, 248, 196, ${(0.58 * coil).toFixed(3)})`);
+      cg.addColorStop(0.55, `rgba(130, 226, 255, ${(0.28 * coil).toFixed(3)})`);
+      cg.addColorStop(1, 'rgba(130, 226, 255, 0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.ellipse(px, footScreenY + 2, 42 + coil * 18, 13 + coil * 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Kick launch straight-line extension streak
+    if (straightSnap > 0.15) {
+      ctx.strokeStyle = `rgba(255, 252, 225, ${(straightSnap * 0.55).toFixed(3)})`;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(pelvisX, pelvisY);
+      ctx.lineTo(px, footScreenY + 26);
+      ctx.stroke();
+    }
+
+    // Empty-air whiff toe-slice arc
+    if (whiffPhase >= 0) {
+      ctx.strokeStyle = `rgba(240, 248, 255, ${((1 - whiffPhase) * 0.75).toFixed(3)})`;
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.arc(px, footScreenY - 2, 32, 0.08 * Math.PI, 0.92 * Math.PI);
+      ctx.stroke();
+    }
+
+    // Helper: Draw Full Leg (Thigh + Knee Joint Cap + Shin + Ankle Band + Boot & Thick High-Contrast Sole Plate)
+    function drawFullLeg(hx, hy, kx, ky, ax, ay, isFront, extraWhiff) {
+      const legCol = isFront ? legFrontCol : legBackCol;
+      const kneeCol = isFront ? kneeCapFrontCol : kneeCapBackCol;
+      const bootCol = isFront ? bootUpperFront : bootUpperBack;
+      const soleCol = isFront ? solePlateFront : solePlateBack;
+
+      // Thigh ("太もも")
+      drawOutlinedCapsule(hx, hy, kx, ky, 8.2, 6.8, legCol, outlineCol, 2.4);
+
+      // Athletic side stripe along thigh for crisp readability against dark night sky too
+      if (isFront) {
+        ctx.strokeStyle = 'rgba(246, 214, 122, 0.75)';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(lerp(hx, kx, 0.18), lerp(hy, ky, 0.18));
+        ctx.lineTo(lerp(hx, kx, 0.85), lerp(hy, ky, 0.85));
+        ctx.stroke();
+      }
+
+      // Shin ("すね")
+      drawOutlinedCapsule(kx, ky, ax, ay, 6.8, 5.4, legCol, outlineCol, 2.4);
+
+      // Prominent Knee Cap Circle ("膝の曲がり" pops immediately!)
+      ctx.fillStyle = kneeCol;
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(kx, ky, isFront ? 5.6 : 4.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Foot & Thick Flat Sole ("足首と足裏")
+      const footAngle = (toePoint * 0.92 + extraWhiff * 0.45) * dir;
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(footAngle);
+
+      const heelX = -dir * 8.5;
+      const toeX = dir * 18.5;
+      const leftX = Math.min(heelX, toeX);
+      const footW = Math.abs(toeX - heelX); // 27 px wide unmistakable foot!
+      const soleTopY = 4.2;
+      const soleThick = 5.4;
+
+      // Upper boot arch connecting ankle to sole
+      ctx.fillStyle = bootCol;
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.moveTo(-dir * 7.5, -1.5);
+      ctx.lineTo(dir * 5.5, -1.5);
+      ctx.quadraticCurveTo(toeX, 0.2, toeX, soleTopY);
+      ctx.lineTo(heelX, soleTopY);
+      ctx.quadraticCurveTo(heelX, 0, -dir * 7.5, -1.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // THICK HIGH-CONTRAST FLAT SOLE PLATE ("足裏" - 27x5.4 px vivid warm ivory-gold plate!)
+      ctx.fillStyle = soleCol;
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.roundRect
+        ? ctx.roundRect(leftX, soleTopY, footW, soleThick, 2.2)
+        : ctx.rect(leftX, soleTopY, footW, soleThick);
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle mid-sole arch notch so heel & forefoot read cleanly
+      ctx.fillStyle = outlineCol;
+      ctx.fillRect(-1.5, soleTopY + soleThick - 2.2, 3.0, 2.2);
+
+      // Coral-red Ankle Cuff ("足首")
+      ctx.fillStyle = ankleBandCol;
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    const leftIsBack = (twist >= 0 ? dir >= 0 : dir < 0);
+
+    // Draw Back Leg first
+    if (leftIsBack) {
+      drawFullLeg(lHipX, lHipY, lKnee.kx, lKnee.ky, lAnkleX, lAnkleY, false, whiffL_X * 0.04);
+    } else {
+      drawFullLeg(rHipX, rHipY, rKnee.kx, rKnee.ky, rAnkleX, rAnkleY, false, whiffR_X * 0.04);
+    }
+
+    // Part 3: Pelvis / Hip Block ("腰") - kept compact above thighs so knees & thighs are 100% unobstructed!
+    const hemHalfW = 18.5 + crouch * 3.5 + Math.abs(twist) * 2.5;
+    const hemBottomY = pelvisY + 5.5;
+
+    ctx.fillStyle = tunicDarkCol;
+    ctx.strokeStyle = outlineCol;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(pelvisX - 12, pelvisY - 7);
+    ctx.quadraticCurveTo(pelvisX - hemHalfW, pelvisY, pelvisX - hemHalfW * 0.94, hemBottomY);
+    ctx.quadraticCurveTo(pelvisX, hemBottomY + 4.5, pelvisX + hemHalfW * 0.94, hemBottomY);
+    ctx.quadraticCurveTo(pelvisX + hemHalfW, pelvisY, pelvisX + 12, pelvisY - 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Draw Front Leg (staggered clearly in front of pelvis back-hem!)
+    if (leftIsBack) {
+      drawFullLeg(rHipX, rHipY, rKnee.kx, rKnee.ky, rAnkleX, rAnkleY, true, whiffR_X * 0.04);
+    } else {
+      drawFullLeg(lHipX, lHipY, lKnee.kx, lKnee.ky, lAnkleX, lAnkleY, true, whiffL_X * 0.04);
+    }
+
+    // Part 2: Torso ("胴") & Golden Waist Sash ("腰帯")
+    ctx.fillStyle = tunicMainCol;
+    ctx.strokeStyle = outlineCol;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(shoulderX - 11.5, shoulderY - 1);
+    ctx.lineTo(shoulderX + 11.5, shoulderY - 1);
+    ctx.quadraticCurveTo(pelvisX + 15.5, pelvisY - 4, pelvisX + hemHalfW * 0.80, hemBottomY - 2.5);
+    ctx.quadraticCurveTo(pelvisX, hemBottomY + 2.0, pelvisX - hemHalfW * 0.80, hemBottomY - 2.5);
+    ctx.quadraticCurveTo(pelvisX - 15.5, pelvisY - 4, shoulderX - 11.5, shoulderY - 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Articulated golden hip/waist sash marking Pelvis ("腰")
+    drawOutlinedCapsule(pelvisX - 11.5, pelvisY - 3.2, pelvisX + 11.5, pelvisY - 3.2, 4.4, 4.4, sashCol, outlineCol, 2.0);
+
+    // Collar clasp anchoring the 8-segment scarf
+    ctx.fillStyle = '#eb5752';
+    ctx.strokeStyle = outlineCol;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(shoulderX, shoulderY, 12.2, 5.6, bodyTilt, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Part 1: Head ("頭") & Windswept Dark-Indigo Hair
+    const windHairShift = clamp(env.windX * 0.08 - player.vx * 0.02 - dir * 5.0, -15, 15);
+
+    // Back hair tufts
+    ctx.fillStyle = hairCol;
+    ctx.strokeStyle = outlineCol;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(headX - dir * 2.5, headY - 1.5, 13.6, 0, Math.PI * 2);
+    ctx.moveTo(headX, headY - 12.5);
+    ctx.quadraticCurveTo(headX + windHairShift * 1.3, headY - 8, headX + windHairShift * 1.8 - dir * 10, headY + 6.5);
+    ctx.quadraticCurveTo(headX - dir * 6, headY + 8.5, headX, headY - 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Face sphere
+    ctx.fillStyle = skinCol;
+    ctx.strokeStyle = outlineCol;
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.arc(headX + dir * 1.8, headY, 11.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Gentle side-glance eye & warm cheek blush
+    ctx.fillStyle = 'rgba(244, 136, 128, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(headX + dir * 5.5, headY + 2.8, 3.0, 1.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = outlineCol;
+    ctx.beginPath();
+    ctx.arc(headX + dir * 6.8, headY - 0.6, 2.0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Forelock hair crown (reaching ~128 px upright crown height)
+    ctx.fillStyle = hairCol;
+    ctx.strokeStyle = outlineCol;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(headX + dir * 1.0, headY - 3.2, 11.8, Math.PI * 0.90, Math.PI * 2.10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // =====================================================================
+    // 3. VISIBLE ACCUMULATION LAYER A: UP TO 30 PLUMP JEWEL DEW DROPLETS!
+    // =====================================================================
+    if (player.dewCount > 0) {
+      const rainbowReady = player.dewCount >= 27;
+      for (let i = 0; i < player.dewCount; i++) {
+        const slot = DEW_SLOTS[i];
+        const bob = Math.sin(env.elapsed * 4.6 + i * 1.3) * 1.4;
+        let dx, dy;
+        if (slot.zone === 'hem') {
+          dx = pelvisX + slot.u * (hemHalfW * 0.92);
+          dy = hemBottomY + 2.5 + (1 - slot.u * slot.u) * 3.2 - slot.row * 7.5 + bob;
+        } else {
+          dx = headX + slot.u * 12.2 + windHairShift * (0.35 + slot.row * 0.45);
+          dy = headY - 9.5 + Math.abs(slot.u) * 9.5 + slot.row * 5.8 + bob * 0.7;
+        }
+        drawPlumpDewDroplet(dx, dy, slot.size, rainbowReady, i);
+      }
+    }
+
+    // =====================================================================
+    // 4. VISIBLE ACCUMULATION LAYER B: WIND-SHEAR STATIC CHARGE (UP TO 48 MOTES & ARCS!)
+    // =====================================================================
+    const activeMotes = player.chargeLevel * 6;
+    if (activeMotes > 0) {
+      const nightBoost = 1 + env.nightGlowBoost * 0.35;
+
+      // Dancing electric filaments linking ankles -> knees -> scarf from stage 2+!
+      if (player.chargeLevel >= 2) {
+        const arcCount = Math.min(7, player.chargeLevel);
+        ctx.lineCap = 'round';
+        for (let a = 0; a < arcCount; a++) {
+          const uStart = (a / arcCount) * 0.78;
+          const p0 = sampleChargePathWorld(uStart);
+          const p1 = sampleChargePathWorld(Math.min(0.98, uStart + 0.18));
+          const x0 = p0.x, y0 = worldToScreenY(p0.y);
+          const x1 = p1.x, y1 = worldToScreenY(p1.y);
+          const jx = (x0 + x1) * 0.5 + Math.sin(env.elapsed * 32 + a * 4.1) * (9 + chargeNorm * 10);
+          const jy = (y0 + y1) * 0.5 + Math.cos(env.elapsed * 29 + a * 3.7) * (9 + chargeNorm * 10);
+
+          ctx.strokeStyle = `rgba(24, 152, 232, ${(0.55 + chargeNorm * 0.35).toFixed(3)})`;
+          ctx.lineWidth = 3.4;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(jx, jy);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(255, 250, 175, 0.94)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(jx, jy);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+        }
+      }
+
+      // 6 to 48 high-contrast golden-cyan static micro-light sparkles
+      for (let i = 0; i < activeMotes; i++) {
+        const m = player.motes[i];
+        const basePos = sampleChargePathWorld(m.u);
+        const orbitAng = env.elapsed * (4.8 + (i % 5)) + m.phase;
+        const rad = m.radius * (0.72 + chargeNorm * 0.65);
+        const mx = basePos.x + Math.cos(orbitAng) * rad;
+        const my = worldToScreenY(basePos.y) + Math.sin(orbitAng) * rad * 0.68;
+        const flicker = 0.68 + 0.32 * Math.sin(env.elapsed * 15 + m.phase);
+
+        // Deep electric-sapphire outer contrast ring (stands out even on bright white daytime clouds!)
+        ctx.fillStyle = `rgba(20, 148, 235, ${clamp(0.56 * flicker * nightBoost, 0, 0.92).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(mx, my, 5.8 + chargeNorm * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Warm electric gold-white core
+        ctx.fillStyle = i % 2 === 0 ? '#fff6a8' : '#e6fcff';
+        ctx.beginPath();
+        ctx.arc(mx, my, 2.7 + (i % 2) * 0.7, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp 4-point spark flare on alternating motes
+        if (i % 3 === 0) {
+          const fl = (5.5 + chargeNorm * 3.5) * flicker;
+          ctx.strokeStyle = 'rgba(255, 248, 185, 0.9)';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.moveTo(mx - fl, my);
+          ctx.lineTo(mx + fl, my);
+          ctx.moveTo(mx, my - fl);
+          ctx.lineTo(mx, my + fl);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Iridescent prismatic shockwave ring when 30 Dew Drops unleash!
+    if (player.rainbowFlash > 0.01) {
+      const prog = 1 - player.rainbowFlash;
+      const rr = 38 + prog * 210;
+      ctx.save();
+      ctx.lineWidth = 9 * player.rainbowFlash;
+      ctx.strokeStyle = `hsla(${(prog * 320 + 180).toFixed(0)}, 96%, 72%, ${(player.rainbowFlash * 0.72).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(px, footScreenY - 46, rr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawParticles() {
+    for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+      const p = particles[i];
+      if (!p.active) continue;
+      const sy = worldToScreenY(p.y);
+      if (sy < view.visTop - 70 || sy > view.visBottom + 70) continue;
+
+      const t = p.life / p.maxLife;
+      const fade = 1 - t * t;
+
+      if (p.type === 0 || p.type === 5) {
+        const col = lerpRGB(env.cloudBody, env.particleTint, 0.55 + env.sunsetFlank * 0.35);
+        const rad = p.r * (0.72 + t * 0.55);
+        ctx.fillStyle = rgbStr(col, fade * (p.type === 5 ? 0.76 : 0.88));
+        ctx.strokeStyle = rgbStr(env.cloudContour, fade * 0.38);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(p.x, sy, rad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (p.type === 1) {
+        const col = env.sunsetFlank > 0.15
+          ? lerpRGB(env.particleTint, [255, 224, 118], env.sunsetFlank)
+          : env.particleTint;
+        ctx.fillStyle = rgbStr(col, fade * 0.94);
+        ctx.beginPath();
+        ctx.arc(p.x, sy, p.r * (1 - t * 0.35), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 2) {
+        ctx.fillStyle = `rgba(24, 156, 238, ${(fade * 0.75).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(p.x, sy, p.r * 1.7 * (1 - t * 0.3), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(255, 246, 170, ${(fade * 0.98).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(p.x, sy, p.r * (1 - t * 0.35), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 3) {
+        ctx.fillStyle = `hsla(${p.hue.toFixed(0)}, 95%, 70%, ${(fade * 0.94).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(18, 44, 80, ${(fade * 0.45).toFixed(3)})`;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(p.x, sy, p.r * (0.88 + t * 0.35), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (p.type === 4) {
+        // High-contrast turquoise dew trail droplet
+        const rad = p.r * (1 - t * 0.35);
+        ctx.fillStyle = `rgba(38, 198, 250, ${(fade * 0.92).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(12, 56, 96, ${(fade * 0.65).toFixed(3)})`;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(p.x, sy, rad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  }
+
+  function renderScene() {
+    ctx.save();
+    ctx.scale(view.dpr, view.dpr);
+    ctx.translate(view.offsetX, view.offsetY);
+    ctx.scale(view.scale, view.scale);
+
+    // 1. Sky gradient, dawn/sunset horizon, 90 twinkling stars & 1 moon
+    drawSkyAndCelestials();
+
+    // 2. Small, faint distant background clouds (3 parallax layers, 24 clusters) & 80 light motes
+    drawDistantCloudsAndMotes();
+
+    // 3. Tier 0 Base Cloud Sea (with 3D U-crater pocket, bulging flanks & persistent cores)
+    drawBaseCloudSea();
+
+    // 4. Rideable Cloud Platforms (bold contour, dark underside shadow, 3D U-crater & persistent 1..5 cores)
+    const minDrawTier = Math.max(1, Math.floor((camera.bottomY - 240) / TIER_STEP));
+    const maxDrawTier = Math.min(highestGeneratedTier, Math.ceil((camera.bottomY + LOGICAL_H + 240) / TIER_STEP));
+    for (let t = minDrawTier; t <= maxDrawTier; t++) {
+      const plat = platforms[t - 1];
+      if (plat) drawCloudPlatform(plat);
+    }
+
+    // 5. 2x Jumper (128px: exposed thighs, prominent knee caps, shins, coral ankles, thick flat soles, 30 jewel dew drops, 8-seg lit scarf & 48 static sparks)
+    drawJumper();
+
+    // 6. Subtle translucent cushion lip right under the submerged sole edge
+    drawTranslucentSoleCushionRim();
+
+    // 7. Up to 400 pooled cloud, golden spray, static spark, turquoise dew-trail & rainbow mist particles
+    drawParticles();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // MAIN 60FPS LOOP (CLAMPED NON-NEGATIVE DT >= 0)
+  // =========================================================================
+  let lastTime = performance.now();
+
+  function frame(now) {
+    const rawDt = (now - lastTime) / 1000;
+    lastTime = now;
+    const dt = clamp(rawDt, 0, 0.033);
+
+    if (dt > 0) {
+      updateEnvironment(dt);
+      updateBackgroundMotion(dt);
+      updatePlayer(dt);
+      updateCamera(dt);
+      updateActiveClouds(dt);
+      updateParticles(dt);
+    }
+
+    renderScene();
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
