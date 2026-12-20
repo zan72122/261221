@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#888;overflow:hidden}canvas{display:block}</style></head>
+<body><script type="module">
+import * as THREE from '../lib/three.module.min.js';
+import { loadPack } from '../js/pack.js';
+import { buildHead } from '../js/head.js';
+import { makeSky, bakeEnv } from '../js/env.js';
+const Q = new URLSearchParams(location.search);
+const num = (k, d) => (Q.has(k) ? parseFloat(Q.get(k)) : d);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const sky = makeSky();
+scene.add(sky.mesh);
+scene.environment = bakeEnv(renderer, sky).texture;
+const sun = new THREE.DirectionalLight(0xfff0dd, 2.6);
+sun.position.set(num('lx', -30), num('ly', 45), num('lz', 60));
+scene.add(sun);
+const hemi = new THREE.HemisphereLight(0xbfd8ff, 0x8a7a6a, 0.9);
+scene.add(hemi);
+const shared = {
+  lightDirWorld: sun.position.clone().normalize(),
+  uLightColor: { value: new THREE.Color(0xfff0dd).multiplyScalar(2.6) },
+  uAmbSky: { value: new THREE.Color(0xbfd8ff).multiplyScalar(0.9) },
+  uAmbGround: { value: new THREE.Color(0x8a7a6a).multiplyScalar(0.9) },
+};
+const pack = await loadPack('../assets/' + (Q.get('pack') || 'head.bin'));
+const head = buildHead(pack, shared);
+scene.add(head.root);
+if (!Q.has('nocap')) {
+  const cap = new THREE.Mesh(pack.geo.cap, new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.5 }));
+  head.headGroup.add(cap);
+}
+Object.assign(head.state, { blink: num('blink', 0), smile: num('smile', 0), browUp: num('brow', 0), ooh: num('ooh', 0), yaw: num('hyaw', 0), pitch: num('hpitch', 0), gazeYaw: num('gy', 0), gazePitch: num('gp', 0) });
+head.apply();
+const cam = new THREE.PerspectiveCamera(22, 1, 1, 2000);
+const views = (Q.get('views') || 'front,three,side,eye').split(',');
+const defs = {
+  front: { yaw: 0, pitch: 0, dist: 78, tgt: [0, -1.5, 0] },
+  three: { yaw: 35, pitch: 4, dist: 78, tgt: [0, -1.5, 0] },
+  side: { yaw: 90, pitch: 0, dist: 78, tgt: [0, -1.5, 0] },
+  low: { yaw: 20, pitch: -18, dist: 78, tgt: [0, -1.5, 0] },
+  high: { yaw: -25, pitch: 22, dist: 78, tgt: [0, -1.5, 0] },
+  eye: { yaw: 12, pitch: 2, dist: 30, tgt: [3.2, -0.2, 6] },
+  mouth: { yaw: 10, pitch: 0, dist: 30, tgt: [0, -5.5, 7] },
+  eyes: { yaw: 0, pitch: 0, dist: 42, tgt: [0, -0.2, 6] },
+  back: { yaw: 160, pitch: 5, dist: 78, tgt: [0, -1.5, 0] },
+};
+function render() {
+  const n = views.length, cols = Math.min(n, num('cols', n > 3 ? 2 : n)), rows = Math.ceil(n / cols);
+  const w = Math.floor(innerWidth / cols), h = Math.floor(innerHeight / rows);
+  renderer.setScissorTest(true);
+  views.forEach((name, i) => {
+    const d = defs[name], cx = i % cols, cy = Math.floor(i / cols);
+    renderer.setViewport(cx * w, (rows - 1 - cy) * h, w, h); renderer.setScissor(cx * w, (rows - 1 - cy) * h, w, h);
+    cam.aspect = w / h; cam.updateProjectionMatrix();
+    const ya = (d.yaw * Math.PI) / 180, pa = (d.pitch * Math.PI) / 180;
+    cam.position.set(d.tgt[0] + Math.sin(ya) * Math.cos(pa) * d.dist, d.tgt[1] + Math.sin(pa) * d.dist, d.tgt[2] + Math.cos(ya) * Math.cos(pa) * d.dist);
+    cam.lookAt(d.tgt[0], d.tgt[1], d.tgt[2]);
+    renderer.render(scene, cam);
+  });
+}
+render(); render();
+window.__ready = true;
+</script></body></html>
