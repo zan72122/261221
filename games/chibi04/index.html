@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>おすしレーン chibi-tts試験 v1</title>
+<style>
+*{box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+body{margin:0;overflow:hidden;background:#9ae3f4;font-family:system-ui,sans-serif;color:#603524}
+#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
+#status,#version{position:absolute;pointer-events:none;font-weight:650;font-size:12px;line-height:1.4}
+#status{left:max(12px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));background:#fff9e9ed;border-radius:16px;padding:4px 11px;box-shadow:0 2px 0 #70261235}
+#version{bottom:max(5px,env(safe-area-inset-bottom));left:0;width:100%;text-align:center;color:#713c29}
+#voice{position:absolute;top:max(12px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));border-radius:40px;border:4px solid #673523;width:96px;height:74px;background:linear-gradient(#fffffb,#ffe8b1);box-shadow:inset 0 -6px #ffcb73,0 4px #9a482a;display:flex;align-items:center;justify-content:center;gap:2px;font-size:39px;padding:0 0 4px}
+#voice:active{transform:translateY(4px)}
+[role=button],button{cursor:pointer}
+[aria-disabled=true]{cursor:default}
+#gate{cursor:ns-resize}
+#gate.dragging #handle{filter:brightness(1.13)}
+.off{display:none}
+.keycap{transition:transform .1s}
+.pressed .keycap{transform:translateY(6px) scale(.96);filter:brightness(1.08)}
+#keys.busy .keycap{opacity:.72}
+#bellArt{animation:ring 3s ease-in-out infinite}
+#hint{animation:hint 1.7s ease-in-out infinite}
+#clouds{animation:drift 19s ease-in-out infinite alternate}
+#boat{animation:bob 3.5s ease-in-out infinite}
+#eyes{animation:blink 4.4s infinite}
+#riceEyes{animation:blink 3.3s infinite -.6s}
+#head{animation:bob 2.6s ease-in-out infinite}
+.happy #head{animation:jump .5s ease-in-out infinite}
+.surprise #head{animation:jump .32s ease-out 2}
+#wing{animation:wave 3.2s ease-in-out infinite}
+.happy #wing{animation:wave .52s ease-in-out infinite}
+#sparks{animation:shine 1.4s ease-in-out infinite}
+#lantern{animation:sway 4s ease-in-out infinite alternate}
+#beltLines{animation:run 1s linear infinite}
+#beltMarks{animation:run 2s linear infinite}
+@keyframes run{to{stroke-dashoffset:-80}}
+@keyframes bob{50%{transform:translateY(-6px)}}
+@keyframes jump{50%{transform:translateY(-19px) rotate(3deg)}}
+@keyframes wave{15%,45%{transform:rotate(-17deg)}30%,60%{transform:rotate(3deg)}}
+@keyframes blink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.06)}}
+@keyframes drift{to{transform:translateX(75px)}}
+@keyframes ring{0%,68%,90%,100%{transform:rotate(0)}74%,84%{transform:rotate(10deg)}79%{transform:rotate(-10deg)}}
+@keyframes hint{50%{transform:translateY(-5px)}}
+@keyframes shine{50%{opacity:.4}}
+@keyframes sway{from{transform:rotate(-4deg)}to{transform:rotate(4deg)}}
+</style>
+</head>
+<body>
+<svg id="scene" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 850" preserveAspectRatio="none" stroke-linecap="round" stroke-linejoin="round">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#66d4fa"/><stop offset="1" stop-color="#dcf8ef"/></linearGradient>
+ <linearGradient id="sea" x2="0" y2="1"><stop stop-color="#49cbdd"/><stop offset="1" stop-color="#b5f2e0"/></linearGradient>
+ <linearGradient id="wood" x2="0" y2="1"><stop stop-color="#ffdc92"/><stop offset="1" stop-color="#efa15e"/></linearGradient>
+ <linearGradient id="mint" x2="0" y2="1"><stop stop-color="#91f7d1"/><stop offset=".48" stop-color="#45d9bf"/><stop offset="1" stop-color="#17aba7"/></linearGradient>
+ <linearGradient id="cream" x2="0" y2="1"><stop stop-color="#fffffc"/><stop offset="1" stop-color="#fff2d4"/></linearGradient>
+ <linearGradient id="red" x2="0" y2="1"><stop stop-color="#ff8973"/><stop offset=".45" stop-color="#ff574b"/><stop offset="1" stop-color="#de323b"/></linearGradient>
+ <linearGradient id="gold" x2=".25" y2="1"><stop stop-color="#fff699"/><stop offset=".5" stop-color="#ffce30"/><stop offset="1" stop-color="#ff921f"/></linearGradient>
+ <linearGradient id="blue" x2=".15" y2="1"><stop stop-color="#456da0"/><stop offset=".8" stop-color="#233c63"/></linearGradient>
+ <pattern id="grain" width="496" height="84" patternUnits="userSpaceOnUse">
+  <path d="M0 2H496" stroke="#c96b39" stroke-width="4"/><path d="M0 6H496" stroke="#ffe7a8" stroke-width="4"/>
+  <path d="M-4 25Q65 20 141 25T228 24M320 45Q372 38 430 44M267 67Q306 64 341 68T497 66M20 60H109M226 38h29M430 19h44" fill="none" stroke="#d8793a" stroke-width="4" opacity=".42"/>
+  <path d="M149 51q30-10 51 1q-19 10-51-1" fill="none" stroke="#d57d3e" stroke-width="3" opacity=".45"/>
+ </pattern>
+ <pattern id="awning" width="184" height="100" patternUnits="userSpaceOnUse">
+  <g stroke="#87372b" stroke-width="4">
+   <path d="M0-12H92V40C92 91 0 91 0 40Z" fill="url(#red)"/>
+   <path d="M92-12H184V40C184 91 92 91 92 40Z" fill="#fff5cd"/>
+  </g>
+  <path d="M7 43C9 76 83 76 85 43M99 43C101 76 175 76 177 43" stroke="#b52f28" opacity=".19" stroke-width="8" fill="none"/>
+  <path d="M11 39C13 65 76 65 81 39M103 39C105 65 168 65 173 39" stroke="white" stroke-width="3" opacity=".7" fill="none"/>
+ </pattern>
+ <path id="cloud" d="M0 0Q-14-31 23-32C25-72 80-73 92-40Q123-55 132-23Q164-23 157 0Z" fill="#fffefa"/>
+ <path id="shine" d="M0-17Q3-3 13 0Q3 3 0 17Q-3 3-13 0Q-3-3 0-17" fill="#fff9a4" stroke="#f49422" stroke-width="2.5"/>
+ <path id="star" d="M-3-15Q0-20 3-15L7-7L16-6Q21-5 17 0L11 6L12 15Q12 19 7 17L0 13L-8 17Q-13 19-12 14L-11 6L-18-1Q-21-6-15-6L-7-7Z"/>
+ <g id="flower" fill="#fff3c6"><ellipse cy="-11" rx="7" ry="10"/><ellipse cy="-11" rx="7" ry="10" transform="rotate(72)"/><ellipse cy="-11" rx="7" ry="10" transform="rotate(144)"/><ellipse cy="-11" rx="7" ry="10" transform="rotate(216)"/><ellipse cy="-11" rx="7" ry="10" transform="rotate(288)"/><circle r="5" fill="#f6a233"/></g>
+ <g id="bolt"><circle r="9" fill="#ffcb49" stroke="#38454b" stroke-width="3"/><path d="M-4 2L4-2" stroke="#a36828" stroke-width="3"/></g>
+ <!-- 食材の原点は中央。パレット、積み荷、落下後に同じ絵を使う。 -->
+ <g id="shrimp" stroke="#753427" stroke-width="4">
+  <path fill="#fb5941" d="M17 1Q23-23 44-27Q49-14 35-6Q49-8 48 4Q38 15 20 11Z"/>
+  <path fill="#ff8451" d="M27 10Q13 39-21 32Q-52 26-42-4Q-36-24-12-27Q4-30 15-20Q17-11 6-8Q-9-9-12 2Q-4 14 15 0Q29-9 27 10Z"/>
+  <path d="M-22-23Q-10-21-9-10M-39-10Q-23-12-15 2M-40 14Q-25 5-13 9M-19 29Q-18 18-7 12M4 28Q4 16 0 12" stroke="#fff4d7" stroke-width="7" fill="none"/>
+  <path d="M-30-13l5-4M-37 0v4M-7-21h6" fill="none" stroke="#fffad9" stroke-width="4"/>
+ </g>
+ <g id="egg" stroke="#713926" stroke-width="4">
+  <path fill="#ffd48c" d="M-46 7Q-48-9-30-13Q-26-37 1-30C19-33 26-22 29-15Q51-10 46 12Q44 27 25 29Q4 43-13 33Q-43 36-46 7Z"/>
+  <path fill="white" d="M-46 2Q-47-12-30-17Q-26-40 1-34C19-38 26-26 29-19Q51-12 46 8Q44 23 25 24Q4 37-13 28Q-43 29-46 2Z"/>
+  <ellipse cx="1" cy="-4" rx="24" ry="21" fill="url(#gold)" stroke="#eb8a1a" stroke-width="3"/>
+  <path d="M-13-9q2-6 9-7" stroke="white" stroke-width="6" fill="none"/>
+ </g>
+ <g id="pudding" stroke="#743622" stroke-width="4">
+  <path d="M-29-20L-42 21C-44 42 43 42 42 21L29-20Z" fill="url(#gold)"/>
+  <path d="M-29-20L-33-6Q-28-9-23-3Q-20 8-14 5Q-10 3-8-3Q-4-7 3-3Q9 3 15-4Q20-10 25-6L33-7L29-20Z" fill="#ae4725" stroke-width="3"/>
+  <ellipse cy="-20" rx="29" ry="10" fill="#d9672c"/>
+  <path d="M-16-22l10-2M-24 6l-4 12" stroke="#fff8ba" stroke-width="6"/>
+  <path d="M-29 24Q-4 34 28 24" stroke="#ffe979" stroke-width="4" fill="none"/>
+ </g>
+ <g id="berry" stroke="#75273a" stroke-width="4">
+  <path d="M-34-2C-38-37 30-42 34-8Q37 15 8 39Q0 46-9 40Q-34 22-34-2" fill="url(#red)"/>
+  <path d="M-3-27Q-15-43-26-36L-16-27Q-27-25-30-15Q-14-14-7-18L-3-8Q7-11 10-20L29-16Q30-24 16-28L24-37Q12-41 5-31L4-42H-3Z" fill="#74c64d" stroke="#466032" stroke-width="3.5"/>
+  <path d="M-17-5l-1 4M10-5v4M20 5l-1 4M-5 6v4M-14 14l1 3M6 18v4M-1 29v2" stroke="#ffed88" stroke-width="4"/>
+  <path d="M-26 1q-1-5 2-8" stroke="white" stroke-width="5" fill="none"/>
+ </g>
+ <g id="car" stroke="#602e2a" stroke-width="4">
+  <path d="M-45 12V-3Q-45-12-35-13L-26-28Q-23-32-14-32H6Q14-32 19-24L27-12L39-9Q47-6 47 5V15Q45 21 35 21H-35Q-46 21-45 12Z" fill="url(#red)"/>
+  <path d="M-26-10L-18-24H-8V-10ZM0-24H9L19-10H0Z" fill="#b7f0ff" stroke-width="3"/>
+  <path d="M36 1h7M-40-1h4" stroke="#ffef88" stroke-width="7"/>
+  <g fill="#33475c"><circle cx="-25" cy="20" r="12"/><circle cx="26" cy="20" r="12"/></g>
+  <path d="M-25 20h.1M26 20h.1" stroke="white" stroke-width="9"/>
+  <path d="M-9-2h-5" stroke-width="3"/>
+ </g>
+ <g id="cheese" stroke="#823f1f" stroke-width="4">
+  <path fill="#ffb829" d="M-43-3L26-10L42-4V26L-43 36Z"/>
+  <path fill="#ffe76b" d="M-43-3L11-34Q36-31 42-4L-43 6Z"/>
+  <g fill="#ed7d24" stroke="#d77221" stroke-width="2"><circle cx="-22" cy="19" r="6"/><circle cx="2" cy="11" r="5"/><circle cx="23" cy="16" r="8"/><ellipse cx="10" cy="-19" rx="8" ry="4"/><ellipse cx="-10" cy="-8" rx="6" ry="3"/></g>
+  <path d="M-31-3L6-25" stroke="#fff6ab" stroke-width="4"/>
+ </g>
+ <g id="banana" stroke="#714025" stroke-width="4">
+  <path d="M20-26L16-38L26-41L31-28C55 1 19 40-34 28Q-50 23-45 14Q-3 19 20-26Z" fill="#ffdf32"/>
+  <path d="M30-24C38-5 17 24-34 23Q-40 33-23 36Q32 45 44-9Q43-20 30-24Z" fill="url(#gold)"/>
+  <path d="M22-25Q6 13-31 18" stroke="#fffda4" stroke-width="5" fill="none"/>
+  <path d="M19-35l7-2M-41 16v5M-32 27l2 5" stroke-width="6"/>
+ </g>
+ <g id="candy" stroke="#703450" stroke-width="4">
+  <path d="M-20-10L-42-23Q-51-21-45-6L-48 1L-45 8Q-51 25-41 23L-18 10M20-10L42-23Q51-21 45-6L48 1L45 8Q51 25 41 23L18 10" fill="#f883bf"/>
+  <path d="M-34-7l11 7-12 6M34-7L23 0l12 6" fill="none" stroke="#b43d82" stroke-width="3"/>
+  <circle r="30" fill="#bc85ed"/>
+  <use xlink:href="#star" transform="scale(1.19)" fill="#ffeb68" stroke-width="2.7"/>
+  <path d="M-22-11l4-5M10-22l5 3" stroke="white" stroke-width="5"/>
+ </g>
+</defs>
+<!-- 海辺のおすし屋さん -->
+<rect width="1200" height="420" fill="url(#sky)"/>
+<g id="clouds">
+ <use xlink:href="#cloud" transform="translate(-40 202) scale(1.6)"/>
+ <use xlink:href="#cloud" transform="translate(324 146) scale(.8)"/>
+ <use xlink:href="#cloud" transform="translate(594 222) scale(1.4)"/>
+ <use xlink:href="#cloud" transform="translate(955 176) scale(1.3)"/>
+</g>
+<path fill="#72bce0" d="M31 342Q143 289 212 182Q217 172 230 174L264 174Q272 174 278 184Q343 279 474 339Z"/>
+<path fill="#9cd8f4" d="M260 181L324 257L299 247L338 303L263 238L268 259L233 221Z"/>
+<path d="M164 245L212 182Q217 172 230 174H264Q272 174 278 184L329 248L293 231L294 247L265 223L245 249L235 226L202 259L208 232Z" fill="#fffffb"/>
+<path d="M0 273Q69 254 113 302Q148 284 206 324Q283 268 343 304Q456 230 568 309Q618 282 673 314Q761 266 823 313Q901 259 979 297Q1048 259 1200 271V361H0" fill="#5dbfc1"/>
+<path d="M0 312Q37 280 67 301Q95 288 130 319Q188 313 226 350H0M300 348Q364 299 397 309Q434 275 481 305Q542 280 629 349M811 348Q871 305 932 322Q969 275 994 298Q1034 239 1094 294Q1169 267 1200 281V349" fill="#58b596"/>
+<path d="M0 333Q47 311 93 329T181 348M921 345Q972 317 999 326Q1056 286 1117 321Q1168 295 1200 323V352" fill="#8cd175"/>
+<path d="M0 345H1200V428H0" fill="url(#sea)"/>
+<g fill="none" stroke="white" stroke-width="5" opacity=".86">
+ <path d="M0 345H194M213 345H307M341 345H577M628 345H804M820 345H1140M72 370h67m35 0h12M223 383h93M360 359h35M601 373h63M838 359h54M900 383h100"/>
+ <path d="M721 126q14-3 21 10q7-13 21-12M798 158q9-2 16 7q6-11 16-10M176 137q9-2 16 7q6-11 16-10"/>
+</g>
+<g transform="translate(885 346) scale(.82)"><g id="boat">
+ <path d="M-41 2H42L30 16H-26Z" fill="#e36a43" stroke="#af5439" stroke-width="3"/>
+ <path d="M0 0V-74" stroke="#985334" stroke-width="4"/>
+ <path d="M-5-66L-38-6H-5M6-57L35-6H6" fill="#ffffe6"/>
+ <path d="M0-76L21-70L0-65" fill="#fe6651"/>
+ <path d="M-49 15H40" stroke="white" stroke-width="5"/>
+</g></g>
+<g stroke="#834327" stroke-width="5">
+ <path d="M0 0H32V430H0M1200 0H1168V430H1200" fill="#c66736"/>
+ <path d="M12 20V420M1180 10V420" stroke="#ffa865" stroke-width="9"/>
+ <rect x="-7" y="394" width="1214" height="43" fill="url(#wood)"/>
+</g>
+<rect y="424" width="1200" height="426" fill="url(#wood)"/>
+<rect y="424" width="1200" height="426" fill="url(#grain)"/>
+<path d="M0 429H1200" stroke="#974826" stroke-width="6"/>
+<g transform="translate(81 56)"><g id="lantern">
+ <path d="M0 0V47M0 137v27" stroke="#653228" stroke-width="5"/>
+ <rect x="-22" y="34" width="44" height="116" rx="7" fill="#413442" stroke="#672f24" stroke-width="4"/>
+ <rect x="-39" y="45" width="78" height="94" rx="32" fill="url(#red)" stroke="#772d24" stroke-width="5"/>
+ <path d="M-32 64Q0 57 32 64M-36 78Q0 71 36 78M-36 105Q0 113 36 105M-31 121Q0 128 31 121" stroke="#b73228" stroke-width="3" opacity=".6" fill="none"/>
+ <path d="M-26 73v13" stroke="#ffd79c" stroke-width="7"/>
+ <use xlink:href="#flower" y="93"/>
+ <path d="M0 156L-10 178H10Z" fill="#ffd342" stroke="#b25222" stroke-width="3"/>
+</g></g>
+<path d="M-2 1H1202V40H-2Z" fill="#853934"/>
+<rect width="1200" height="93" fill="url(#awning)"/>
+<!-- お客さん -->
+<g id="penguin" transform="translate(1054 332)">
+ <g id="head" stroke="#2e3044" stroke-width="6">
+  <path d="M-99 123Q-145-113-16-119Q116-136 111 117Z" fill="url(#blue)"/>
+  <path d="M-80 118Q-124-54-47-54Q-23-55-9-38Q58-95 80 2L91 118Z" fill="#fffdf0" stroke="none"/>
+  <g fill="#faf4d5" stroke-width="5">
+   <path d="M66-82Q71-130 107-134Q123-90 79-72Z"/>
+   <path d="M77-78Q112-100 132-71Q114-49 79-67Z"/>
+   <path d="M-99-70Q-40-105 87-79L96-51Q-26-79-107-43Z"/>
+   <path d="M-103-52Q-28-87 91-61" stroke="#ef5947" stroke-width="5" fill="none"/>
+   <circle cx="-13" cy="-78" r="11" fill="#ed4739" stroke="none"/>
+  </g>
+  <g fill="#ffa79d" stroke="none"><ellipse cx="-76" cy="19" rx="17" ry="10"/><ellipse cx="51" cy="19" rx="17" ry="10"/></g>
+  <g transform="translate(-12 -3)">
+   <g id="eyes">
+    <g fill="#252538" stroke="none"><ellipse cx="-47" rx="12" ry="16"/><ellipse cx="47" rx="12" ry="16"/></g>
+    <g fill="white" stroke="none"><circle cx="-50" cy="-6" r="5"/><circle cx="44" cy="-6" r="5"/><circle cx="-44" cy="6" r="2"/><circle cx="50" cy="6" r="2"/></g>
+   </g>
+   <path id="joyEyes" class="off" d="M-63 3q16-28 32 0M31 3q16-28 32 0" fill="none" stroke-width="8"/>
+  </g>
+  <g id="beak" stroke-width="4">
+   <path d="M-33 13Q-14 52 7 13" fill="#ef7436"/>
+   <path d="M-37 12Q-13-16 11 12Q-9 29-37 12Z" fill="#ffcc34"/>
+  </g>
+  <ellipse id="gasp" class="off" cx="-13" cy="20" rx="14" ry="20" fill="#883939" stroke="#f7951e" stroke-width="8"/>
+  <g transform="translate(-92 91)"><g id="wing"><path d="M7 4C-18-115-100-58-29 10" fill="url(#blue)"/></g></g>
+  <path d="M68 82Q117 11 130 90L111 109Q76 103 68 82" fill="url(#blue)"/>
+ </g>
+ <g id="reaction" class="off">
+  <path id="heart" transform="translate(79 -45)" d="M-156-104C-204-135-173-173-153-144C-131-174-96-135-156-104Z" fill="#ff5982" stroke="#fff9e0" stroke-width="6"/>
+  <path id="shock" d="M-152-39l-32-18M-142-65l-14-32M-120-84v-24" stroke="#ffb121" stroke-width="12"/>
+ </g>
+</g>
+<!-- レーンとカーブ -->
+<defs>
+ <path id="route" d="M148 470H617C721 470 702 392 785 392S855 510 971 510H982"/>
+</defs>
+<g fill="none" stroke="#553638">
+ <use xlink:href="#route" transform="translate(0 42)" stroke-width="120" stroke="#ac5630" opacity=".37"/>
+ <use xlink:href="#route" y="32" stroke-width="122"/>
+ <use xlink:href="#route" y="32" stroke="#7c8e99" stroke-width="111"/>
+ <use xlink:href="#route" y="21" stroke="#bed7d9" stroke-width="116"/>
+ <use xlink:href="#route" id="beltMarks" y="17" stroke="#536070" stroke-width="105" stroke-dasharray="4 36"/>
+ <use xlink:href="#route" stroke-width="123"/>
+ <use xlink:href="#route" stroke="#fff6d7" stroke-width="112"/>
+ <use xlink:href="#route" stroke="#39455a" stroke-width="99"/>
+ <use xlink:href="#route" id="beltLines" stroke="#64728a" stroke-width="92" stroke-dasharray="34 6" stroke-linecap="butt"/>
+ <use xlink:href="#route" stroke="#8398aa" stroke-width="75" stroke-dasharray="34 6" stroke-linecap="butt" opacity=".25"/>
+ <path d="M315 452l19 18-19 18M693 416l25 3-4 24M763 375l19 17-19 17M850 422l-3 26-24-4" stroke="#ffe485" stroke-width="10"/>
+</g>
+<!-- 受け取り台 -->
+<g stroke="#753623" stroke-width="5">
+ <path d="M886 514Q887 426 1072 426H1205V602H1037Q886 601 886 514" fill="#be6538"/>
+ <path d="M887 504Q887 422 1072 422H1205V573H1058Q887 573 887 504" fill="#ffd78e"/>
+ <path d="M911 504Q911 440 1079 440H1204V553H1052Q911 553 911 504" fill="#ef7550" stroke="#ba492f" stroke-width="4"/>
+ <path d="M950 466H1204M928 485H1204M928 504H1204M938 523H1204M980 542H1204" stroke="#fb9e60" stroke-width="4"/>
+</g>
+<!-- 厨房のまな板 -->
+<g stroke="#773822" stroke-width="5">
+ <path d="M-10 400H241Q278 400 284 435L308 530V559Q308 584 280 584H-10" fill="#bb633c"/>
+ <path d="M-10 393H241Q271 393 278 420L308 519Q311 548 277 548H-10" fill="#ffc87a"/>
+ <path d="M0 407H239Q260 407 264 429L292 520Q294 534 269 534H0" stroke="#ffeca8" stroke-width="8" fill="none"/>
+ <path d="M4 506H86M230 431h21M15 423H56M225 514h43" stroke="#e49a53" stroke-width="5"/>
+ <rect x="33" y="539" width="240" height="59" rx="29" fill="#a85432"/>
+ <rect x="38" y="545" width="230" height="48" rx="24" fill="#7b4030" stroke="none"/>
+</g>
+<g id="meter" stroke-width="3"/>
+<!-- トンネルの奥 -->
+<g id="inside">
+ <rect id="shade" x="410" y="225" width="232" height="188" rx="14" fill="#24506a"/>
+ <path id="depth" d="M414 241H632L607 279H442Z" fill="#14364e"/>
+ <path d="M420 407L446 386H600L623 407V422H420Z" fill="#3b6777"/>
+ <rect x="415" y="409" width="216" height="117" fill="#152a42" opacity=".36"/>
+</g>
+<!-- お皿とシャリ -->
+<g id="plate" transform="translate(151 470)">
+ <ellipse cy="26" rx="102" ry="20" fill="#542d35" opacity=".26"/>
+ <g id="dish" stroke="#66302b" stroke-width="5">
+  <path d="M-104 0L-93 22C-77 47 78 47 94 20L104 0Z" fill="#d43235"/>
+  <ellipse rx="105" ry="30" fill="#fa5439"/>
+  <ellipse rx="92" ry="23" fill="#fff5d5" stroke="#ffbf42" stroke-width="5"/>
+  <path d="M-92 12l7 12M-78 17l7 12M92 12l-7 12M78 17l-7 12" stroke="#ffdc63"/>
+  <ellipse cy="3" rx="68" ry="14" fill="#d9995f" stroke="none"/>
+  <g id="rice">
+   <path d="M-67-10Q-78-21-68-34Q-70-47-59-52Q-56-65-42-64Q-34-76-21-71Q-10-80 1-73Q14-81 25-71Q40-76 46-65Q62-65 63-50Q78-42 70-28Q79-15 66-8Q64 5 49 4Q40 15 26 9Q10 18 0 12Q-14 19-24 10Q-39 15-47 5Q-64 4-67-10Z" fill="#fffefa"/>
+   <path d="M-60-12Q-9 6 62-11Q57 1 48-2Q38 10 25 4Q11 12 0 6Q-14 13-23 4Q-38 10-45-1Q-57-1-60-12" fill="#ffe3c0" stroke="none"/>
+   <path d="M-56-39l3-5M-34-55l6-3M-6-56l5 2M19-61l6 3M48-49l4 5M59-28v-3M-42-16l-4-1M38-11l4-2" stroke="#ecdac1" stroke-width="5"/>
+   <g transform="translate(0 -35)"><g id="riceEyes" stroke="none" fill="#4f3029"><ellipse cx="-26" rx="6" ry="8"/><ellipse cx="26" rx="6" ry="8"/></g></g>
+   <path d="M-9-28Q0-14 9-28" fill="none" stroke-width="4"/>
+   <path d="M-42-25h7M35-25h7" stroke="#ffad9d" stroke-width="9"/>
+  </g>
+ </g>
+ <g id="stack"></g>
+</g>
+<!-- 可動式トンネル。天井の下端が通過できる高さ -->
+<g id="gate" role="slider" aria-label="トンネルの高さ" aria-valuemin="1" aria-valuemax="3" aria-valuenow="2">
+ <g stroke="#24444c" stroke-width="6">
+  <rect id="leftPost" x="383" y="221" width="48" height="316" rx="12" fill="url(#mint)"/>
+  <rect id="rightPost" x="616" y="221" width="48" height="316" rx="12" fill="url(#mint)"/>
+  <g id="rails" stroke="#197d80" stroke-width="9"><path d="M405 260V486M640 260V486"/></g>
+  <g id="notches" fill="#edfff6" stroke="#23656a" stroke-width="3"></g>
+  <rect x="374" y="502" width="66" height="41" rx="12" fill="#28b7aa"/>
+  <rect x="607" y="502" width="66" height="41" rx="12" fill="#28b7aa"/>
+  <use xlink:href="#bolt" x="407" y="522"/><use xlink:href="#bolt" x="640" y="522"/>
+ </g>
+ <g id="roof" transform="translate(523 237)">
+  <g stroke="#24444c" stroke-width="6">
+   <path d="M-151 5V-32Q-151-83-100-83H100Q151-83 151-32V5Q151 15 140 15H105Q94 15 91 0H-91Q-94 15-105 15H-140Q-151 15-151 5Z" fill="url(#mint)"/>
+   <path d="M-139-32Q-139-71-98-71H101Q128-71 136-48" stroke="#d3fff0" stroke-width="7" fill="none"/>
+   <path d="M-139 1H-108M108 1H139M-88-12H88" stroke="#148c89" stroke-width="7"/>
+   <g id="lights" stroke="#19615f" stroke-width="4"></g>
+  </g>
+  <g id="handle">
+   <rect x="-53" y="-97" width="106" height="105" rx="34" fill="#c06b20" stroke="#493832" stroke-width="5"/>
+   <rect x="-53" y="-102" width="106" height="102" rx="34" fill="url(#gold)" stroke="#493832" stroke-width="5"/>
+   <path d="M-42-67Q-42-92-19-92H18Q33-92 39-79" fill="none" stroke="#fff8c9" stroke-width="6"/>
+   <g id="hint" fill="white" stroke="#86401d" stroke-width="4">
+    <path d="M-21-66L-4-83Q0-87 4-83L21-66Q25-59 18-58H-18Q-25-59-21-66Z"/>
+    <path d="M-21-39L-4-22Q0-18 4-22L21-39Q25-46 18-47H-18Q-25-46-21-39Z"/>
+   </g>
+  </g>
+  <rect x="-154" y="-110" width="308" height="134" fill="transparent"/>
+ </g>
+</g>
+<g id="fallen" pointer-events="none"></g>
+<!-- 八つの絵ボタンと出発ベル -->
+<g stroke="#733922" stroke-width="5">
+ <rect x="20" y="631" width="928" height="178" rx="41" fill="#aa532a"/>
+ <rect x="20" y="622" width="928" height="178" rx="41" fill="#ffca73"/>
+ <rect x="28" y="630" width="912" height="161" rx="34" fill="#e48a49" stroke="#ffedaa" stroke-width="6"/>
+</g>
+<g id="keys"></g>
+<g id="action" transform="translate(1070 705)" role="button" aria-label="出発">
+ <g class="keycap">
+  <circle cy="12" r="102" fill="#a6502c" stroke="#733224" stroke-width="6"/>
+  <circle r="102" fill="#ffe380" stroke="#733224" stroke-width="6"/>
+  <circle cy="1" r="90" fill="#ba322c" stroke="#a64922" stroke-width="4"/>
+  <circle id="buttonFace" cy="-5" r="86" fill="url(#red)" stroke="#cf3e29" stroke-width="3"/>
+  <path d="M-71-37Q-57-71-20-79M-4-81h8" fill="none" stroke="#ffc7a6" stroke-width="8"/>
+  <g id="bellArt">
+   <g transform="translate(0 -8) rotate(12)" stroke="#642c21" stroke-width="6">
+    <circle cy="-47" r="13" fill="#ffb130"/>
+    <circle cy="39" r="17" fill="#ff951d"/>
+    <path d="M-51 24C-32 12-50-46 0-46S32 12 51 24Z" fill="url(#gold)"/>
+    <rect x="-58" y="20" width="116" height="20" rx="10" fill="url(#gold)"/>
+    <path d="M-25-4Q-25-23-12-30M-39 28h52" fill="none" stroke="#fffcb5" stroke-width="7"/>
+   </g>
+  </g>
+  <g id="again" class="off" stroke="#fff9df" fill="none" stroke-width="14">
+   <path d="M47-19A50 50 0 0 0-49-10M-47 9A50 50 0 0 0 49 0"/>
+   <path d="M47-48v30H18M-47 38V8H-18"/>
+  </g>
+  <g id="sparks"><use xlink:href="#shine" x="-54" y="-28"/><use xlink:href="#shine" x="55" y="-45"/><use xlink:href="#shine" transform="translate(-36 52) scale(.65)"/></g>
+ </g>
+</g>
+<g id="effects" pointer-events="none"></g>
+</svg>
+<div id="status">chibi-tts 読込中 · — ms</div>
+<button id="voice" aria-label="声を切り替え mio"><span id="face">👧</span><svg width="21" height="34" viewBox="0 0 21 34"><path d="M4 11q6 6 0 12M11 5q11 12 0 24" fill="none" stroke="#793b27" stroke-width="4" stroke-linecap="round"/></svg></button>
+<div id="version">おすしレーン chibi-tts試験 v1</div>
+<script type="module">
+const $ = id => document.getElementById(id);
+const svg = $('scene');
+function make(parent,tag,attrs) {
+  const node = document.createElementNS(svg.namespaceURI, tag);
+  for (const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
+  parent.appendChild(node);
+  return node;
+}
+function icon(parent,id,attrs={}) {
+  const node = make(parent,'use',attrs);
+  node.setAttributeNS('http://www.w3.org/1999/xlink','xlink:href','#'+id);
+  return node;
+}
+function place(node,x,y,angle=0,scale=1) {
+  node.setAttribute('transform','translate('+x+' '+y+') rotate('+angle+') scale('+scale+')');
+}
+const show = (node,visible) => node.classList.toggle('off',!visible);
+const clamp = (v,min,max) => Math.min(max,Math.max(min,v));
+const mix = (a,b,t) => a+(b-a)*t;
+
+// 発話中は最新の一件だけを待たせる。合成時点の声と所要時間を記録する。
+let speaker, context, voice='mio', speaking=false, pending=null;
+const fallbackName='speechSynthesis';
+function status(engine,ms='—') {
+  $('status').textContent=engine+(engine===fallbackName?' (ja-JP 代替)':'')+' · '+(ms??'—')+' ms';
+}
+const ready=(async()=>{
+  try {
+    const mod = await import("./chibi/js/tts.mjs");
+    speaker = await mod.load("chibi-tts", {base:"./models"});
+    status('chibi-tts');
+  } catch (e) {
+    console.warn('chibi-tts',e);
+    status(fallbackName);
+  }
+})();
+function unlockAudio(){
+  try{
+    if (!context) context=new (window.AudioContext||window.webkitAudioContext)();
+    if(context.state!=='running') context.resume().catch(console.warn);
+  }catch(e){console.warn(e)}
+}
+window.addEventListener('pointerdown',unlockAudio,{capture:true});
+function tone(freq,duration=.12,delay=0,volume=.045){
+  if(!context)return;
+  const osc=context.createOscillator(),gain=context.createGain();
+  const t=context.currentTime+delay;
+  osc.frequency.value=freq;
+  gain.gain.setValueAtTime(.0001,t);
+  gain.gain.exponentialRampToValueAtTime(volume,t+.012);
+  gain.gain.exponentialRampToValueAtTime(.0001,t+duration);
+  osc.connect(gain);gain.connect(context.destination);
+  osc.start(t);osc.stop(t+duration+.01);
+}
+function report(engine,text,ms,voice){
+  window.__lastSpeak = {engine, text, ms, voice};
+  status(engine,ms);
+}
+async function speak(text,voice){
+  if(speaking){pending={text,voice};return}
+  speaking=true;
+  let finished=false,timer;
+  function done(){
+    if(finished)return;
+    finished=true;
+    clearTimeout(timer);
+    speaking=false;
+    const next=pending;
+    pending=null;
+    if(next)speak(next.text,next.voice);
+  }
+  await ready;
+  if(speaker && context){
+    try{
+      const start=performance.now();
+      const {audio, sampleRate}=speaker.speak(text, {voice});
+      const ms=Math.round(performance.now()-start);
+      const buffer=context.createBuffer(1,audio.length,sampleRate);
+      buffer.getChannelData(0).set(audio);
+      const source=context.createBufferSource();
+      source.buffer=buffer;
+      source.connect(context.destination);
+      source.onended=done;
+      source.start();
+      report('chibi-tts',text,ms,voice);
+      timer=setTimeout(()=>{try{source.stop()}catch{} done()},(buffer.duration+2)*1000);
+      return;
+    }catch(e){console.warn('chibi-tts',e)}
+  }
+  try{
+    const u=new SpeechSynthesisUtterance(text);
+    u.lang='ja-JP';
+    const synth=window.speechSynthesis;
+    const voices=synth.getVoices().filter(v=>/^ja/i.test(v.lang));
+    if(voices.length)u.voice=voices[voice==='mio'?0:1]||voices[0];
+    u.onend=done;
+    u.onerror=()=>{status('speechSynthesis 再生失敗');done()};
+    const start=performance.now();
+    u.onstart=()=>{if(!finished)report(fallbackName,text,Math.round(performance.now()-start),voice)};
+    // OS音声は合成時間を取得できないので、再生開始までの時間を測る。
+    report(fallbackName,text,null,voice);
+    timer=setTimeout(()=>{synth.cancel();done()},Math.max(12000,text.length*350)+2000);
+    synth.speak(u);
+  }catch(e){
+    console.warn(e);status('speechSynthesis 利用不可');done();
+  }
+}
+$('voice').addEventListener('pointerdown',e=>{
+  if(e.button!==0)return;
+  voice=voice==='mio'?'yamato':'mio';
+  $('face').textContent=voice==='mio'?'👧':'👦';
+  $('voice').setAttribute('aria-label','声を切り替え '+voice);
+  tone(voice==='mio'?880:523);
+});
+
+// 安定度は大きいほど安定。絵の縦横比に合わせて重ねるときの縮尺を設定。
+const foods=[
+  {id:'shrimp', name:'えび',     stability:.80, scale:.86, long:true},
+  {id:'egg',    name:'たまご',   stability:.95, scale:.76},
+  {id:'pudding',name:'プリン',   stability:.65, scale:.85},
+  {id:'berry',  name:'いちご',   stability:.39, scale:.62},
+  {id:'car',    name:'ミニカー', stability:.13, scale:.79, car:true},
+  {id:'cheese', name:'チーズ',   stability:.91, scale:.76},
+  {id:'banana', name:'バナナ',   stability:.51, scale:.70, long:true},
+  {id:'candy',  name:'ほしキャンディ',stability:.25, scale:.86}
+];
+const pieces=['','ひとつ','ふたつ','みっつ','よっつ','いつつ'];
+const sticks=['','いっぽん','にほん','さんぼん','よんほん','ごほん'];
+const cars=['','いちだい','にだい','さんだい','よんだい','ごだい'];
+function list(items){
+  const counts=new Map();
+  for(const {food} of items)counts.set(food,(counts.get(food)||0)+1);
+  return Array.from(counts,([food,n])=>{
+    const counter=food.car?cars:food.long?sticks:pieces;
+    return food.name+(n===1?'':' '+counter[n]);
+  }).join(' と ');
+}
+function announcement(sent,lost,arrived){
+  const words=['おまたせいたしました。',list(sent)+'を のせて しゅっぱつしました'];
+  if(!lost.length){
+    words[1]+='。';
+    words.push('ぜんぶ ぶじに','とうちゃくしました。');
+  }else{
+    words[1]+='が、';
+    for(const [where,how] of [['トンネル','おちました'],['カーブ','ころがりおちました']]){
+      const group=lost.filter(item=>item.where===where);
+      if(!group.length)continue;
+      const all=group.length===sent.length?'ぜんぶ ':'';
+      words.push(where+'で',list(group)+'が',all+how+'。');
+    }
+    const delivered=arrived.length?list(arrived):'おさらに のった しゃりだけ';
+    words.push(delivered+'が','とうちゃくしました。');
+  }
+  return words.join(' ');
+}
+
+const max=5, heights=[1,3,5], step=51;
+let level=1,phase='build',cargo=[],departure=[],losses=[],drag=null;
+const plate=$('plate'),gate=$('gate'),action=$('action'),route=$('route');
+const stars=[],lamps=[],markers=[];
+for(let i=0;i<max;i++){
+  stars.push(icon($('meter'),'star',{x:68+i*42.5,y:569}));
+}
+for(let i=0;i<3;i++){
+  markers.push(make($('notches'),'g',{}));
+  for(const x of [405,640]){
+    make(markers[i],'rect',{x:x-12,y:260+i*51,width:24,height:12,rx:6});
+  }
+  lamps.push(make($('lights'),'g',{}));
+  for(const dir of [-1,1]){
+    make(lamps[i],'circle',{cx:dir*(72+23*i),cy:-38,r:8});
+  }
+}
+function setLevel(next){
+  level=clamp(next,0,2);
+  const y=390-heights[level]*step;
+  place($('roof'),523,y);
+  gate.setAttribute('aria-valuenow',level+1);
+  gate.setAttribute('aria-valuetext',heights[level]+'段');
+  for(const id of ['leftPost','rightPost','shade']){
+    const node=$(id);
+    node.setAttribute('y',y-18);
+    node.setAttribute('height',(id==='shade'?414:537)-y+18);
+  }
+  $('depth').setAttribute('d','M414 '+y+'H632l-25 38H442Z');
+  $('rails').firstElementChild.setAttribute('d','M405 '+y+'V486M640 '+y+'V486');
+  for(let i=0;i<3;i++){
+    place(markers[i],0,y-217);
+    lamps[i].setAttribute('fill',i<=level?'#fff58b':'#268b88');
+  }
+}
+setLevel(level);
+function scenePoint(e){
+  const p=svg.createSVGPoint();
+  p.x=e.clientX;p.y=e.clientY;
+  return p.matrixTransform(svg.getScreenCTM().inverse());
+}
+gate.addEventListener('pointerdown',e=>{
+  if(drag||e.button!==0||!['build','approach'].includes(phase))return;
+  drag={id:e.pointerId,y:scenePoint(e).y,level};
+  gate.setPointerCapture(e.pointerId);
+  gate.classList.add('dragging');
+  tone(392);
+});
+gate.addEventListener('pointermove',e=>{
+  if(!drag||drag.id!==e.pointerId)return;
+  const dy=drag.y-scenePoint(e).y;
+  const next=clamp(drag.level+Math.round(dy/92),0,2);
+  if(level!==next){
+    setLevel(next);
+    tone([440,587,784][level]);
+  }
+});
+function endDrag(e){
+  if(!drag||(e&&e.pointerId!==drag.id))return;
+  const {id}=drag;
+  drag=null;
+  gate.classList.remove('dragging');
+  if(gate.hasPointerCapture(id))gate.releasePointerCapture(id);
+}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])gate.addEventListener(type,endDrag);
+
+function button(node,fn){
+  node.addEventListener('pointerdown',e=>{
+    if(e.button!==0||node.getAttribute('aria-disabled')==='true')return;
+    node.classList.add('pressed');
+    clearTimeout(node.pressTimer);
+    node.pressTimer=setTimeout(()=>node.classList.remove('pressed'),150);
+    fn();
+  });
+}
+foods.forEach((food,i)=>{
+  const key=make($('keys'),'g',{id:'key-'+food.id,role:'button','aria-label':food.name,transform:'translate('+(95+i*111)+' 707)'});
+  const cap=make(key,'g',{class:'keycap'});
+  const shape={x:-51,y:-62,width:102,height:124,rx:25,stroke:'#864324','stroke-width':4};
+  make(cap,'rect',{...shape,y:-54,fill:'#d49048'});
+  make(cap,'rect',{...shape,fill:'url(#cream)'});
+  make(cap,'ellipse',{cy:35,rx:35,ry:7,fill:'#f8d8a2'});
+  icon(cap,food.id,{transform:'translate(0 -3) scale(.9)'});
+  button(key,()=>add(food));
+});
+function meter(){
+  stars.forEach((star,i)=>{
+    star.setAttribute('fill',i<cargo.length?'#ffdf3d':'#ba7652');
+    star.setAttribute('stroke',i<cargo.length?'#fff9ab':'#643120');
+  });
+}
+meter();
+function add(food){
+  if(phase!=='build')return;
+  if(cargo.length===max){pulse();return}
+  const node=icon($('stack'),food.id);
+  cargo.push({food,node,added:performance.now()});
+  meter();
+  tone([440,523,587,659,784][cargo.length-1],.18);
+  if(cargo.length===max)pulse();
+  drawStack(performance.now());
+}
+function pulse(){
+  action.animate([{transform:'translate(1070px,705px)'},{transform:'translate(1070px,705px) scale(1.09)'},{transform:'translate(1070px,705px)'}],{duration:310});
+}
+function drawStack(now){
+  cargo.forEach((item,i)=>{
+    const t=clamp((now-item.added)/280,0,1);
+    const bounce= -38*(1-t)**3+5*Math.sin(t*Math.PI*2)*t*(1-t)*4;
+    const tilt=Math.sin(now/470+i*.5)*(1+i*.8);
+    item.x=tilt*1.5;
+    const target=-75-(i+.5)*step;
+    if(item.settle){
+      const f=clamp((now-item.settle.start)/260,0,1);
+      item.y=mix(item.settle.from,target,f*f);
+      if(f===1)item.settle=null;
+    }else item.y=target+bounce;
+    place(item.node,item.x,item.y,tilt,item.food.scale);
+  });
+}
+
+let x=151,y=470,startTime=0;
+const pathLength=route.getTotalLength();
+const flights=[];
+function drop(item,where,slot){
+  losses.push({food:item.food,where});
+  const tunnel=where==='トンネル';
+  const tx=tunnel?327+slot*72:629+slot*66;
+  const ty=tunnel?581-(slot%2)*9:570-(slot%2)*24;
+  const shadow=make($('fallen'),'ellipse',{cx:tx,cy:ty+23,rx:28,ry:7,fill:'#914324',opacity:.3});
+  $('fallen').appendChild(item.node);
+  flights.push({item,shadow,tx,ty,sx:x+item.x,sy:y+item.y,
+    angle:(tunnel?-1:1)*(slot%2?338:385),time:performance.now(),duration:510+slot*65});
+  tone(285-slot*28,.14,slot*.08,.035);
+}
+function animateDrops(now){
+  for(let i=flights.length-1;i>=0;i--){
+    const f=flights[i],t=clamp((now-f.time)/f.duration,0,1);
+    const height=mix(f.sy,f.ty,t*t)-34*Math.sin(t*Math.PI);
+    f.shadow.setAttribute('opacity',t*.28);
+    place(f.item.node,mix(f.sx,f.tx,t),height,f.angle*t,mix(f.item.food.scale,.69,t));
+    if(t===1)flights.splice(i,1);
+  }
+}
+function tunnel(){
+  phase='through';
+  endDrag();
+  gate.setAttribute('aria-disabled','true');
+  const cut=cargo.splice(heights[level]);
+  cut.forEach((item,i)=>drop(item,'トンネル',i));
+  if(!cut.length)tone(698);
+}
+function bend(){
+  phase='delivery';
+  // カーブに入った瞬間の段の高さで判定し、残った段の順番を保つ。
+  const risks=cargo.map((item,i)=>({
+    item,chance:.035+.48*(1-item.food.stability)+.09*i
+  })).sort((a,b)=>b.chance-a.chance);
+  const before=cargo.slice();
+  let slot=0;
+  for(const {item,chance} of risks){
+    if(Math.random()<chance){
+      cargo.splice(cargo.indexOf(item),1);
+      drop(item,'カーブ',slot++);
+    }
+  }
+  const start=performance.now();
+  cargo.forEach((item,i)=>{
+    if(item!==before[i])item.settle={start,from:item.y};
+  });
+}
+function run(){
+  if(!cargo.length){
+    tone(330);
+    $('keys').animate([{transform:'translateY(0)'},{transform:'translateY(-9px)'},{transform:'translateY(0)'}],{duration:300});
+    return;
+  }
+  phase='approach';
+  departure=cargo.slice();
+  $('keys').classList.add('busy');
+  action.setAttribute('aria-disabled','true');
+  action.style.opacity='.65';
+  tone(784,.4);tone(1175,.55,.12);
+  startTime=performance.now();
+}
+function move(now){
+  const t=clamp((now-startTime)/5150,0,1);
+  const progress=t-Math.sin(2*Math.PI*t)*.065;
+  const p=route.getPointAtLength(progress*pathLength);
+  x=p.x;y=p.y;
+  place(plate,x,y);
+  // 高いおすしをのぞきこむときにも顔が見えるようにする。
+  place($('penguin'),1054+51*clamp((x-808)/174,0,1),332);
+  if(phase==='approach'&&x>=345)tunnel();
+  if(phase==='through'&&x>=781)bend();
+  if(t===1)arrive();
+}
+function reaction(kind){
+  $('penguin').setAttribute('class',kind);
+  show($('eyes'),kind!=='happy');
+  show($('joyEyes'),kind==='happy');
+  show($('beak'),kind!=='surprise');
+  show($('gasp'),kind==='surprise');
+  show($('reaction'),!!kind);
+  show($('heart'),kind!=='surprise');
+  show($('shock'),kind==='surprise');
+}
+function replayButton(on){
+  action.style.opacity='1';
+  action.setAttribute('aria-disabled','false');
+  action.setAttribute('aria-label',on?'もう一度作る':'出発');
+  $('buttonFace').setAttribute('fill',on?'url(#mint)':'url(#red)');
+  show($('bellArt'),!on);
+  show($('again'),on);
+}
+function celebrate(){
+  const effects=$('effects');
+  for(let i=0;i<76;i++){
+    const cx=Math.random()*1190,cy=-30-Math.random()*240;
+    const bit=make(effects,'rect',{x:-6,y:-10,width:12,height:20,rx:i%3?2:6,fill:['#ff4762','#ffe344','#48dcb8','#fff','#b585f6'][i%5]});
+    place(bit,cx,cy);
+    const drift=(Math.random()-.5)*350;
+    const animation=bit.animate([{transform:'translate('+cx+'px,'+cy+'px) rotate(0deg)'},
+      {transform:'translate('+(cx+drift)+'px,900px) rotate('+(500+i*19)+'deg)'}],
+      {duration:1800+Math.random()*1400,easing:'ease-in'});
+    animation.onfinish=()=>bit.remove();
+  }
+}
+function arrive(){
+  phase='arrived';
+  const safe=!losses.length;
+  reaction(safe?'happy':cargo.length?'pleased':'surprise');
+  replayButton(true);
+  if(safe)celebrate();
+  [523,659,784].forEach((n,i)=>tone(n,.21,i*.085));
+  const line=announcement(departure,losses,cargo);
+  const chosen=voice;
+  // 到着の画面を先に描画してから同期合成する。
+  setTimeout(()=>speak(line,chosen),280);
+}
+function reset(){
+  phase='build';
+  cargo=[];departure=[];losses=[];flights.length=0;
+  for(const id of ['stack','fallen','effects'])$(id).replaceChildren();
+  x=151;y=470;
+  place(plate,x,y);
+  place($('penguin'),1054,332);
+  meter();reaction('');replayButton(false);
+  gate.setAttribute('aria-disabled','false');
+  $('keys').classList.remove('busy');
+  tone(523);tone(784,.14,.09);
+}
+button(action,()=>{
+  if(phase==='build')run();
+  else if(phase==='arrived')reset();
+});
+function frame(now){
+  if(phase!=='build'&&phase!=='arrived')move(now);
+  drawStack(now);
+  animateDrops(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
