@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>おはなしクレーン chibi-tts試験 v1</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;touch-action:none}
+body{background:#86dfff;font-family:"Hiragino Maru Gothic ProN","Noto Sans CJK JP",sans-serif;color:#315575}
+main{height:100%;height:100dvh;display:grid;grid-template-rows:1fr max(354px,49%);overflow:hidden}
+main,#deck{grid-template-columns:minmax(0,1fr)}
+button{appearance:none;-webkit-appearance:none;position:relative;margin:0;padding:0;cursor:pointer;font:inherit;color:inherit;touch-action:none;border:none;min-width:72px;min-height:72px;outline-offset:4px}
+button:disabled{cursor:default}
+svg{display:block;overflow:visible}
+#sky{min-height:0;position:relative;overflow:hidden}
+#world{width:100%;height:100%}
+#status{position:absolute;top:max(13px,env(safe-area-inset-top));left:max(15px,env(safe-area-inset-left));background:#ffffffbf;border:1.5px solid #fff;border-radius:30px;color:#27668d;font:bold clamp(11px,1.06vw,15px)/1.4 system-ui,sans-serif;display:flex;align-items:center;gap:7px;padding:5px 11px;box-shadow:0 2px 0 #388bbb2b}
+#status:before{content:"";width:9px;height:9px;border-radius:50%;background:#ffbd43}
+#status[data-state=ready]:before{background:#27c498}
+#status[data-state=fallback]:before{background:#ff8658}
+#voice{position:absolute;right:max(15px,env(safe-area-inset-right));top:0;background:none;display:grid;place-items:center}
+#voice .bubble{display:flex;align-items:center;justify-content:center;gap:6px;padding:3px 11px 4px 7px;background:linear-gradient(white,#e5faff);border:3px solid white;box-shadow:0 4px #429dc9,0 5px 6px #1686b43d;border-radius:36px}
+.emoji{font-family:"Apple Color Emoji","Noto Color Emoji","Segoe UI Emoji",sans-serif;font-style:normal;font-weight:400;line-height:1.12}
+#face{font-size:clamp(32px,3.5vw,45px)}
+#voice svg{width:24px;height:24px}
+#voice:active .bubble{transform:translateY(3px)}
+.cloud{animation:drift 16s ease-in-out infinite alternate}
+.cloud:nth-of-type(even){animation-delay:-12s;animation-duration:23s}
+@keyframes drift{to{transform:translateX(68px)}}
+.blink{animation:blink 4.6s infinite;transform-origin:0px 24px}
+@keyframes blink{0%,43%,47%,95%,99%,100%{transform:scaleY(1)}45%,97%{transform:scaleY(.08)}}
+.twinkle{animation:spark 1.9s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.twinkle:nth-child(even){animation-delay:-1s}
+@keyframes spark{0%,100%{opacity:.55;transform:scale(.65)}48%{opacity:1;transform:scale(1.12)}}
+#swing{animation:sway 2.6s ease-in-out infinite alternate;transform-origin:0 32px}
+@keyframes sway{from{transform:rotate(5deg)}to{transform:rotate(-5deg)}}
+.busy #swing{animation:none}
+#prizeGlow{animation:shine 2s ease-in-out infinite alternate}
+@keyframes shine{to{opacity:.48}}
+#lid,#surprise{transition:transform .58s cubic-bezier(.24,.77,.28,1.36),opacity .25s}
+#surprise{opacity:0}
+.open #lid{transform:translate(95px,-34px) rotate(32deg);opacity:0}
+.open #surprise{transform:translate(-86px,-72px) rotate(-12deg);opacity:1}
+#gap{animation:hint .65s ease-in-out infinite alternate}
+@keyframes hint{to{opacity:.44}}
+/* The controls share the track's horizontal coordinate system. */
+#deck{
+ position:relative;display:grid;grid-template-rows:26% 12% 1fr;row-gap:2.6%;
+ padding:1.7vh 0 max(25px,env(safe-area-inset-bottom));
+ border-top:5px solid #fff9e2;border-radius:3.1vw 3.1vw 0 0;
+ box-shadow:0 -4px #f38296,0 -7px 9px #af5f6f38,inset 0 7px #ffffff4f;
+ background:radial-gradient(circle,#fff5 2.4px,transparent 2.8px) 0 0/27px 27px,linear-gradient(#ffafbd,#ff98b2);
+}
+#composer{width:94%;margin:auto;display:flex;gap:1.5vw;height:100%;align-items:center;justify-content:center}
+.round{height:100%;aspect-ratio:1;flex-shrink:0;border-radius:50%;border:4px solid white;box-shadow:0 5px var(--rim),0 8px 6px #95335442,inset 0 -5px #0001,inset 0 5px #ffffff59;display:grid;place-items:center}
+.round svg{width:63%;height:63%;filter:drop-shadow(0 3px 0 #65344d22)}
+#undo{--rim:#e97342;background:linear-gradient(#ffd464,#ff9839)}
+#play{--rim:#0b9e88;background:linear-gradient(#68f5b0,#18cc96)}
+#play:disabled{--rim:#559dae;background:linear-gradient(#99e3d7,#65bfc5)}
+#play.ready{animation:pulse 1.5s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.055);box-shadow:0 5px var(--rim),0 0 0 7px #fff8,inset 0 -5px #0001,inset 0 5px #ffffff59}}
+#slots{height:100%;flex:1;display:grid;grid-template-columns:repeat(8,1fr);gap:1%;align-items:stretch;min-width:0}
+.slot{border:3px dashed #e58694;box-shadow:0 2px #fff6;background:#ffced1;border-radius:min(2vw,22px);display:grid;place-items:center;position:relative}
+.slot.next:before,.slot.next:after{content:"";position:absolute;width:min(2.7vw,3.7vh);height:7px;border-radius:8px;background:#fff7ec}
+.slot.next:after{transform:rotate(90deg)}
+.slot.filled{background:#fffdf1;border:3px solid white;box-shadow:0 5px #ea7e88,inset 0 -4px #ffe4cf}
+.slot.mod{background:#f4e5ff;box-shadow:0 5px #c377bc,inset 0 -4px #e4cbff}
+.slot .emoji{font-size:min(5vw,6.9vh)}
+.slot.current{transform:translateY(-6px);box-shadow:0 0 0 5px #ffe459,0 7px 0 3px #f39f36}
+#meter{display:block;width:100%;height:100%;overflow:visible}
+#palette{width:94%;margin:0 auto;min-height:0;display:grid;grid-template-columns:repeat(5,1fr) 1.2% repeat(2,1fr);grid-template-rows:repeat(2,minmax(72px,1fr));gap:max(12px,1.7vh) 1.2vw;padding:0 0 5px}
+#palette:before{content:"";grid-area:1/6/3/7;border-left:4px dashed #ffebeb;justify-self:center;margin:6px 0}
+.key{display:grid;place-items:center;background:linear-gradient(#fff,#fff9e8);border:4px solid #fffef5;box-shadow:0 6px #e77579,0 8px 5px #b5495d42,inset 0 -5px #ffdfb8;border-radius:min(2.25vw,3.5vh)}
+.key.mod{background:linear-gradient(#fff6ff,#efdaff);border-color:#fffbff;box-shadow:0 6px #b672c8,0 8px 5px #b5495d42,inset 0 -5px #dfb4ff}
+.key .emoji{font-size:min(6.3vw,7.75vh);filter:drop-shadow(0 3px 1px #87424c1c);transform:translateY(-2px)}
+.key.mod:before,.key.mod:after{content:"";background:#ca83ef;width:14px;height:18px;clip-path:polygon(50% 0,63% 36%,100% 50%,63% 64%,50% 100%,37% 64%,0 50%,37% 36%);position:absolute;left:8%;top:10%}
+.key.mod:after{top:auto;left:auto;bottom:13%;right:9%;width:10px;height:13px}
+.key.pressed,.round.pressed,#slots button.pressed{transform:translateY(5px) scale(.96);animation:none}
+.key.pressed{box-shadow:0 2px #db6f82,inset 0 0 0 4px #ffdf6b}
+#version{position:absolute;bottom:3px;width:100%;text-align:center;font:bold clamp(10px,1.25vh,14px)/1.45 sans-serif;color:#994761;pointer-events:none}
+#party{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+#party i{display:block;position:absolute;top:-28px;width:13px;height:21px;border-radius:3px}
+@media(max-height:740px){
+ #deck{padding-top:9px;padding-bottom:21px;row-gap:2%;grid-template-rows:26% 11% 1fr}
+ #voice{top:-2px}
+ #voice .bubble{padding:0 8px}
+ #face{font-size:29px}
+ #status{top:10px}
+}
+@media(max-aspect-ratio:6/5){
+ #composer{gap:5px;width:98%}
+ #palette{width:97%;column-gap:6px}
+ .round{max-height:10vw}
+}
+</style>
+</head>
+<body>
+<main>
+<section id="sky" aria-label="クレーンと宝箱">
+<svg id="world" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 440" preserveAspectRatio="none" aria-hidden="true">
+<defs>
+ <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#66d4ff"/><stop offset=".65" stop-color="#b6f1ff"/><stop offset="1" stop-color="#fffad9"/></linearGradient>
+ <linearGradient id="meadow" x2="0" y2="1"><stop stop-color="#caf58a"/><stop offset="1" stop-color="#80dc99"/></linearGradient>
+ <linearGradient id="lemon" x2="0" y2="1"><stop stop-color="#fff68a"/><stop offset=".45" stop-color="#ffda42"/><stop offset="1" stop-color="#ffa62e"/></linearGradient>
+ <linearGradient id="peony" x2="0" y2="1"><stop stop-color="#ff9097"/><stop offset="1" stop-color="#f93771"/></linearGradient>
+ <linearGradient id="mint" x2="0" y2="1"><stop stop-color="#b9fbf5"/><stop offset=".5" stop-color="#64dacf"/><stop offset="1" stop-color="#30b7b7"/></linearGradient>
+ <linearGradient id="railColor" x2="0" y2="1"><stop stop-color="#b2f5ff"/><stop offset=".4" stop-color="#60c2ea"/><stop offset="1" stop-color="#479acd"/></linearGradient>
+ <radialGradient id="shine"><stop stop-color="#fffacf"/><stop offset=".5" stop-color="#fff6ac" stop-opacity=".7"/><stop offset="1" stop-color="#fffdb2" stop-opacity="0"/></radialGradient>
+ <pattern id="stripes" width="40" height="18" patternUnits="userSpaceOnUse" patternTransform="skewX(-32)"><rect width="40" height="18" fill="#ffb032"/><rect width="22" height="18" fill="#fff087"/></pattern>
+ <pattern id="stand" width="35" height="65" patternUnits="userSpaceOnUse" patternTransform="skewX(-23)"><rect width="35" height="65" fill="#ffacc2"/><rect width="17" height="65" fill="#fff2d8"/></pattern>
+ <pattern id="hillDots" width="33" height="33" patternUnits="userSpaceOnUse"><g fill="white" opacity=".32"><circle cx="6" cy="7" r="4"/><circle cx="23" cy="23" r="4"/></g></pattern>
+ <g id="cloud" fill="#fff">
+  <path d="M22 62C-10 62-6 23 26 28C26-3 72-12 84 18C99 3 124 14 124 35C154 31 158 62 137 62Z"/>
+  <path d="M12 53Q73 58 143 51" stroke="#e0f6ff" stroke-width="7" fill="none" stroke-linecap="round"/>
+ </g>
+ <g id="glint"><path fill="currentColor" d="M0-17Q2-2 13 0Q2 2 0 17Q-2 2-13 0Q-2-2 0-17Z"/></g>
+ <path id="star" stroke-linejoin="round" d="M-4-19Q0-26 4-19L9-9L20-7Q27-6 22 0L14 8L16 19Q17 26 10 23L0 18L-10 23Q-17 26-16 19L-14 8L-22 0Q-27-6-20-7L-9-9Z"/>
+ <g id="paw" fill="currentColor">
+  <path d="M-4-6C-1-5 4-3 4 0S-1 5-4 6C-9 7-10 4-9 0S-9-8-4-6Z"/>
+  <ellipse cx="2" cy="-8" rx="3.1" ry="2.4" transform="rotate(-19 2 -8)"/>
+  <ellipse cx="7" cy="-3" rx="3.2" ry="2.5"/><ellipse cx="7" cy="3" rx="3.2" ry="2.5"/>
+  <ellipse cx="2" cy="8" rx="3.1" ry="2.4" transform="rotate(19 2 8)"/>
+ </g>
+ <g id="flower">
+  <path d="M0 3V26M0 24Q-17 24-17 12Q-4 11 0 24Q3 11 15 11Q15 24 0 24" fill="#48b989" stroke="#48b989" stroke-width="3"/>
+  <g fill="currentColor"><circle cy="-8" r="7"/><circle cx="-8" cy="-2" r="7"/><circle cx="8" cy="-2" r="7"/><circle cx="-5" cy="7" r="7"/><circle cx="5" cy="7" r="7"/></g><circle r="5.5" fill="#ffbb32"/>
+ </g>
+ <g id="pop">
+  <path d="M0 10V126" stroke="#d7a685" stroke-width="14"/><path d="M0 10V126" stroke="#fff8d5" stroke-width="9"/>
+  <circle r="48" fill="currentColor" stroke="#fff7e8" stroke-width="5"/>
+  <path d="M-28 37C-70-29 25-71 39-11C51 45-27 55-29 4C-31-28 18-35 19-3C19 15-4 23-7 4" fill="none" stroke="#fffbeb" stroke-width="12" stroke-linecap="round"/>
+  <path d="M-33-20Q-24-35-8-37" fill="none" stroke="white" stroke-linecap="round" stroke-width="6" opacity=".8"/>
+ </g>
+</defs>
+<!-- The candy meadow -->
+<rect width="1200" height="440" fill="url(#blue)"/>
+<g opacity=".65" fill="none" stroke-width="15">
+ <path d="M809 369a205 205 0 0 1 410 0" stroke="#ff96ad"/>
+ <path d="M823 369a191 191 0 0 1 382 0" stroke="#ffbd84"/>
+ <path d="M837 369a177 177 0 0 1 354 0" stroke="#ffed83"/>
+ <path d="M851 369a163 163 0 0 1 326 0" stroke="#7befba"/>
+ <path d="M865 369a149 149 0 0 1 298 0" stroke="#82caff"/>
+ <path d="M879 369a135 135 0 0 1 270 0" stroke="#d5aeff"/>
+</g>
+<g opacity=".87">
+ <g class="cloud"><use href="#cloud" transform="translate(-55 109) scale(1.48)"/><use href="#cloud" transform="translate(725 19) scale(1.15)"/></g>
+ <g class="cloud"><use href="#cloud" transform="translate(1030 186) scale(1.45)"/><use href="#cloud" transform="translate(145 32) scale(.8)"/><use href="#cloud" transform="translate(360 231) scale(.82)"/></g>
+ <g class="cloud"><use href="#cloud" transform="translate(624 219) scale(1.23)"/><use href="#cloud" transform="translate(158 218) scale(1.17)"/></g>
+</g>
+<g color="white">
+ <use href="#glint" transform="translate(215 156) scale(.68)"/><use href="#glint" transform="translate(933 49) scale(.68)"/>
+ <use href="#glint" transform="translate(546 151) scale(.52)"/><use href="#glint" transform="translate(586 267) scale(.81)"/>
+ <use href="#glint" transform="translate(325 61) scale(.71)"/><use href="#glint" transform="translate(1058 271) scale(.65)"/>
+ <circle cx="251" cy="39" r="4" fill="white"/><circle cx="1016" cy="34" r="4" fill="white"/><circle cx="970" cy="63" r="3" fill="white"/>
+</g>
+<path d="M0 290Q96 199 235 322C341 226 411 289 504 327Q671 210 788 325Q921 223 998 319Q1102 218 1200 262V440H0" fill="#84dfcd"/>
+<path d="M0 290Q96 199 235 322C341 226 411 289 504 327Q671 210 788 325Q921 223 998 319Q1102 218 1200 262V440H0" fill="url(#hillDots)"/>
+<path d="M0 345Q140 267 300 318T620 334T922 315T1200 321V440H0" fill="#97e798"/>
+<path d="M0 343Q232 388 407 333T761 352T1200 326V440H0" fill="url(#meadow)"/>
+<path d="M0 386Q259 365 506 391T1200 381" fill="none" stroke="#e9ff9f" stroke-width="12" opacity=".56"/>
+<g opacity=".9">
+ <use href="#pop" color="#ff90ad" transform="translate(32 302) rotate(-12) scale(.86)"/>
+ <use href="#pop" color="#ffb344" transform="translate(218 327) rotate(10) scale(.58)"/>
+ <use href="#pop" color="#b59bfa" transform="translate(1137 280) rotate(12) scale(1.06)"/>
+ <use href="#pop" color="#ff8eac" transform="translate(1054 333) rotate(-10) scale(.62)"/>
+</g>
+<path d="M0 371Q29 337 59 374Q89 359 109 394Q150 355 187 397Q223 366 267 420L297 440H0M1200 343Q1154 343 1152 383Q1129 360 1103 387Q1069 375 1054 410Q1008 378 977 440H1200" fill="#51cc9e"/>
+<path d="M0 399Q26 378 47 400Q74 375 97 415Q132 397 150 422Q196 392 216 438H0M1200 401Q1169 367 1135 406Q1090 382 1067 429Q1037 418 1011 440H1200" fill="#77e496"/>
+<g color="#fffef2">
+ <use href="#flower" transform="translate(28 396) rotate(-15)"/><use href="#flower" transform="translate(158 412) scale(.72)"/>
+ <use href="#flower" transform="translate(333 373) scale(.66)"/><use href="#flower" transform="translate(538 398) scale(.72)"/>
+ <use href="#flower" transform="translate(988 378) scale(.65)"/><use href="#flower" transform="translate(1150 399) rotate(10)"/>
+ <use href="#flower" color="#ff8fae" transform="translate(121 390) scale(1.12)"/><use href="#flower" color="#ff95b5" transform="translate(386 387) scale(.8)"/>
+ <use href="#flower" color="#ff90ac" transform="translate(873 402) scale(.9)"/><use href="#flower" color="#ff8ea6" transform="translate(1110 417) scale(.85)"/>
+</g>
+<g fill="none" stroke="#69c78b" stroke-linecap="round" stroke-width="5">
+ <path d="M262 402l-7-9m12 9 6-13m161 34-7-10m14 10 6-7m174-41-6-8m11 8 6-11m107 54-8-9m14 9 6-13m190 5-6-11m12 11 8-7"/>
+</g>
+<!-- Round lettering drawn with the same outlines as the toys -->
+<defs>
+ <path id="o" d="M1 12L24 9M14 1V33Q14 44 4 37C-12 23 33 12 36 28Q38 38 26 39M32 6L39 12"/>
+ <path id="ha" d="M5 2Q0 24 5 38L9 32M16 13L39 10M30 2L31 31C31 44 14 40 17 32Q21 23 40 35"/>
+ <path id="na" d="M2 11L23 8M14 1Q11 18 3 27M31 10L40 15M28 19L29 32C29 44 10 40 14 32Q18 24 40 36"/>
+ <path id="shi" d="M9 1L8 26C8 45 30 42 38 25"/>
+ <path id="ku" d="M16 2Q11 14 2 20M15 8H37Q33 30 11 39"/>
+ <path id="re" d="M7 3V37Q30 31 39 14"/>
+ <path id="bar" d="M3 21H39"/>
+ <path id="n" d="M3 6L14 13M6 36Q30 32 39 9"/>
+ <g id="word">
+  <use href="#o" transform="translate(0 1) rotate(-6 20 20)"/><use href="#ha" transform="translate(50 -2) rotate(4 20 20)"/>
+  <use href="#na" transform="translate(101 1) rotate(-3 20 20)"/><use href="#shi" transform="translate(150 -2) rotate(3 20 20)"/>
+  <use href="#ku" transform="translate(200 0) rotate(-5 20 20)"/><use href="#re" transform="translate(250 1) rotate(5 20 20)"/>
+  <use href="#bar" transform="translate(299 -2) rotate(-6 20 20)"/><use href="#n" transform="translate(348 1) rotate(4 20 20)"/>
+ </g>
+ <clipPath id="leftWord"><rect x="-10" y="-10" width="205" height="60"/></clipPath>
+ <clipPath id="rightWord"><rect x="195" y="-10" width="205" height="60"/></clipPath>
+</defs>
+<g transform="translate(405 19)" stroke-linecap="round" stroke-linejoin="round" fill="none">
+ <use href="#word" y="4" stroke="#3298c8" stroke-width="24"/>
+ <use href="#word" stroke="#fff" stroke-width="22"/>
+ <use href="#word" stroke="#ff6194" stroke-width="11" clip-path="url(#leftWord)"/>
+ <use href="#word" stroke="#248eda" stroke-width="11" clip-path="url(#rightWord)"/>
+ <g fill="url(#lemon)" stroke="white" stroke-width="5">
+  <use href="#star" transform="translate(-41 21) rotate(-15) scale(.77)"/>
+  <use href="#star" transform="translate(433 21) rotate(15) scale(.77)"/>
+ </g>
+</g>
+<!-- Overhead rail -->
+<g stroke="#306288" stroke-width="4" stroke-linejoin="round">
+ <rect x="33" y="90" width="1134" height="37" rx="13" fill="#327bb0"/>
+ <rect x="33" y="87" width="1134" height="35" rx="12" fill="url(#railColor)"/>
+ <rect x="50" y="94" width="1100" height="21" rx="6" fill="#316789" stroke="none"/>
+ <rect x="50" y="98" width="1100" height="14" rx="4" fill="url(#stripes)" stroke="none"/>
+ <g id="cap">
+  <rect x="28" y="80" width="35" height="52" rx="11" fill="url(#railColor)"/>
+  <path d="M36 91Q36 87 42 87H50" stroke="#ddffff" fill="none" stroke-linecap="round"/>
+  <circle cx="45" cy="107" r="7" fill="#c5fcff" stroke-width="3"/>
+  <path d="M42 110l6-6" stroke-width="2.5"/>
+ </g>
+ <use href="#cap" x="1108"/>
+</g>
+<g id="route" transform="translate(0 220)"></g>
+<g id="target">
+ <path d="M0 201V286" stroke="#ff9e4a" stroke-width="4" stroke-dasharray="5 9" stroke-linecap="round"/>
+ <use href="#star" transform="translate(0 188) scale(.82)" fill="url(#lemon)" stroke="#fff" stroke-width="5"/>
+ <ellipse cy="424" rx="110" ry="12" fill="#4eb582" opacity=".46"/>
+ <rect x="-74" y="373" width="148" height="53" rx="14" fill="url(#stand)" stroke="#d97372" stroke-width="4"/>
+ <rect x="-75" y="379" width="150" height="12" rx="6" fill="#ea728c" opacity=".55"/>
+ <rect x="-85" y="363" width="170" height="25" rx="12" fill="#e96278" stroke="#c35668" stroke-width="4"/>
+ <rect x="-86" y="359" width="172" height="22" rx="11" fill="#fff2c9" stroke="#ca736b" stroke-width="4"/>
+ <path d="M-74 366H74" fill="none" stroke="white" stroke-linecap="round" stroke-width="6"/>
+ <g id="gift">
+  <circle id="prizeGlow" cy="311" r="99" fill="url(#shine)"/>
+  <g transform="translate(0 316)" stroke-linejoin="round" stroke-linecap="round">
+   <rect x="-49" y="-9" width="98" height="59" rx="9" fill="url(#peony)" stroke="#ad3e5d" stroke-width="4"/>
+   <path d="M-41 0V33" stroke="#ffacb8" stroke-width="5"/>
+   <path d="M-10-7V48H10V-7" fill="url(#lemon)" stroke="#d67b24" stroke-width="2.5"/>
+   <path d="M-45-4H45" stroke="#ce405f" stroke-width="6"/>
+   <use href="#star" transform="translate(0 20) scale(.8)" fill="url(#lemon)" stroke="#cf7120" stroke-width="4"/>
+   <path d="M-8 17L-5 16L-2 11" fill="none" stroke="#fff8cd" stroke-width="3.5"/>
+   <g id="lid">
+    <path d="M0-26C-10-61-48-58-39-36C-35-25-11-28 0-26C13-61 49-58 39-36Q34-24 0-26" fill="url(#lemon)" stroke="#ce742b" stroke-width="4"/>
+    <path d="M-8-28Q-29-48-32-39T-8-28M8-28Q29-48 32-39T8-28" fill="#ef902e"/>
+    <rect x="-11" y="-40" width="22" height="19" rx="7" fill="url(#lemon)" stroke="#c87126" stroke-width="3"/>
+    <rect x="-55" y="-30" width="110" height="25" rx="7" fill="url(#peony)" stroke="#ad3e5d" stroke-width="4"/>
+    <path d="M-47-23H-22" stroke="#ffcbcb" stroke-width="5"/>
+    <rect x="-12" y="-29" width="24" height="23" rx="2" fill="url(#lemon)" stroke="#cc7427" stroke-width="2.5"/>
+   </g>
+   <g id="surprise">
+    <use href="#star" transform="scale(1.4)" fill="url(#lemon)" stroke="#fff" stroke-width="4"/>
+    <path d="M-11 1v3M11 1v3M-4 7Q0 12 4 7" stroke="#964f38" stroke-width="4" fill="none"/>
+   </g>
+  </g>
+  <g color="white">
+   <g class="twinkle"><use href="#glint" x="-66" y="280"/></g>
+   <g class="twinkle"><use href="#glint" x="68" y="302"/></g>
+   <g class="twinkle"><use href="#glint" transform="translate(51 255) scale(.72)"/></g>
+   <g class="twinkle"><use href="#glint" transform="translate(-76 334) scale(.7)"/></g>
+  </g>
+ </g>
+</g>
+<g id="gap"></g>
+<!-- Cat trolley, cable and hook -->
+<g id="crane" transform="translate(96 108)" stroke-linecap="round" stroke-linejoin="round">
+ <g id="swing">
+  <line id="cable" y1="40" y2="77" stroke="#335376" stroke-width="8"/>
+  <g id="hook" transform="translate(0 77)">
+   <path d="M0 9V25C0 32-12 31-12 42C-12 58 14 57 13 41" fill="none" stroke="#34526b" stroke-width="12"/>
+   <path d="M0 9V25C0 32-12 31-12 42C-12 58 14 57 13 41" fill="none" stroke="#9dd3e3" stroke-width="5"/>
+   <rect x="-12" y="-18" width="24" height="32" rx="8" fill="#5184a7" stroke="#34526b" stroke-width="4"/>
+   <use href="#star" transform="scale(.93)" fill="url(#lemon)" stroke="#b96628" stroke-width="4"/>
+   <path d="M-11-4L-6-5L-2-12" fill="none" stroke="#ffffca" stroke-width="4"/>
+  </g>
+ </g>
+ <g fill="#416781" stroke="#2b506d" stroke-width="4">
+  <rect x="-59" y="-21" rx="15" width="118" height="39"/>
+  <g id="wheel">
+   <circle cx="-55" cy="-2" r="15" fill="#7bafd0"/>
+   <circle cx="-55" cy="-2" r="6" fill="#d1fbff" stroke-width="3"/>
+  </g><use href="#wheel" x="110"/>
+  <rect x="-25" y="47" width="50" height="22" rx="9" fill="url(#railColor)"/>
+ </g>
+ <g stroke="#a35835" stroke-width="4.5">
+  <path d="M-49 6L-47-20Q-46-34-35-28L-14-13Q0-16 14-13L35-28Q46-34 47-20L49 6C66 49 47 60 0 60S-66 49-49 6Z" fill="url(#lemon)"/>
+  <path d="M-40-4L-39-19L-25-10M40-4L39-19L25-10" stroke="#f08859" stroke-width="2" fill="#ff9a87"/>
+  <path d="M-30 0Q-17-7 3-6" fill="none" stroke="#fffac1" stroke-width="5"/>
+ </g>
+ <ellipse cy="35" rx="23" ry="15" fill="#fff9da"/>
+ <g fill="#ff8880"><ellipse cx="-36" cy="35" rx="9" ry="5.7"/><ellipse cx="36" cy="35" rx="9" ry="5.7"/></g>
+ <g class="blink" fill="#553640"><ellipse cx="-24" cy="23" rx="6.2" ry="8.4"/><ellipse cx="24" cy="23" rx="6.2" ry="8.4"/>
+  <circle cx="-26" cy="20" r="2.4" fill="white"/><circle cx="22" cy="20" r="2.4" fill="white"/>
+ </g>
+ <path d="M-6 26Q-6 23 0 23T6 26Q0 36-6 26" fill="#804039"/>
+ <path d="M-12 35Q-7 43 0 34Q7 43 12 35M0 29V34M-46 27L-59 23M46 27L59 23M-46 37L-58 40M46 37L58 40" stroke="#683b34" stroke-width="3.6" fill="none"/>
+</g>
+</svg>
+<div id="status" role="status">chibi-tts · … ms</div>
+<button id="voice" aria-label="声を切り替える"><span class="bubble"><span id="face" class="emoji">👧</span>
+<svg viewBox="0 0 28 28" fill="none" stroke="#3e92c7" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9H24L18 3M24 19H4L10 25"/></svg></span></button>
+</section>
+<section id="deck" aria-label="絵カード">
+ <div id="composer">
+  <button id="undo" class="round" aria-label="ひとつもどす"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M28 6Q28 1 23 5L3 23Q0 26 3 29L23 47Q28 51 28 45V35Q49 33 51 54Q52 60 56 55Q70 15 28 16Z" fill="white"/></svg></button>
+  <div id="slots" aria-label="選んだカード"></div>
+  <button id="play" class="round" aria-label="はじめる"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M15 10Q15 1 24 6L57 26Q65 32 57 38L24 58Q15 63 15 54Z" fill="white"/></svg></button>
+ </div>
+ <svg id="meter" viewBox="0 0 1200 46" preserveAspectRatio="none" aria-label="おはなしの長さ">
+  <rect x="38" y="1" width="1124" height="46" rx="23" fill="#e67492"/>
+  <rect x="38" y="-1" width="1124" height="44" rx="22" fill="#fff8ed" stroke="#fff" stroke-width="4"/>
+  <rect x="82" y="4" width="1036" height="34" rx="17" fill="#f7ebde"/>
+  <rect id="fill" x="96" y="4" height="34" rx="14" fill="#ff6f99"/>
+  <g id="marks" transform="translate(0 21)"></g>
+  <use id="finish" href="#star" fill="url(#lemon)" stroke="#df8d31" stroke-width="3"/>
+ </svg>
+ <div id="palette"></div>
+ <div id="version">おはなしクレーン chibi-tts試験 v1</div>
+</section>
+</main>
+<div id="party" aria-hidden="true"></div>
+<script>
+"use strict";
+// Each word carries its own game distance. チョコレート uses the brief's value.
+const foods = [
+  {name:"すし", icon:"🍣", mora:2},
+  {name:"みず", icon:"💧", mora:2},
+  {name:"たまご", icon:"🥚", mora:3},
+  {name:"いちご", icon:"🍓", mora:3},
+  {name:"バナナ", icon:"🍌", mora:3},
+  {name:"ドーナツ", icon:"🍩", mora:4},
+  {name:"プリン", icon:"🍮", mora:3},
+  {name:"チョコレート", icon:"🍫", mora:6},
+  {name:"アイスクリーム", icon:"🍨", mora:7},
+  {name:"ながい ながーい ソーセージ", icon:"🌭", mora:12}
+];
+const modifiers = [
+  {name:"おおきな", icon:"🐘", mora:4},
+  {name:"キラキラ", icon:"✨", mora:4},
+  {name:"ふわふわ", icon:"☁️", mora:4},
+  {name:"おいしい", icon:"😋", mora:4}
+].map(card => ({...card, modifier:true}));
+const joiner = {text:" と、", mora:1};
+const particle = {text:" が、", mora:1};
+const ending = {text:"やってきました。", mora:7};
+const tailMora = particle.mora + ending.mora;
+const capacity = 8, maxSteps = 38, tolerance = 1;
+const railStart = 96, step = (1200 - 2 * railStart) / maxSteps;
+const xAt = mora => railStart + step * mora;
+
+function compose(cards) {
+  const phrases = [], ends = [];
+  let prefix = [], mora = 0;
+  for (const card of cards) {
+    mora += card.mora;
+    if (card.modifier) {
+      prefix.push(card.name);
+    } else {
+      if (phrases.length) mora += joiner.mora;
+      phrases.push([...prefix, card.name].join(" "));
+      prefix = [];
+    }
+    ends.push(mora);
+  }
+  // Only completed noun phrases can be spoken. Still preview pending modifiers.
+  const complete = phrases.length > 0 && !prefix.length;
+  return {
+    complete, ends, phrases,
+    text: complete ? phrases.join(joiner.text) + particle.text + ending.text : "",
+    mora: mora + (phrases.length ? tailMora : 0)
+  };
+}
+
+// Retain goals with an exact solution using foods alone, within the slot limit.
+function reachableGoals() {
+  let totals = new Set([tailMora]);
+  const goals = new Set();
+  for (let i = 0; i < capacity; i++) {
+    const next = new Set();
+    for (const sum of totals) for (const food of foods) {
+      const distance = sum + (i ? joiner.mora : 0) + food.mora;
+      if (distance > 34) continue;
+      next.add(distance);
+      if (distance >= 12) goals.add(distance);
+    }
+    totals = next;
+  }
+  return [...goals];
+}
+const goals = reachableGoals();
+function celebration(story) {
+  const last = story.phrases[story.phrases.length - 1];
+  const result = story.mora === goal ? "ぴったり" : "だいせいこう";
+  const subject = story.phrases.length > 1 ? last + "たち" : last;
+  return result + "！ " + subject + "の おはなしで、" + "たからばこが ひらいたよ！";
+}
+
+const $ = id => document.getElementById(id);
+const statusPanel = $("status"), play = $("play"), undo = $("undo");
+const slots = $("slots"), palette = $("palette");
+let cards = [], goal = 0, phase = "edit", voice = "mio";
+
+// Audio unlock happens synchronously inside the first user gesture, including blank taps.
+let context, speaker;
+function unlockAudio() {
+  try {
+    if (!context || context.state === "closed") {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      context = new Audio();
+    }
+    if (context.state !== "running") context.resume().catch(() => {});
+  } catch (error) { console.warn("AudioContext", error); }
+}
+document.addEventListener("pointerdown", unlockAudio, {capture:true});
+document.addEventListener("pointerup", unlockAudio, {capture:true});
+function tone(freq, length = .12, delay = 0) {
+  if (!context || context.state !== "running") return;
+  const osc = context.createOscillator(), gain = context.createGain();
+  const t = context.currentTime + delay;
+  osc.frequency.setValueAtTime(freq, t);
+  osc.frequency.exponentialRampToValueAtTime(freq * 1.12, t + length);
+  gain.gain.setValueAtTime(.0001, t);
+  gain.gain.exponentialRampToValueAtTime(.055, t + .009);
+  gain.gain.exponentialRampToValueAtTime(.0001, t + length);
+  osc.connect(gain).connect(context.destination);
+  osc.start(t);
+  osc.stop(t + length + .01);
+}
+
+const nativeEngine = "speechSynthesis";
+function renderStatus(engine, ms = "–", failed = false) {
+  const fallback = engine === nativeEngine;
+  statusPanel.dataset.state = fallback ? "fallback" : "ready";
+  statusPanel.textContent = engine + (fallback ? " (代替)" : "") + " · " + ms + " ms" + (failed ? " · 音声なし" : "");
+}
+function record(engine, text, ms, voice) {
+  window.__lastSpeak = {engine, text, ms, voice};
+  renderStatus(engine, ms);
+}
+async function loadSpeaker() {
+  const mod = await import("./chibi/js/tts.mjs");
+  speaker = await mod.load("chibi-tts", {base:"./models"});
+}
+const ready = (async () => {
+  let timer;
+  try {
+    await Promise.race([loadSpeaker(), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("chibi-tts load timeout")), 20000);
+    })]);
+    renderStatus("chibi-tts");
+    return true;
+  } catch (error) {
+    console.warn("chibi-tts", error);
+    renderStatus(nativeEngine);
+    return false;
+  } finally { clearTimeout(timer); }
+})();
+
+let speaking = false, pending = null;
+function say(text, progress, done) {
+  const job = {text, voice, progress, done};
+  if (speaking) pending = job;
+  else runSpeech(job);
+}
+async function runSpeech({text, voice, progress, done}) {
+  speaking = true;
+  let stopped = false, frame, watchdog, source;
+  function finish() {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(watchdog);
+    cancelAnimationFrame(frame);
+    if (source) source.disconnect();
+    speaking = false;
+    const next = pending;
+    pending = null;
+    if (next) runSpeech(next);
+    if (progress) progress(1);
+    done();
+  }
+  function animate(read) {
+    if (!progress) return;
+    const tick = () => {
+      if (stopped) return;
+      const ratio = Math.max(0, Math.min(1, read()));
+      progress(ratio);
+      if (ratio < 1) frame = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+  if (await ready && context && context.state === "running") {
+    try {
+      const start = performance.now();
+      const {audio, sampleRate} = speaker.speak(text, {voice});
+      const ms = Math.round(performance.now() - start);
+      const buffer = context.createBuffer(1, audio.length, sampleRate);
+      buffer.getChannelData(0).set(audio);
+      source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(context.destination);
+      source.onended = finish;
+      const at = context.currentTime;
+      source.start(at);
+      record("chibi-tts", text, ms, voice);
+      // Safari may omit onended when the page is interrupted.
+      watchdog = setTimeout(() => {
+        try { source.stop(); } catch {}
+        finish();
+      }, buffer.duration * 1000 + 2000);
+      animate(() => (context.currentTime - at) / buffer.duration);
+      return;
+    } catch (error) {
+      console.warn("chibi-tts playback", error);
+      if (source) { source.onended = null; source.disconnect(); source = null; }
+    }
+  }
+  // The system API exposes start latency and end events, but no PCM duration.
+  const estimate = Math.max(1200, text.replace(/[ 、。！]/g, "").length * 170);
+  const start = performance.now();
+  let begun = false;
+  function silent() {
+    if (stopped) return;
+    clearTimeout(watchdog);
+    const ms = Math.round(performance.now() - start);
+    record(nativeEngine, text, ms, voice);
+    renderStatus(nativeEngine, ms, true);
+    const at = performance.now();
+    cancelAnimationFrame(frame);
+    animate(() => (performance.now() - at) / estimate);
+    watchdog = setTimeout(finish, estimate);
+  }
+  try {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "ja-JP";
+    const voices = speechSynthesis.getVoices().filter(v => /^ja([-_]|$)/i.test(v.lang));
+    if (voices.length) utterance.voice = voices[voice === "mio" ? 0 : 1] || voices[0];
+    utterance.pitch = voice === "mio" ? 1.15 : .9;
+    function begin() {
+      if (stopped || begun) return;
+      begun = true;
+      clearTimeout(watchdog);
+      const at = performance.now();
+      record(nativeEngine, text, Math.round(at - start), voice);
+      animate(() => (performance.now() - at) / estimate);
+      watchdog = setTimeout(() => { finish(); speechSynthesis.cancel(); }, estimate + 2000);
+    }
+    utterance.onstart = begin;
+    utterance.onend = () => { begin(); finish(); };
+    utterance.onerror = () => begun ? finish() : silent();
+    record(nativeEngine, text, 0, voice);
+    watchdog = setTimeout(() => { finish(); speechSynthesis.cancel(); }, estimate + 2000);
+    speechSynthesis.speak(utterance);
+  } catch { silent(); }
+}
+
+function tap(button, action) {
+  let down = null;
+  button.addEventListener("pointerdown", e => {
+    if (button.disabled || !e.isPrimary || e.button !== 0) return;
+    down = e.pointerId;
+    button.setPointerCapture(e.pointerId);
+    button.classList.add("pressed");
+  });
+  function release() {
+    down = null;
+    button.classList.remove("pressed");
+  }
+  button.addEventListener("pointercancel", release);
+  button.addEventListener("lostpointercapture", release);
+  button.addEventListener("pointerup", e => {
+    if (e.pointerId !== down) return;
+    release();
+    const r = button.getBoundingClientRect();
+    if (!button.disabled && e.clientX >= r.left && e.clientX <= r.right &&
+        e.clientY >= r.top && e.clientY <= r.bottom) action();
+  });
+  button.addEventListener("click", e => {
+    if (!e.detail && !button.disabled) { unlockAudio(); action(); }
+  });
+}
+function bounce(node) {
+  node.animate([{transform:"scale(.82)"},{transform:"scale(1.08)"},{transform:"scale(1)"}],{duration:270});
+}
+function picture(card) {
+  const icon = document.createElement("span");
+  icon.className = "emoji";
+  icon.textContent = card.icon;
+  return icon;
+}
+function addKey(card) {
+  const key = document.createElement("button");
+  key.className = card.modifier ? "key mod" : "key";
+  key.setAttribute("aria-label", card.name);
+  key.append(picture(card));
+  palette.append(key);
+  tap(key, () => {
+    if (phase !== "edit") return;
+    const trial = cards.concat(card);
+    // A prefix has to leave space and rail length for at least one noun.
+    const check = card.modifier ? trial.concat(foods[0]) : trial;
+    if (check.length > capacity || compose(check).mora > maxSteps) {
+      tone(238);
+      bounce(undo);
+      return;
+    }
+    cards = trial;
+    changed();
+    bounce(slots.children[cards.length - 1]);
+    tone(card.modifier ? 820 : 446 + cards.length * 36);
+  });
+}
+[...foods.slice(0,5),...modifiers.slice(0,2),...foods.slice(5),...modifiers.slice(2)].forEach(addKey);
+function removeLast() {
+  if (!cards.length || phase !== "edit") return;
+  cards.pop();
+  tone(355);
+  changed();
+  bounce(undo);
+}
+tap(undo, removeLast);
+tap($("voice"), () => {
+  voice = voice === "mio" ? "yamato" : "mio";
+  $("face").textContent = voice === "mio" ? "👧" : "👦";
+  bounce($("face"));
+  tone(voice === "mio" ? 740 : 480);
+});
+
+function footprint(i, color, stroke = "none") {
+  const x = xAt(i + .5), y = i % 2 ? 3 : -3;
+  return '<use href="#paw" transform="translate(' + x + ' ' + y + ')" color="' +
+    color + '" stroke="' + stroke + '" stroke-width="1.5"/>';
+}
+function drawMeter(story) {
+  const length = story.mora;
+  const matches = story.complete && Math.abs(length - goal) <= tolerance;
+  let marks = "";
+  for (let i = 0; i < maxSteps; i++) {
+    marks += footprint(i, i < length ? "white" : i < goal ? "#4db7df" : "#ead6c9");
+  }
+  $("marks").innerHTML = marks;
+  $("fill").setAttribute("width", length * step);
+  $("fill").setAttribute("fill", matches ? "#26c6a0" : length > goal ? "#ff9853" : "#f96192");
+  $("finish").setAttribute("transform", "translate(" + xAt(goal) + " 21) scale(.72)");
+  play.classList.toggle("ready", matches && phase === "edit");
+}
+function setControls() {
+  const locked = phase !== "edit";
+  play.disabled = locked || !compose(cards).complete;
+  undo.disabled = locked || !cards.length;
+  for (const key of palette.children) key.disabled = locked;
+  const last = slots.querySelector("button");
+  if (last) last.disabled = locked;
+  $("world").classList.toggle("busy", locked);
+}
+function changed() {
+  $("gap").replaceChildren();
+  move(0);
+  slots.replaceChildren();
+  for (let i = 0; i < capacity; i++) {
+    const card = cards[i], last = i === cards.length - 1;
+    const slot = document.createElement(last ? "button" : "div");
+    slot.className = "slot";
+    if (card) {
+      slot.classList.add("filled");
+      if (card.modifier) slot.classList.add("mod");
+      slot.setAttribute("aria-label", card.name + (last ? "をもどす" : ""));
+      slot.append(picture(card));
+      if (last) tap(slot, removeLast);
+    } else if (i === cards.length) slot.classList.add("next");
+    slots.append(slot);
+  }
+  drawMeter(compose(cards));
+  setControls();
+}
+function move(mora) {
+  $("crane").setAttribute("transform", "translate(" + xAt(mora) + " 108)");
+}
+function showDifference(length) {
+  const short = length < goal, color = short ? "#f64e88" : "#e87626";
+  const a = Math.min(goal, length), b = Math.max(goal, length);
+  let diff = "";
+  for (let i = a; i < b; i++) diff += footprint(i, color, "white");
+  const mid = xAt((a + b) / 2);
+  $("gap").innerHTML = '<g transform="translate(0 220)">' + diff + '</g>' +
+    '<g transform="translate(' + mid + ' 171) scale(' + (short ? 1 : -1) + ' 1)">' +
+    '<path d="M-21-7H1V-17L24 0L1 17V7H-21Z" fill="' + color + '" stroke="white" stroke-width="4" stroke-linejoin="round"/></g>';
+  bounce(short && cards.length < capacity ? slots.children[cards.length] : undo);
+}
+function tween(duration, update) {
+  return new Promise(resolve => {
+    const start = performance.now();
+    function tick(now) {
+      const t = Math.min(1, Math.max(0, (now - start) / duration));
+      update(.5 - .5 * Math.cos(t * Math.PI));
+      if (t < 1) requestAnimationFrame(tick);
+      else resolve();
+    }
+    requestAnimationFrame(tick);
+  });
+}
+function hoist(cable, height) {
+  $("cable").setAttribute("y2", cable);
+  $("hook").setAttribute("transform", "translate(0 " + cable + ")");
+  $("gift").setAttribute("transform", "translate(0 " + (-height) + ")");
+}
+function confetti() {
+  const colors = ["#ff518c","#ffb627","#fff569","#48e3c0","#9565f9","#4cafff","white"];
+  for (let i = 0; i < 102; i++) {
+    const bit = document.createElement("i");
+    bit.style.left = (Math.random() * 100) + "%";
+    bit.style.background = colors[i % colors.length];
+    if (i % 4 === 0) bit.style.borderRadius = "50%";
+    $("party").append(bit);
+    const fall = bit.animate([
+      {transform:"translate(0,0) rotate(0)"},
+      {transform:"translate(" + (Math.random() * 32 - 16) + "vw,110vh) rotate(" +
+        (Math.random() * 960 - 480) + "deg) rotateX(720deg)"}
+    ], {duration:1550 + Math.random() * 1550, delay:Math.random() * 900, easing:"ease-in"});
+    fall.onfinish = () => bit.remove();
+  }
+}
+async function win(story) {
+  phase = "win";
+  await tween(230, t => move(story.mora + (goal - story.mora) * t));
+  await tween(490, t => hoist(77 + 40 * t, 0));
+  tone(740);
+  await tween(720, t => hoist(117 - 53 * t, 53 * t));
+  $("gift").classList.add("open");
+  confetti();
+  [523,659,784,1047].forEach((f,i) => tone(f, .21, i * .095));
+  await tween(460, t => hoist(64 + 13 * t, 53 - 28 * t));
+  say(celebration(story), null, () => setTimeout(newRound, 650));
+}
+function newRound() {
+  const choices = goals.filter(n => n !== goal && (goal || n >= 22));
+  goal = choices[Math.floor(Math.random() * choices.length)];
+  $("gift").classList.remove("open");
+  hoist(77, 0);
+  $("target").setAttribute("transform", "translate(" + xAt(goal) + " 0)");
+  let route = "";
+  for (let i = 0; i < goal; i++) route += footprint(i, "#37abdb", "white");
+  $("route").innerHTML = route;
+  phase = "edit";
+  cards = [];
+  changed();
+}
+function start() {
+  const story = compose(cards);
+  if (phase !== "edit" || !story.complete) return;
+  phase = "reading";
+  setControls();
+  $("gap").replaceChildren();
+  play.classList.remove("ready");
+  move(0);
+  bounce(play);
+  tone(620);
+  let current = -1;
+  function advance(ratio) {
+    const distance = ratio * story.mora;
+    move(distance);
+    const i = story.ends.findIndex(end => distance < end);
+    if (i === current) return;
+    if (current >= 0) slots.children[current].classList.remove("current");
+    if (i >= 0) slots.children[i].classList.add("current");
+    current = i;
+  }
+  function arrive() {
+    if (Math.abs(story.mora - goal) <= tolerance) {
+      win(story);
+    } else {
+      phase = "edit";
+      setControls();
+      showDifference(story.mora);
+      tone(430);
+      tone(330, .17, .12);
+    }
+  }
+  // Paint the press before running the synchronous WASM synthesis.
+  requestAnimationFrame(() => requestAnimationFrame(() => say(story.text, advance, arrive)));
+}
+tap(play, start);
+newRound();
+</script>
+</body>
+</html>
