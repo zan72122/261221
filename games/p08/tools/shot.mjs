@@ -1,4 +1,4 @@
-// 撮影ツール: node tools/shot.mjs <path?query> <out.png> [--w=1366 --h=1024 --dpr=1 --wait=ms --timeout=ms]
+// 撮影ツール: node tools/shot.mjs <path?query> <out.png> [--w=1366 --h=1024 --dpr=1 --wait=ms --timeout=ms --stepsFile=path]
 //   --steps="name:js|name2:js2"  … 順に評価して out_<name>.png を保存（js は Promise を返してよい）
 import http from 'node:http';
 import fs from 'node:fs';
@@ -32,12 +32,13 @@ const t0 = Date.now();
 try {
   await page.goto(`http://127.0.0.1:${port}/${urlPath}`);
   await page.waitForFunction('window.__ready === true', null, { timeout: +opt('timeout', 180000) });
-  const steps = opt('steps', '');
+  const sf = opt('stepsFile', '');   // 1ステップ = 「name:js」。ステップの区切りは「---」だけの行
+  const steps = sf ? fs.readFileSync(sf, 'utf8').split(/\n---\n/).map((x) => x.trim()).filter(Boolean) : opt('steps', '') ? opt('steps', '').split('|') : null;
   const shotOpt = (p) => (p.endsWith('.jpg') ? { path: p, type: 'jpeg', quality: +opt('quality', 88) } : { path: p });
   if (steps) {
-    for (const part of steps.split('|')) {
+    for (const part of steps) {
       const i = part.indexOf(':'); const name = part.slice(0, i), js = part.slice(i + 1);
-      if (js.trim()) await page.evaluate(js);
+      if (js.trim()) { const r = await page.evaluate(js); if (r !== undefined && r !== null) console.log(name + ' → ' + (typeof r === 'string' ? r : JSON.stringify(r))); }
       await page.waitForTimeout(+opt('wait', 150));
       await page.screenshot(shotOpt(out.replace(/\.(png|jpg)$/, '') + '_' + name + (out.endsWith('.jpg') ? '.jpg' : '.png')));
     }

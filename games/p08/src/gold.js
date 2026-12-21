@@ -5,7 +5,7 @@ import { nearestOnEdge, pointOnEdge } from './fracture.js';
 import { lerp, clamp } from './util.js';
 
 const STEP = 0.0065;      // 金の玉の輪の間隔
-const NS = 6;             // 断面の頂点数
+const NS = 9;             // 断面の頂点数
 const FAR = 1e8;
 
 export function goldMaterial() {
@@ -29,13 +29,21 @@ export function goldMaterial() {
         float melt = smoothstep(0.20, 0.85, T);
         // 溶けた金のゆらぎ / 冷えた金のわずかな槌目
         vec3 wob = vec3(vnoise3(vWP * 260.0 + uTime * 1.6), vnoise3(vWP * 260.0 + 9.0 - uTime * 1.3), vnoise3(vWP * 260.0 + 17.0)) - 0.5;
-        vec3 ham = vec3(vnoise3(vWP * 140.0), vnoise3(vWP * 140.0 + 5.0), vnoise3(vWP * 140.0 + 11.0)) - 0.5;
-        vec3 Nn = normalize(N + wob * 0.55 * melt + ham * 0.10 * (1.0 - melt));
+        vec3 ham = vec3(vnoise3(vWP * 95.0), vnoise3(vWP * 95.0 + 5.0), vnoise3(vWP * 95.0 + 11.0)) - 0.5;
+        vec3 Nn = normalize(N + wob * 0.55 * melt + ham * 0.075 * (1.0 - melt));
         Surf s; s.P = vWP; s.N = Nn; s.V = V; s.albedo = vec3(1.0, 0.77, 0.33); s.rough = mix(0.085, 0.30, melt); s.metal = 1.0; s.wrap = vec3(0.0); s.ao = 1.0; s.specK = 1.0;
         vec3 lit = shade(s);
         // 鏡面: まわりの映りこみを強める
         vec3 Rf = reflect(-V, Nn);
-        lit += textureCubeLodEXT_(uEnv, Rf, 0.6) * uEnvGain * s.albedo * 0.55 * (1.0 - melt);
+        vec3 env = textureCubeLodEXT_(uEnv, Rf, 0.0) * uEnvGain;
+        float el = dot(env, vec3(0.3, 0.6, 0.1));
+        lit += env * (0.35 + 1.5 * smoothstep(0.05, 0.9, el)) * s.albedo * 0.75 * (1.0 - melt);   // 明るいところほど強く映す（鏡の金らしい明暗の差）
+        // 玉のふちは、となりの光るガラスの色をひろう
+        float side = pow(1.0 - clamp(abs(Nn.z), 0.0, 1.0), 1.6);
+        lit += min(uWinCol, vec3(3.0)) * s.albedo * 0.16 * side * (1.0 - melt);
+        // 見る向きで走る細いきらめき
+        float gl = pow(max(dot(Nn, normalize(V + vec3(0.25, 0.55, 0.35))), 0.0), 90.0);
+        lit += vec3(1.0, 0.90, 0.66) * gl * 1.6 * (1.0 - melt);
         vec3 glow = mix(vec3(1.0, 0.10, 0.015), vec3(1.0, 0.42, 0.07), smoothstep(0.12, 0.45, T));
         glow = mix(glow, vec3(1.0, 0.82, 0.50), smoothstep(0.62, 0.97, T));
         float inten = pow(T, 1.7) * 5.5 * (0.85 + 0.3 * vnoise3(vWP * 90.0 + uTime * 2.0));

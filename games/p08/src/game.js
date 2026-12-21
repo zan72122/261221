@@ -17,7 +17,7 @@ const L_MOON = V(0.07, 0.914, -0.40).normalize();
 const L_DAWN = [L_MOON, V(0.34, 0.70, -0.62).normalize(), V(0.62, 0.52, -0.58).normalize(), V(0.88, 0.18, -0.43).normalize(), V(0.84, 0.30, -0.45).normalize()];
 const C_NIGHT = new THREE.Color(0.56, 0.72, 1.10).multiplyScalar(2.7), C_DAWN = new THREE.Color(1.50, 1.04, 0.66).multiplyScalar(1.75);
 const SHOTS = {
-  work: { pos: V(-0.22, 1.92, 2.80), tgt: V(-0.30, 0.93, 0.15), fov: 50 },
+  work: { pos: V(-0.22, 1.96, 2.84), tgt: V(-0.30, 0.90, 0.15), fov: 51 },
   crack: { pos: V(-0.18, 1.72, 2.30), tgt: V(-0.26, 1.22, 0.10), fov: 48 },
   dawn: { pos: V(1.30, 1.70, 2.70), tgt: V(-1.10, 0.90, 0.80), fov: 52 },   // 右手から: 姫と、光の模様が落ちる左の壁
 };

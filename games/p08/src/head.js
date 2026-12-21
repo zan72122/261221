@@ -42,7 +42,7 @@ const za_ = (y) => {
 const ZA = LUT(za_, Y_LO, Y_HI, 2048);
 // 頭（閉じる前の筒）
 const WH = LUT(curve([[-0.110, 0.0380], [-0.092, 0.0404], [-0.083, 0.0438], [-0.073, 0.0482], [-0.062, 0.0536], [-0.050, 0.0598], [-0.035, 0.0664], [-0.020, 0.0714], [0.000, 0.0742], [0.025, 0.0786], [0.050, 0.0802], [0.13, 0.0802]]), Y_LO, Y_HI);
-const ZFH = LUT(curve([[-0.110, 0.0745], [-0.092, 0.0766], [-0.082, 0.0794], [-0.070, 0.0810], [-0.052, 0.0842], [-0.028, 0.0836], [-0.002, 0.0790], [0.030, 0.0866], [0.060, 0.0880], [0.13, 0.0870]]), Y_LO, Y_HI);
+const ZFH = LUT(curve([[-0.110, 0.0745], [-0.092, 0.0766], [-0.082, 0.0794], [-0.070, 0.0808], [-0.052, 0.0835], [-0.028, 0.0836], [-0.002, 0.0790], [0.030, 0.0866], [0.060, 0.0880], [0.13, 0.0870]]), Y_LO, Y_HI);
 const ZBH = LUT(curve([[-0.13, -0.058], [-0.08, -0.074], [-0.05, -0.090], [-0.02, -0.102], [0.02, -0.107], [0.06, -0.103], [0.13, -0.097]]), Y_LO, Y_HI);
 const NFH = LUT(curve([[-0.10, 2.0], [-0.07, 2.05], [-0.040, 2.25], [-0.012, 2.70], [0.008, 2.80], [0.045, 2.40], [0.10, 2.1]]), Y_LO, Y_HI);
 // 首
@@ -86,7 +86,7 @@ function baseR(sn, cs, aphi, y, ex) {
     rH = R;
   }
   let r = rH > 0 ? smax(rH, rN, 0.0065 * (t < 1 ? smooth(0.2, 1.0, t) : 1)) : rN;
-  _b.headness = rH <= 0 ? 0 : sat(0.5 + (0.5 * (rH - rN)) / 0.0065);
+  _b.headness = rH <= 0 ? 0 : sat(0.5 + (0.5 * (rH - rN)) / 0.0065) * (t < 0.4 ? smooth(0, 0.4, t) : 1);   // あご裏のつなぎ目で段にならないよう、0 から立ち上げる
   if (y < -0.136) {
     const w = WT(y), d = front ? ZFT(y) - za : za - ZBT(y);
     const rT = supR(asn, acs, w, d, 2.7);
@@ -251,7 +251,7 @@ export function pointAt(phi, y, ex, out, side0) {
     dz -= 0.0005 * gauss2(ax - 0.019, y + 0.020, 0.008, 0.009); // 目の下〜鼻わきのくぼみ
     // 鼻
     const nh = NOSE_H(y);
-    if (nh > 0) { const nw = NOSE_W(y), q = ax / nw; dz += nh * Math.exp(-q * q); }
+    if (nh > 0) { const nw = NOSE_W(y), q = ax / nw; dz += 1.22 * nh * Math.exp(-q * q); }   // 横顔で鼻先がきちんと前に出るように
     {
       const a1 = gauss2(ax - 0.0088, y + 0.0338, 0.0040, 0.0044);
       dz += 0.0050 * a1;
@@ -389,9 +389,9 @@ export function pointAt(phi, y, ex, out, side0) {
     z -= 0.0042 * gauss2(ax, y + 0.1835, 0.012, 0.011) * front;
     // のどの筋のかすかな影
     ao = Math.max(ao, 0.25 * gauss2(ax, y + 0.1835, 0.012, 0.011) * front);
-    // あごの下の陰
-    ao = Math.max(ao, 0.50 * smooth(-0.150, -0.098, y) * smooth(-0.3, 0.6, cs) * (1 - headness));
   }
+  // あごの下の陰（あごの線からの距離でなめらかに。高さで切らない）
+  if (y < -0.04 && headness < 0.34) { const yb = YBOT(aphi); ao = Math.max(ao, 0.50 * smooth(yb - 0.058, yb - 0.006, y) * smooth(-0.3, 0.6, cs) * (1 - sat(headness * 3))); }
   const scalp = smooth(-0.0035, 0.0035, y - HAIRLINE(aphi));
   out[0] = x; out[1] = y; out[2] = z;
   out[3] = lip; out[4] = blush; out[5] = lidShade; out[6] = sat(ao); out[7] = liner; out[8] = brow; out[9] = scalp; out[10] = headness; out[11] = pink;

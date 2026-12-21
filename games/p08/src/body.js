@@ -270,11 +270,12 @@ export function buildBody(FU) {
         tube(rings, 10, 2);
       };
       const s = side;
-      finger(-0.0265 * s, -0.074, 0.060, 0.0080, 0.95, -0.10 * s, false);   // 人さし指（親指側）
-      finger(-0.0090 * s, -0.079, 0.068, 0.0082, 1.05, -0.03 * s, false);
-      finger(0.0090 * s, -0.077, 0.063, 0.0079, 1.15, 0.04 * s, false);
-      finger(0.0255 * s, -0.070, 0.050, 0.0070, 1.25, 0.12 * s, false);
-      finger(-0.0370 * s, -0.030, 0.052, 0.0092, 0.55, -0.55 * s, true);     // 親指
+      // 指は軽く曲げるだけ（にぎりこぶしに見えないように）
+      finger(-0.0265 * s, -0.074, 0.060, 0.0080, 0.42, -0.10 * s, false);   // 人さし指（親指側）
+      finger(-0.0090 * s, -0.079, 0.068, 0.0082, 0.52, -0.03 * s, false);
+      finger(0.0090 * s, -0.077, 0.063, 0.0079, 0.64, 0.04 * s, false);
+      finger(0.0255 * s, -0.070, 0.050, 0.0070, 0.78, 0.12 * s, false);
+      finger(-0.0370 * s, -0.030, 0.052, 0.0092, 0.40, -0.55 * s, true);     // 親指
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));

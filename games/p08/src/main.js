@@ -48,6 +48,8 @@ game.ready.then(() => {
       game, U,
       advance(sec, step = 1 / 30) { const n = Math.round(sec / step); for (let i = 0; i < n; i++) game.tick(step); game.render(); return game.info(); },
       render() { game.render(); },
+      run(sec, step = 1 / 30) { const n = Math.round(sec / step); for (let i = 0; i < n; i++) game.tick(step); return game.info(); },   // 描かずに進める
+      settle() { game.envFace = 0; for (let i = 0; i < 7; i++) { game.tick(1 / 60); game.render(); } return game.info(); },          // 映りこみを撮りなおしてから描く
       tap(x, y) { game.pointer('down', x, y); game.tick(1 / 30); game.pointer('up', x, y); },
       info: () => game.info(),
     };

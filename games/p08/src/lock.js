@@ -127,12 +127,12 @@ export class DynLock {
       B.crossVectors(T, N);
       const u = i / (NN - 1);
       const cup = this.carry * smooth(0.84, 1.0, u);
-      const R0 = lerp(0.032, 0.020, smooth(0, 0.3, u)) * (1 - 0.62 * smooth(0.55, 1.0, u)) * (1 + 1.3 * cup) + 0.002;
+      const R0 = lerp(0.032, 0.020, smooth(0, 0.3, u)) * lerp(1 - 0.90 * smooth(0.50, 1.0, u), 1.15, cup) + 0.0012;   // 先は筆の穂先のようにすぼまる
       for (let j = 0; j < NJ; j++) {
         const s = this.sub[j], ang = s.a + u * s.tw + 0.25 * Math.sin(time * 0.8 + j);
         const ox = Math.cos(ang) * R0 * s.r, oy = Math.sin(ang) * R0 * s.r;
         const cx = nodes[i].x + N.x * ox + B.x * oy, cy = nodes[i].y + N.y * ox + B.y * oy, cz = nodes[i].z + N.z * ox + B.z * oy;
-        const w = (0.0125 * s.w * (1 - 0.70 * smooth(0.6, 1.0, u)) + 0.0015) * (0.5 + 0.5 * smooth(0, 0.05, u)), h = w * 0.72;
+        const w = (0.0125 * s.w * (1 - 0.80 * smooth(0.6, 1.0, u) * (1 - 0.5 * cup)) + 0.0012) * (0.5 + 0.5 * smooth(0, 0.05, u)), h = w * 0.72;
         for (let k = 0; k < K; k++) {
           const an = (k / K) * Math.PI * 2, c = Math.cos(an), sn = Math.sin(an), v = ((j * NN + i) * K + k);
           pos[v * 3] = cx + B.x * c * w + N.x * sn * h; pos[v * 3 + 1] = cy + B.y * c * w + N.y * sn * h; pos[v * 3 + 2] = cz + B.z * c * w + N.z * sn * h;
