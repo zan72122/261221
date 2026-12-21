@@ -118,6 +118,9 @@ const strokes = {
   low: () => { const p = []; for (let u = U0 + 5; u <= U1 - 6; u += 0.3) p.push([u, -5.2 + 1.2 * Math.sin(u * 0.4) + 0.02 * u]); return p; },
   high: () => { const p = []; for (let u = U0 + 1; u <= U1 - 10; u += 0.3) p.push([u, 12.5 - 0.25 * (u - U0) + 1.0 * Math.sin(u * 0.5)]); return p; },
   near: () => { const p = []; for (let y = 9; y >= -2; y -= 0.3) p.push([U0 + 0.5 + 0.2 * (9 - y), y]); for (let u = U0 + 2.8; u <= U0 + 20; u += 0.3) p.push([u, -2 + 0.5 * Math.sin(u)]); return p; },
+  far: () => { const p = []; for (let u = U1 - 7; u <= U1 - 0.5; u += 0.3) p.push([u, 7 - 1.2 * (u - U1 + 7)]); return p; },
+  deep: () => { const p = []; for (let u = U0 + 3; u <= U0 + 16; u += 0.3) p.push([u, surf.yMin + 0.2 + 0.35 * (u - U0 - 3)]); return p; },
+  top: () => { const p = []; for (let u = U0; u <= U0 + 14; u += 0.3) p.push([u, surf.yMax - 0.3 - 0.5 * (u - U0)]); return p; },
   short: () => { const p = []; for (let u = U0 + 11; u <= U0 + 19; u += 0.3) p.push([u, 3 - 0.3 * (u - U0 - 11)]); return p; },
   back: () => { const p = []; for (let u = U1 - 6; u >= U0 + 11; u -= 0.3) p.push([u, 2 + 2 * Math.sin(u * 0.3)]); return p; },
 };

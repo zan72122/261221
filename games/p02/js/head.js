@@ -58,7 +58,7 @@ export function makeSkinMaterial(shared, rigid = false) {
 
 // ------------------------------------------------------------ 眼球
 function makeEyeball(P) {
-  const R = P.EYE.R * CM, ri = 0.0118, depth = 0.0025;
+  const R = P.EYE.R * CM, ri = 0.0131, depth = 0.0027;   // 大きめの虹彩（おとぎ話の姫らしい、やさしい目）
   const NA = 72, NR = 56;
   const pos = [], idx = [];
   const thI = Math.asin(ri / R), zl = R * Math.cos(thI);
@@ -290,9 +290,9 @@ export function createHead(bin, shared) {
       for (let i = 0; i < B.count; i++) {
         const o = i * 8; if (Math.sign(d[o]) !== side) continue;
         const p0 = [d[o] * CM, d[o + 1] * CM, d[o + 2] * CM], dir = [d[o + 3], d[o + 4], d[o + 5]], len = d[o + 6] * CM;
-        hs.push({ r: 0.00021 + 0.00008 * d[o + 7], fn: (s) => [p0[0] + dir[0] * len * s, p0[1] + dir[1] * len * s - 0.0006 * s * s, p0[2] + dir[2] * len * s - 0.0016 * s * s + 0.0003] });
+        hs.push({ r: 0.00033 + 0.00012 * d[o + 7], fn: (s) => [p0[0] + dir[0] * len * s, p0[1] + dir[1] * len * s - 0.0006 * s * s, p0[2] + dir[2] * len * s - 0.0016 * s * s + 0.0003] });
       }
-      const m = new THREE.Mesh(tubes(hs, 3, 3), patchStd(new THREE.MeshStandardMaterial({ color: 0x80603a, roughness: 0.6 })));
+      const m = new THREE.Mesh(tubes(hs, 3, 3), patchStd(new THREE.MeshStandardMaterial({ color: 0x77532e, roughness: 0.6 })));
       hg.add(m); brows.push({ side, m });
     }
   }
@@ -362,7 +362,7 @@ export function createHead(bin, shared) {
       shared.uFace.value.set(st.jaw, st.smile, st.pucker + Math.max(0, st.jaw) * 3.0, st.cheek);
       jawGrp.rotation.x = st.jaw;
       // まぶた: 視線の上下に追従。開き(通常25°) 見開き / 細め / 瞬き
-      const openA = (upRim + st.wide * 1.2 - st.squint * 9 + Math.min(0, st.pitch) * 30) * DEG, closeA = (loRim + 2.6) * DEG;
+      const openA = (upRim - 3.8 + st.wide * 5.0 - st.squint * 8 + Math.min(0, st.pitch) * 30) * DEG, closeA = (loRim + 2.6) * DEG;   // ふだんは上まぶたが虹彩の上端に少しかかる
       const upA = lerp(openA, closeA, st.blink);
       const kb = Math.round(clamp(st.blink, 0, 1) * (NB - 1)), rotA = lerp(openA, upRim * DEG, st.blink);
       const loA = (loRim - 0.6 + st.squint * 9 + st.smile * 2.2 + st.blink * 3.4 + Math.max(0, st.pitch) * 8) * DEG;
@@ -375,7 +375,7 @@ export function createHead(bin, shared) {
         e.eb.material.uniforms.uPupil.value = 0.34 + st.wide * 0.05;
         e.eb.material.uniforms.uFill.value.copy(atmo.u.uAmbSky.value).multiplyScalar(0.25 + atmo.fill * 0.5);
       }
-      for (const b of brows) { b.m.position.y = st.brow * 0.0035 + st.wide * 0.0018; b.m.position.z = st.brow * 0.0006; b.m.rotation.z = -b.side * (st.brow * 0.05 - st.squint * 0.03); }
+      for (const b of brows) { b.m.position.y = -0.0022 + st.brow * 0.0035 + st.wide * 0.0018; b.m.position.z = 0.0004 + st.brow * 0.0006; b.m.rotation.z = -b.side * (st.brow * 0.05 - st.squint * 0.03); }
     },
   };
   return api;

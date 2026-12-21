@@ -772,7 +772,12 @@ function makeTrails(G, group, rnd, store) {
   const VS_T = /* glsl */`
     attribute float aS; uniform float uTime, uFade, uLen, uLive;
     varying vec3 vN; varying vec3 vWP; varying float vS;
-    void main(){ vN = normal; vS = aS; vec4 wp = vec4(position, 1.0); vWP = wp.xyz; gl_Position = projectionMatrix*viewMatrix*wp; }`;
+    void main(){ vN = normal; vS = aS;
+      // 両端は細くすぼまって消える（暗い切り口を見せない）
+      float e = smoothstep(0.0, 1.5, aS)*smoothstep(0.0, 1.5, uLen-aS) + uLive*exp(-max(uLen-aS, 0.0)*0.35)*0.9;
+      vec3 ctr = position - normal*${RAD.toFixed(4)};
+      float nearK = smoothstep(1.2, 6.0, length(ctr - cameraPosition));      // 目の前では細く（太い帯で画面をふさがない）
+      vec4 wp = vec4(ctr + normal*${RAD.toFixed(4)}*sqrt(clamp(e, 0.0, 1.0))*mix(0.12, 1.0, nearK), 1.0); vWP = wp.xyz; gl_Position = projectionMatrix*viewMatrix*wp; }`;
   const FS_T = /* glsl */`
     uniform float uFade, uLen, uLive, uNight;
     varying vec3 vN; varying vec3 vWP; varying float vS;
@@ -786,7 +791,7 @@ function makeTrails(G, group, rnd, store) {
       float pulse = 0.62+0.38*sin(vS*0.8-uTime*1.5);                  // ゆっくり脈打つ
       float head = uLive*exp(-max(uLen-vS, 0.0)*0.35)*3.0;            // 描いている最中の先端は明るい
       float ends = smoothstep(0.0, 1.5, vS)*smoothstep(0.0, 1.5, uLen-vS)+head*0.3;
-      vec3 c = col*(1.5+1.3*pulse+head)*(0.4+0.8*nv*nv)*uFade*clamp(ends, 0.0, 1.0)*mix(1.0, 0.55, uNight);
+      vec3 c = col*(1.5+1.3*pulse+head)*(0.4+0.8*nv*nv)*uFade*mix(0.55, 1.0, clamp(ends, 0.0, 1.0))*mix(1.0, 0.55, uNight);
       gl_FragColor = vec4(applyAtmo(c, vWP), 1.0);
     }`;
   const slots = [];

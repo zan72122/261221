@@ -258,7 +258,9 @@ export function createClouds(G, group) {
     cluster(x, z, R, 2, false, 0.0, 0.12, 0.5); k++;
   }
   // 塔の根元を包む雲
-  for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2 + 0.3; const x = tc.x + Math.cos(a) * 4.6, z = tc.z + Math.sin(a) * 4.6; if (nearSigma(x, z, 3.2)) continue; blobsSmall.push({ x, y: LAYOUT.cloudTop + 0.1, z, r: 2.3 + rnd() * 0.9, sy: 0.7, clu: [tc.x, LAYOUT.cloudTop, tc.z, 7], drift: 0, seed: rnd() * 100 }); }
+  // 発進の通り道（発進台から飛び出す向き）には雲の塊を置かない: 滑走中のカメラと姫の間をふさがないように
+  const nearLaunch = (x, z, m) => { const dx = LAYOUT.rampDir.x, dz = LAYOUT.rampDir.z, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l, rx = x - LAYOUT.ramp.x, rz = z - LAYOUT.ramp.z, t = clamp(rx * ux + rz * uz, -1, 18); return Math.hypot(rx - ux * t, rz - uz * t) < m; };
+  for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2 + 0.3; const x = tc.x + Math.cos(a) * 4.6, z = tc.z + Math.sin(a) * 4.6; if (nearSigma(x, z, 3.2) || nearLaunch(x, z, 5.0)) continue; blobsSmall.push({ x, y: LAYOUT.cloudTop + 0.1, z, r: 2.3 + rnd() * 0.9, sy: 0.7, clu: [tc.x, LAYOUT.cloudTop, tc.z, 7], drift: 0, seed: rnd() * 100 }); }
   // 外から追加（枝の根元など）
   function addSkirt(x, z, r) { blobsSmall.push({ x, y: LAYOUT.cloudTop + r * 0.1, z, r, sy: 0.72, clu: [x, LAYOUT.cloudTop + r * 0.2, z, r * 1.6], drift: 0, seed: rnd() * 100 }); }
 

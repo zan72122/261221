@@ -8,10 +8,10 @@ const V3 = THREE.Vector3;
 
 const FACES = {
   calm: { jaw: -0.008, smile: 0.3, pucker: 0, cheek: 0.1, wide: 0, squint: 0, brow: 0 },
-  happy: { jaw: 0.0, smile: 0.85, pucker: 0, cheek: 0.5, wide: 0.1, squint: 0.22, brow: 0.25 },
-  focus: { jaw: 0.012, smile: 0.45, pucker: 0.25, cheek: 0.1, wide: 0.35, squint: 0, brow: 0.5 },
+  happy: { jaw: 0.0, smile: 0.85, pucker: 0, cheek: 0.5, wide: 0.15, squint: 0.1, brow: 0.25 },
+  focus: { jaw: 0.006, smile: 0.5, pucker: 0.06, cheek: 0.15, wide: 0.4, squint: 0, brow: 0.5 },
   wow: { jaw: 0.07, smile: 0.7, pucker: 0.2, cheek: 0.3, wide: 1.0, squint: 0, brow: 1.0 },
-  joy: { jaw: 0.075, smile: 1.0, pucker: 0, cheek: 0.75, wide: 0.3, squint: 0.3, brow: 0.7 },
+  joy: { jaw: 0.07, smile: 1.0, pucker: 0, cheek: 0.75, wide: 0.45, squint: 0.12, brow: 0.7 },
   brace: { jaw: 0.0, smile: 0.6, pucker: 0.1, cheek: 0.35, wide: 0.15, squint: 0.4, brow: -0.2 },
   bliss: { jaw: 0.0, smile: 1.0, pucker: 0, cheek: 0.8, wide: 0, squint: 0.9, brow: 0.4 },
 };
@@ -27,7 +27,9 @@ export async function createPrincess(G, opts = {}) {
   const root = body ? body.root : new THREE.Group();
   const chest = body ? body.chest : (() => { const g = new THREE.Group(); g.position.set(0, 1.22, 0); root.add(g); return g; })();
   chest.add(head.root);
-  const hair = createHeadHair(bin, head, {});
+  // 頭を少し大きく、首を少し短く（幼い子が親しみやすい、おとぎ話の姫の等身）。首の付け根あたりを基準に拡大する
+  const HS = 1.15; head.root.scale.setScalar(HS); head.root.position.y += (1 - HS) * -0.12 - 0.026; head.root.position.z += (1 - HS) * -0.015;
+  const hair = createHeadHair(bin, head, { headScale: HS });
   const dyn = new THREE.Group(); dyn.name = 'princessDyn'; dyn.add(hair.dyn);   // ワールド空間で揺れるもの（scene 直下に置く）
 
   // 影: 細かい肌メッシュは影を落とさず、単純な代理（頭と首）に任せる

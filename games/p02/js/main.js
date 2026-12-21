@@ -87,7 +87,7 @@ async function boot() {
 G.prScale = 1;
 function resize() {
   const w = Math.max(64, innerWidth), h = Math.max(64, innerHeight);
-  const base = Q.has('pr') ? parseFloat(Q.get('pr')) : Math.min(devicePixelRatio || 1, 2);
+  const base = Q.has('pr') ? parseFloat(Q.get('pr')) : Math.min(devicePixelRatio || 1, 1.6);
   const pr = base * G.prScale;
   G.w = w; G.h = h; G.pr = pr;
   G.renderer.setPixelRatio(pr); G.renderer.setSize(w, h, false);

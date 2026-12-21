@@ -7,10 +7,12 @@ const TAU = Math.PI * 2;
 const H = 0.12;              // 節の間隔(m)
 const MAXN = 960;            // 節の最大数（約115m）
 const DS = 0.25;             // なぞり線の取り直し間隔(m)
+const SMOOTH_PASSES = 5;     // なぞり線の平滑化（角を丸める。半径およそ0.8m）
 const SMAX = 420;            // なぞり点の上限
 const TAIL_LEN = 3.5;        // 尾（ジャンプ台）の長さ
 const MIN_STROKE = 2.0;      // これより短いなぞりはタップ扱い
 const RAMP_STRAIGHT = 2.4;   // 発進台から塔の切り欠きを抜けるまではまっすぐ
+const RIDE_WIN = 5.0;         // 巻き付きの輪の長さを、そりの進みで吸収する範囲(前後 m)
 const RIBBON_MAX = 8;
 const RIBBON_COLORS = ['#ff6fa5', '#6fc3ff', '#b59bff', '#7fe3c0', '#ffd86b', '#ff9a7a', '#ff9fe0', '#7fd6ff'];
 
@@ -47,7 +49,7 @@ export function createCourse(G, opts = {}) {
     valleyR1: 2.0,    // 急降下へ乗り出す所の丸みの半径(m)
     valleyMinAngle: 50, // 急降下の角度の下限(度)。遠くからなぞり始めても「急降下」にする
     valleyRt: 2.2,    // なぞり始点へつなぐ所の曲率半径の目安(m)
-    valleyLoad: 1.8,  // 谷でのそりの重さの倍率（谷底で体が押し付けられる分）
+    valleyLoad: 1.55, // 谷でのそりの重さの倍率（谷底で体が押し付けられる分）
     speedComp: 1.0,   // 速いそりほど沈みが増える分を打ち消す度合い(0..1)
   };
 
@@ -90,7 +92,7 @@ export function createCourse(G, opts = {}) {
   };
   const P0 = new V3(), P1 = new V3(), S0 = new V3(), tau0 = new V3(), M0 = new V3(), M1 = new V3();
   const RH = new V3(), DT = new V3(), E1 = new V3(), HD = new V3(), BV = new V3(), PA = new V3(), PB = new V3(), MA = new V3(), MB = new V3(), FH = new V3(), _h = new V3();
-  const NPL = 48, plan = new Float32Array(NPL + 1);
+  const NPL = 48, plan = new Float32Array(NPL + 1), FMAX = 260, FPv = new Float32Array(FMAX * 3), FTv = new Float32Array(FMAX * 3);
   const valley = { pos: new V3(), s: 0 };
 
   // 経路を組み立てて節に取り直す。final=true で尾を付ける。nUse=使うなぞり点の数
@@ -100,7 +102,7 @@ export function createCourse(G, opts = {}) {
     let n = Math.min(sn, nUse);
     for (let j = 0; j < n; j++) { tu[j] = su[j]; ty[j] = sy[j]; }
     if (n === sn && n < SMAX && Math.hypot(tipU - su[sn - 1], tipY - sy[sn - 1]) > 0.06) { tu[n] = tipU; ty[n] = tipY; n++; }
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < SMOOTH_PASSES; pass++) {
       for (let j = 1; j < n - 1; j++) tt[j] = (tu[j - 1] + 2 * tu[j] + tu[j + 1]) * 0.25;
       for (let j = 1; j < n - 1; j++) tu[j] = tt[j];
       for (let j = 1; j < n - 1; j++) tt[j] = (ty[j - 1] + 2 * ty[j] + ty[j + 1]) * 0.25;
@@ -118,12 +120,13 @@ export function createCourse(G, opts = {}) {
       _a.set(WP[jb * 3] - WP[ja * 3], WP[jb * 3 + 1] - WP[ja * 3 + 1], WP[jb * 3 + 2] - WP[ja * 3 + 2]);
       if (_a.lengthSq() < 1e-8) _a.copy(surf.d);
       _a.normalize();                                                         // 接線
-      _b.set(WP[j * 3] - A.x, WP[j * 3 + 1] - A.y, WP[j * 3 + 2] - A.z); _b.addScaledVector(ax, -_b.dot(ax));
-      if (_b.length() < 0.05) { _b.crossVectors(ax, _a); if (_b.y < 0) _b.negate(); }
-      w.e.copy(_b).normalize();                                               // 接点の向き
-      w.t.copy(_a).addScaledVector(ax, -_a.dot(ax)).addScaledVector(w.e, -_a.dot(w.e));
-      if (w.t.lengthSq() < 1e-4) w.t.crossVectors(ax, w.e);
+      // 接点は「進む向きに直角で上側」。そりは枝の反対側（上）を通り、輪への入り口で折れない
+      w.t.copy(_a).addScaledVector(ax, -_a.dot(ax));
+      if (w.t.lengthSq() < 1e-4) { w.t.copy(surf.d).addScaledVector(ax, -surf.d.dot(ax)); }
       w.t.normalize();
+      w.e.crossVectors(ax, w.t).normalize();
+      if (Math.abs(w.e.y) > 0.08) { if (w.e.y < 0) w.e.negate(); }
+      else { _b.set(WP[j * 3] - A.x, WP[j * 3 + 1] - A.y, WP[j * 3 + 2] - A.z); if (_b.dot(w.e) < 0) w.e.negate(); }   // ほぼ真上/真下へ進む時は、なぞった側
       const rw = w.rw;
       _c.copy(A).addScaledVector(w.e, rw).addScaledVector(ax, -WRAP_PITCH * 0.5);   // 入口
       _d.copy(A).addScaledVector(w.e, rw).addScaledVector(ax, WRAP_PITCH * 0.5);    // 出口
@@ -160,7 +163,7 @@ export function createCourse(G, opts = {}) {
     const iP0 = nsrc; addSrc(P0, UP, 1);
     // ---- スウープ: まっすぐ発進 → 最初のなぞり点へ
     S0.set(WP[0], WP[1], WP[2]);
-    if (n >= 3) { const k = Math.min(n - 1, 5); tau0.set(WP[k * 3] - WP[0], WP[k * 3 + 1] - WP[1], WP[k * 3 + 2] - WP[2]); }
+    if (n >= 3) { const k = Math.min(n - 1, 2); tau0.set(WP[k * 3] - WP[0], WP[k * 3 + 1] - WP[1], WP[k * 3 + 2] - WP[2]); }
     else tau0.copy(surf.d).multiplyScalar(0.95).addScaledVector(UP, -0.3);
     if (tau0.lengthSq() < 1e-6) tau0.copy(surf.d);
     tau0.normalize();
@@ -209,26 +212,56 @@ export function createCourse(G, opts = {}) {
       const nB = Math.max(3, Math.ceil(Rv * (thd + thc) / DS));
       for (let k = 0; k <= nB; k++) { const al = lerp(-thd, thc, k / nB); put(sigB + Rv * Math.sin(al), yB + Rv * (1 - Math.cos(al)), al, 1); }
       planAt(sigB, BV, FH); BV.y = yB;
-      // 円弧の終わり K → なぞり始点。向きはなぞりの向きへなめらかに合わせる
-      const sK = sigB + Rv * Math.sin(thc); planAt(sK, _e, HD); _e.y = yB + Rv * (1 - Math.cos(thc));
-      const K = _h.copy(_e); HD.multiplyScalar(Math.cos(thc)).addScaledVector(UP, Math.sin(thc));       // K での接線
-      _e.copy(S0).sub(K); const L2 = _e.length();
-      let a = L2, b = L2;
-      for (let it = 0; it < 3; it++) {
-        _f.copy(_e).multiplyScalar(-6).addScaledVector(HD, 2 * a); _d.crossVectors(tau0, _f); b = clamp(Math.sqrt(tune.valleyRt * _d.length()), 0.8 * L2, 2.0 * L2);
-        _f.copy(_e).multiplyScalar(6).addScaledVector(tau0, -2 * b); _d.crossVectors(HD, _f); a = clamp(Math.sqrt(tune.valleyRb * _d.length()), 0.8 * L2, 2.0 * L2);
+      // 円弧の終わり K → なぞり始点。最後は半径 rho の円弧で「なぞりの向き」へ回り込む（逆向きでも折れない）
+      const sK = sigB + Rv * Math.sin(thc); planAt(sK, _h, HD); _h.y = yB + Rv * (1 - Math.cos(thc));
+      const K = _h; PA.copy(HD);                                               // PA=K での水平の進行方向
+      HD.multiplyScalar(Math.cos(thc)).addScaledVector(UP, Math.sin(thc));     // K での接線
+      _e.copy(K).sub(S0); const dK = _e.length(), kt = _e.dot(tau0);
+      MB.copy(_e).addScaledVector(tau0, -kt); let km = MB.length();
+      if (km < 1e-3) { km = 0; MB.copy(UP).addScaledVector(tau0, -tau0.y); if (MB.lengthSq() < 1e-4) MB.copy(PA).negate(); }
+      MB.normalize();                                                          // 円弧の中心の向き（K の側）
+      const rho = Math.min(tune.valleyRt, 0.3 * dK), A = rho - km, B = -kt, hyp = Math.hypot(A, B) || 1, b0 = Math.atan2(B, A), dph = Math.acos(clamp(rho / hyp, -1, 1));
+      let pha = -1;
+      for (const sg of [1, -1]) {
+        let ph = (b0 + sg * dph) % TAU; if (ph < -1e-6) ph += TAU; ph = Math.max(ph, 0);
+        const px = rho * (1 - Math.cos(ph)) - km, py = -rho * Math.sin(ph) - kt;
+        if (px * -Math.sin(ph) + py * Math.cos(ph) > 0 && (pha < 0 || ph < pha)) pha = ph;
       }
-      M0.copy(HD).multiplyScalar(a); M1.copy(tau0).multiplyScalar(b);
-      PA.set(HD.x, 0, HD.z); if (PA.lengthSq() < 1e-6) PA.copy(DT); PA.normalize();
-      E1.set(_e.x, 0, _e.z); if (E1.lengthSq() < 1e-6) E1.copy(PA); E1.normalize();
+      if (pha < 0) pha = 0;
+      let nf = 0;
+      const pushF = (pp, tt) => { if (nf >= FMAX) return; FPv[nf * 3] = pp.x; FPv[nf * 3 + 1] = pp.y; FPv[nf * 3 + 2] = pp.z; FTv[nf * 3] = tt.x; FTv[nf * 3 + 1] = tt.y; FTv[nf * 3 + 2] = tt.z; nf++; };
+      // K → 円弧の入口
+      _f.copy(S0).addScaledVector(MB, rho * (1 - Math.cos(pha))).addScaledVector(tau0, -rho * Math.sin(pha));     // 入口
+      _d.copy(tau0).multiplyScalar(Math.cos(pha)).addScaledVector(MB, -Math.sin(pha));                             // 入口での向き
+      const L2 = _f.distanceTo(K);
+      M0.copy(HD).multiplyScalar(L2); M1.copy(_d).multiplyScalar(L2);
+      const n2 = clamp(Math.ceil(L2 * 1.2 / DS), 2, 150);
+      for (let k = 1; k <= n2; k++) { const t = k / n2; hermite(K, M0, _f, M1, t, _a); hermiteD(K, M0, _f, M1, t, _c).normalize(); pushF(_a, _c); }
+      const nR = Math.ceil(rho * pha / DS);
+      for (let k = 1; k < nR; k++) {
+        const ph = pha * (1 - k / nR);
+        _a.copy(S0).addScaledVector(MB, rho * (1 - Math.cos(ph))).addScaledVector(tau0, -rho * Math.sin(ph));
+        _c.copy(tau0).multiplyScalar(Math.cos(ph)).addScaledVector(MB, -Math.sin(ph)); pushF(_a, _c);
+      }
+      // 枠の向き: U字の内側 → 「広い面をカメラへ」へ、接線まわりに少しずつ回す
+      E1.set(S0.x - K.x, 0, S0.z - K.z); if (E1.lengthSq() < 1e-6) E1.copy(PA); E1.normalize();
       _g.set(WH[0], WH[1], WH[2]);
-      const n2 = clamp(Math.ceil(L2 * 1.4 / DS), 6, 150);
-      for (let k = 1; k < n2; k++) {
-        const t = k / n2; hermite(K, M0, S0, M1, t, _a); hermiteD(K, M0, S0, M1, t, _c).normalize();
-        FH.copy(PA).lerp(E1, t).normalize(); _d.crossVectors(UP, FH); _b.crossVectors(_c, _d);
-        if (_b.lengthSq() < 1e-6) _b.copy(UP); _b.normalize();
-        _b.lerp(_g, smoothstep(0.5, 0.97, t)).normalize();                     // 終わりは「広い面をカメラへ」に合わせる
-        addSrc(_a, _b, 0, 1 - smoothstep(0.0, 0.8, t));
+      let angPrev = 0;
+      for (let k = 0; k < nf; k++) {
+        const fr = (k + 1) / (nf + 1);
+        _a.set(FPv[k * 3], FPv[k * 3 + 1], FPv[k * 3 + 2]); _c.set(FTv[k * 3], FTv[k * 3 + 1], FTv[k * 3 + 2]);
+        FH.copy(PA).lerp(E1, fr).normalize(); _d.crossVectors(UP, FH); _b.crossVectors(_c, _d);
+        if (_b.lengthSq() < 1e-4) _b.copy(UP).addScaledVector(_c, -_c.y);
+        if (_b.lengthSq() < 1e-4) _b.copy(FH);
+        _b.normalize();
+        _f.copy(_g).addScaledVector(_c, -_g.dot(_c));                          // 目標（接線に直交させる）
+        let ang = 0;
+        if (_f.lengthSq() > 1e-4) { _f.normalize(); _e.crossVectors(_b, _f); ang = Math.atan2(_e.dot(_c), _b.dot(_f)); }
+        while (ang - angPrev > Math.PI) ang -= TAU; while (ang - angPrev < -Math.PI) ang += TAU;
+        if (k === 0) { if (ang > Math.PI) ang -= TAU; if (ang < -Math.PI) ang += TAU; }
+        angPrev = ang;
+        _b.applyAxisAngle(_c, ang * smoothstep(0.35, 0.98, fr));
+        addSrc(_a, _b, 0, 1 - smoothstep(0.0, 0.6, fr));
       }
     }
     const sB = (() => { let best = 1e9, bi = 0; for (let k = 0; k < nsrc; k++) { const d = (SP[k * 3] - BV.x) ** 2 + (SP[k * 3 + 1] - BV.y) ** 2 + (SP[k * 3 + 2] - BV.z) ** 2; if (d < best) { best = d; bi = k; } } return SL[bi]; })();
@@ -320,7 +353,7 @@ export function createCourse(G, opts = {}) {
         const l = Math.hypot(x, y, z); if (l > 1e-5) { sup[o] = x / l; sup[o + 1] = y / l; sup[o + 2] = z / l; }
       }
     }
-    refreshPins();
+    refreshPins(); buildRide();
   }
   const ribbons = [];
   const pins = [];
@@ -372,7 +405,7 @@ export function createCourse(G, opts = {}) {
     // 荷重（ガウス分布で数節に配る）
     let li = -1, lN = 0, lA = 0;
     if (load.on) {
-      li = (load.s + leadLen) / H; const sg = tune.loadSigma / H; let sum = 0;
+      li = rideNode(clamp((load.s + leadLen) / H, 0, n - 1.0001)); const sg = tune.loadSigma / H; let sum = 0;
       const i0 = Math.max(0, Math.floor(li - sg * 3)), i1 = Math.min(n - 1, Math.ceil(li + sg * 3));
       for (let i = i0; i <= i1; i++) { const d = (i - li) / sg; sum += Math.exp(-0.5 * d * d); }
       const vr = Math.min(Math.abs(load.v) / tune.c, 0.98), comp = lerp(1, Math.sqrt(Math.max(0.12, 1 - vr * vr)), tune.speedComp);   // 速さによる沈みの増幅を打ち消す
@@ -500,6 +533,52 @@ export function createCourse(G, opts = {}) {
     return m;
   }
   const _mx = new THREE.Matrix4(), _col = new THREE.Color();
+  // ---------------------------------------------------------------- そりの通り道
+  // 枝に巻いた輪はそりでは回らず、結び目の上をなめらかに越える。輪の長さのぶんは前後 RIDE_WIN でゆっくり吸収する
+  const junc = [], JB = 7, _ra = new V3(), _rb = new V3(), _rt = new V3();
+  function buildRide() {
+    junc.length = 0;
+    wraps.forEach((w, k) => {
+      let a = -1, b = -1; for (let i = 0; i < count; i++) if (flag[i] === 2 + k) { if (a < 0) a = i; b = i; }
+      if (a < 4 || b - a < 3 || b > count - 5) return;
+      junc.push({ a, b, L: b - a, c: (a + b) * 0.5, x0: 0, x1: 0, J: 0 });
+    });
+    junc.sort((p, q_) => p.a - q_.a);
+    const Wn = RIDE_WIN / H, i0 = leadLen / H + 4, i1 = count - 4; let off = 0;
+    for (const j of junc) {
+      j.x0 = Math.max(j.c - Wn - j.L * 0.5, i0); j.x1 = Math.min(j.c + Wn + j.L * 0.5, i1);
+      if (j.x1 - j.x0 < 2.6 * j.L) { j.x0 = Math.max(0, j.x1 - 2.6 * j.L); j.x1 = Math.min(count - 1, j.x0 + 2.6 * j.L); }
+      j.J = j.a - off; off += j.L;
+    }
+  }
+  const rideR = (x) => { let r = x; for (const j of junc) r -= j.L * smoothstep(j.x0, j.x1, x); return r; };
+  // 通り道の座標 r での位置。戻り値は節の値（たるみ・速度など）を引く節番号
+  function rideAt(r, P) {
+    let off = 0, jn = null;
+    for (const j of junc) { if (r > j.J + JB) off += j.L; else { if (r > j.J - JB) jn = j; break; } }
+    if (!jn) { frameAtNode(r + off, P, _rt, null); return r + off; }
+    const t = r - jn.J, w = smoothstep(-JB, JB, t), nd = strand.nodes;
+    if (t <= 0) frameAtNode(jn.a + t, _ra, _rt, null);
+    else { const a = jn.a * 3, a0 = (jn.a - 3) * 3; _rt.set(nd[a] - nd[a0], nd[a + 1] - nd[a0 + 1], nd[a + 2] - nd[a0 + 2]).normalize(); _ra.set(nd[a], nd[a + 1], nd[a + 2]).addScaledVector(_rt, t * H); }
+    if (t >= 0) frameAtNode(jn.b + t, _rb, _rt, null);
+    else { const b = jn.b * 3, b1 = (jn.b + 3) * 3; _rt.set(nd[b1] - nd[b], nd[b1 + 1] - nd[b + 1], nd[b1 + 2] - nd[b + 2]).normalize(); _rb.set(nd[b], nd[b + 1], nd[b + 2]).addScaledVector(_rt, t * H); }
+    P.copy(_ra).lerp(_rb, w);
+    return w < 0.5 ? Math.min(jn.a + t, jn.a) : Math.max(jn.b + t, jn.b);
+  }
+  const rideNode = (x) => (junc.length ? rideAt(rideR(x), _ra) : x);
+  // 結び目の近くは通り道をならす（輪の出入りの横ずれを拾わず、結び目の真ん中を越える）
+  const _rc = new V3(), _rd = new V3(), SM_TAP = 4, SM0 = 10, SM1 = 28;
+  function nearJunc(r, d0, d1) { let g = 0; for (const j of junc) { const d = Math.abs(r - j.J); if (d < d1) g = Math.max(g, 1 - smoothstep(d0, d1, d)); } return g; }
+  function ridePos(r, P) {
+    const xi = rideAt(r, P), g = nearJunc(r, SM0, SM1);
+    if (g > 0) {
+      _rd.copy(P).multiplyScalar(6);
+      rideAt(r - SM_TAP, _rc); _rd.addScaledVector(_rc, 4); rideAt(r + SM_TAP, _rc); _rd.addScaledVector(_rc, 4);
+      rideAt(r - 2 * SM_TAP, _rc); _rd.add(_rc); rideAt(r + 2 * SM_TAP, _rc); _rd.add(_rc);
+      P.lerp(_rd.multiplyScalar(1 / 16), g);
+    }
+    return xi;
+  }
   // 節(小数)での位置と枠（変形後）
   function frameAtNode(x, P, T, N) {
     const n = count, nd = strand.nodes; x = clamp(x, 0, n - 1.0001); const i = Math.floor(x), f = x - i;
@@ -550,7 +629,7 @@ export function createCourse(G, opts = {}) {
   // ---------------------------------------------------------------- 状態の切り替え
   function reset() {
     state = 'none'; stateTime = 0; count = 0; sn = 0; growM = 0; weaveN = 0; strokeLen = 0; full = false; dirty = false;
-    wraps = []; track = []; ribbons.length = 0; pins.length = 0; tailStart = 0; load.on = false; hasTail = false;
+    wraps = []; track = []; junc.length = 0; ribbons.length = 0; pins.length = 0; tailStart = 0; load.on = false; hasTail = false;
     strand.count = 0; strand.grow = 0; strand.weave = 0; strand.start = 0;
     ribbonMesh.count = 0;
     api.state = state; api.length = 0; api.tailStart = 0; api.tailBegin = 0; api.full = false;
@@ -601,6 +680,7 @@ export function createCourse(G, opts = {}) {
 
     // ---- なぞり
     beginStroke(u, y) {
+      if (!Number.isFinite(u) || !Number.isFinite(y)) return;
       if (state !== 'none') { burstAlong(9, 5, { color: GOLD, color2: PINKS, mixColors: true, speed: 1.6, life: 0.9, size: 0.035, gravity: 0.5, drag: 1.5, glow: 3 }); }
       reset();
       u = clamp(u, surf.uMin, surf.uMax); y = clamp(y, surf.yMin, surf.yMax);
@@ -616,7 +696,7 @@ export function createCourse(G, opts = {}) {
       publish();
     },
     addStrokePoint(u, y) {
-      if (state !== 'drawing') return;
+      if (state !== 'drawing' || !Number.isFinite(u) || !Number.isFinite(y)) return;
       u = clamp(u, surf.uMin, surf.uMax); y = clamp(y, surf.yMin, surf.yMax);
       if (full) return;
       tipU = u; tipY = y; dirty = true;
@@ -718,13 +798,23 @@ export function createCourse(G, opts = {}) {
       const pos = out.pos || (out.pos = new V3()), tan = out.tan || (out.tan = new V3()), up = out.up || (out.up = new V3()), vel = out.vel || (out.vel = new V3());
       if (count < 2) { pos.copy(LAYOUT.ramp); tan.copy(LAYOUT.rampDir); up.set(0, 1, 0); vel.set(0, 0, 0); out.sag = 0; out.dip = 0; out.top = R; return out; }
       const x = clamp((s + leadLen) / H, 0, count - 1.0001);
-      const i = frameAtNode(x, pos, tan, _g), f = x - i, a = i * 3, b = Math.min(i + 1, count - 1) * 3;
+      let xi = x, gj = 0;
+      if (junc.length) {
+        const r = rideR(x); xi = clamp(ridePos(r, pos), 0, count - 1.0001);
+        ridePos(r + 0.5, _a); ridePos(r - 0.5, _b); tan.copy(_a).sub(_b); if (tan.lengthSq() < 1e-10) tan.set(1, 0, 0); tan.normalize();
+        gj = nearJunc(r, JB + 4, JB + 18);
+        const i0 = Math.floor(xi), f0 = xi - i0, a0 = i0 * 3, b0 = Math.min(i0 + 1, count - 1) * 3, U = strand.ups;
+        _g.set(lerp(U[a0], U[b0], f0), lerp(U[a0 + 1], U[b0 + 1], f0), lerp(U[a0 + 2], U[b0 + 2], f0)); _g.addScaledVector(tan, -_g.dot(tan));
+        if (_g.lengthSq() < 1e-8) _g.set(0, 1, 0).addScaledVector(tan, -tan.y); _g.normalize();
+      } else frameAtNode(x, pos, tan, _g);
+      const i = Math.floor(xi), f = xi - i, a = i * 3, b = Math.min(i + 1, count - 1) * 3;
       up.set(lerp(sup[a], sup[b], f), lerp(sup[a + 1], sup[b + 1], f), lerp(sup[a + 2], sup[b + 2], f));
       up.addScaledVector(tan, -up.dot(tan)); if (up.lengthSq() < 1e-8) up.copy(_g); up.normalize();
+      if (gj > 0) { _a.set(0, 1, 0).addScaledVector(tan, -tan.y); if (_a.lengthSq() > 0.02) up.lerp(_a.normalize(), gj).normalize(); }   // 結び目の上では素直に「上」
       vel.set(lerp(v[a], v[b], f), lerp(v[a + 1], v[b + 1], f), lerp(v[a + 2], v[b + 2], f));
       out.sag = clamp(lerp(sagS[i], sagS[Math.min(i + 1, count - 1)], f) / (tune.g / (tune.w0 * tune.w0)), 0, 1) * (1 - lerp(val[i], val[Math.min(i + 1, count - 1)], f));   // 自重だけのたるみ(0..1)
       out.dip = -lerp(q[a + 1], q[b + 1], f);                                                                       // いま沈んでいる量(m)
-      const cn = Math.abs(up.dot(_g)); out.top = R * rsAt(x) * Math.sqrt(cn * cn * 0.38 + (1 - cn * cn) * 0.97);      // 中心から上面までの距離
+      const cn = Math.abs(up.dot(_g)); out.top = R * rsAt(xi) * Math.sqrt(cn * cn * 0.38 + (1 - cn * cn) * 0.97);      // 中心から上面までの距離
       return out;
     },
     // そりの荷重。s=null で解除

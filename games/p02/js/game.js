@@ -79,11 +79,11 @@ export async function createGame(G) {
     const h = toSurf(x, y); surf.point(h.u, h.y, _a);
     const near = (p, r) => { screenOf(p, scr); return scr.z < 1 && Math.hypot(scr.x - x, scr.y - y) < r * G.h; };
     if (S.name === 'ready') {
-      if (near(_b.copy(sledS.pos).add(_c.set(0, 0.1, 0)), 0.13)) { beginMount(); return; }
+      if (near(_b.copy(sledS.pos).add(_c.set(0, 0.1, 0)), 0.075)) { beginMount(); return; }
       ndc.set(x / G.w * 2 - 1, -(y / G.h) * 2 + 1); ray.setFromCamera(ndc, cam);
       const pk = course.pick(ray.ray.origin, ray.ray.direction);
       if (pk) { const rb = course.addRibbon(pk.s); if (rb) { fx.sparkles.burst(pk.pos, 26, { color: 0xffb3d1, color2: 0xfff2b0, mixColors: true, speed: 2.2, life: 1.0, size: 0.06 }); princess.nod(); princess.face('happy'); return; } }
-      if (near(princess.headWorld(_b), 0.16) || near(_b.copy(princess.root.position).add(_c.set(0, 0.7, 0)), 0.2)) { beginMount(); return; }
+      if (near(_b.copy(sledS.pos).add(_c.set(0, 0.1, 0)), 0.15) || near(princess.headWorld(_b), 0.16) || near(_b.copy(princess.root.position).add(_c.set(0, 0.7, 0)), 0.2)) { beginMount(); return; }
     } else if (S.name === 'build' || S.name === 'intro') {
       if (near(princess.headWorld(_b), 0.17)) { princess.setPose('wave', 0.3); princess.face('happy'); S.cheer = 1.6; fx.sparkles.burst(_b.add(_c.set(0, 0.22, 0)), 18, { speed: 1.2, life: 1.2, size: 0.03 }); return; }
       S.hintT = Math.min(S.hintT, 0.6);
@@ -139,10 +139,22 @@ export async function createGame(G) {
   }
 
   // ------------------------------------------------------------ そりの姿勢
-  function placeOnCourse(s) {
-    course.sample(s, tmp);
-    sledS.pos.copy(tmp.pos).addScaledVector(tmp.up, SLED.below);
-    _z.copy(tmp.tan); _y.copy(tmp.up).addScaledVector(_z, -tmp.up.dot(_z)).normalize(); _x.crossVectors(_y, _z);
+  // そりは必ず三つ編みの「上側」に乗る（逆さにならない）。ほぼ垂直な所だけコース側の向きに従い、なめらかに回る
+  const rideUp = new V3(0, 1, 0);
+  function courseUp(h, snap) {
+    _y.set(0, 1, 0).addScaledVector(tmp.tan, -tmp.tan.y); const l = _y.length();
+    if (l > 1e-4) _y.multiplyScalar(1 / l); else _y.copy(tmp.up);
+    const k = smoothstep(0.12, 0.34, l); _y.multiplyScalar(k).addScaledVector(tmp.up, 1 - k);
+    if (_y.dot(rideUp) < -0.2 && !snap) _y.addScaledVector(rideUp, 0.6);       // 真裏へは飛ばず、回り込む
+    _y.addScaledVector(tmp.tan, -_y.dot(tmp.tan)); if (_y.lengthSq() < 1e-6) _y.copy(rideUp); _y.normalize();
+    if (snap) rideUp.copy(_y); else rideUp.lerp(_y, 1 - Math.exp(-11 * h)).addScaledVector(tmp.tan, -rideUp.dot(tmp.tan)).normalize();
+    return rideUp;
+  }
+  const seatOff = () => (tmp.top !== undefined ? tmp.top + 0.15 : SLED.below);
+  function placeOnCourse(s, h = 1 / 60, snap = false) {
+    course.sample(s, tmp); courseUp(h, snap);
+    sledS.pos.copy(tmp.pos).addScaledVector(rideUp, seatOff());
+    _z.copy(tmp.tan); _y.copy(rideUp); _x.crossVectors(_y, _z).normalize(); _y.crossVectors(_z, _x);
     _m.makeBasis(_x, _y, _z); sledS.q.setFromRotationMatrix(_m);
   }
   function faceDir(dir, upv, lam, dt) {
@@ -161,6 +173,8 @@ export async function createGame(G) {
     setState('launch'); S.s = 0; S.v = 0; S.launchT = 0; S.apexDone = false; S.lastPin = -1;
     princess.setPose('sitLean', 0.5); princess.face('brace');
     fx.trails.begin(); S.trail = true;
+    // 谷へ飛び込む先の雲が、すり鉢のように大きくへこんで姫を迎える（雲に隠れて見えなくならない。へこみはしばらく残る）
+    if (env.punch && course.valley && course.valley.pos) env.punch(course.valley.pos, 5.2);
   }
   function beginAir() {
     setState('air');
@@ -168,7 +182,8 @@ export async function createGame(G) {
     // 離陸: 進む速さ＋尾の跳ね上がり。必ず光の群れへ届く高さをもらう
     S.air.copy(sledS.pos); S.airV.copy(tmp.tan).multiplyScalar(S.v).addScaledVector(tmp.vel, 0.9);
     const L = fx.lights.center, need = Math.sqrt(2 * 5.9 * Math.max(2.5, L.y - S.air.y + 0.6));
-    S.airV.y = clamp(Math.max(S.airV.y, need), 6.5, 16.5);
+    // たるんだ尾ほど深く沈み、そのぶん高く弾む
+    S.airV.y = clamp(Math.max(S.airV.y, need) + clamp(tmp.dip || 0, 0, 1.5) * 2.2, 6.5, 17.5);
     course.pluck(course.length - 0.5, _a.set(0, -6, 0));
     princess.setPose('sitCheer', 0.45); princess.face('wow'); S.cheer = 0;
     fx.sparkles.burst(sledS.pos, 60, { speed: 5, life: 1.3, size: 0.07, color: 0xfff0a0, color2: 0xffffff, mixColors: true });
@@ -184,12 +199,12 @@ export async function createGame(G) {
   }
   function makeStars() {
     // 飛び込んだ場所（Σへ写す）が星になり、次のコースの絡み先になる
-    const p = sledS.pos, U0 = surf.uMin + 3.5, U1 = surf.uMax - 2.5, Y0 = 0.9, Y1 = surf.yMax - 1.5;
+    const p = sledS.pos, U0 = surf.uMin + 4.5, U1 = surf.uMax - 6, Y0 = 1.2, Y1 = surf.yMax - 3.5;
     const u0 = clamp((p.x - surf.Q.x) * surf.d.x + (p.z - surf.Q.z) * surf.d.z, U0, U1);
     const out = [], n = 1 + (S.rides % 2);
     const olds = (env.anchors || []).concat(fx.stars.anchors ? fx.stars.anchors() : []);
     for (let i = 0; i < n; i++) {
-      let u = clamp(u0 + (i ? (rnd() - 0.5) * 12 : (rnd() - 0.5) * 2), U0, U1), y = clamp(p.y - 1.5 - i * 2.5 + (rnd() - 0.5) * 2, Y0, Y1);
+      let u = clamp(i ? U0 + rnd() * (U1 - U0) : u0 - 2 - rnd() * 5, U0, U1), y = clamp(i ? Y0 + rnd() * (Y1 - Y0) : p.y - 2.5 + (rnd() - 0.5) * 3, Y0, Y1);
       for (let k = 0; k < 10; k++) { surf.point(u, y, _a); let ok = true; for (const o of olds) if (o.pos.distanceTo(_a) < 2.6) ok = false; for (const o of out) if (o.distanceTo(_a) < 2.6) ok = false; if (ok) break; y += 2.1; if (y > Y1) { y = Y0 + rnd() * 5; u = U0 + rnd() * (U1 - U0); } }
       out.push(surf.point(u, y, new V3()));
     }
@@ -199,13 +214,13 @@ export async function createGame(G) {
   // ------------------------------------------------------------ カメラ
   const camWant = { pos: new V3(), look: new V3(), fov: 38, lam: 3 };
   const buildCam = LAYOUT.buildCam;
-  // そりの座標軸（前 F・上 U・横 R）。カメラは常に「前・上・横」の象限＝姫の顔が見える側に回る
-  const F = new V3(), U = new V3(), R = new V3(); let sideSign = 0;
-  function sledAxes() {
-    F.set(0, 0, 1).applyQuaternion(sledS.q); U.set(0, 1, 0).applyQuaternion(sledS.q); R.set(1, 0, 0).applyQuaternion(sledS.q);
-    if (sideSign === 0) sideSign = R.dot(surf.n) >= 0 ? 1 : -1;
-    const ref = camRel.on ? camRel.off : surf.n, d = R.dot(ref) * sideSign;
-    if (d < -0.9) sideSign = -sideSign;      // はっきり反対側へ回った時だけ切り替える
+  // そりの座標軸（前 F・上 U・横 R）。滑走中のカメラはそりに付いた「自撮り棒」: 姫の顔がいつも正面に見え、世界のほうが回る
+  const F = new V3(), U = new V3(), R = new V3(), camQ = new THREE.Quaternion(), camUp = new V3(0, 1, 0), upWant = new V3(0, 1, 0); let sideSign = 0;
+  function sledAxes(lam, rdt) {
+    camQ.slerp(sledS.q, 1 - Math.exp(-lam * rdt));
+    F.set(0, 0, 1).applyQuaternion(camQ); U.set(0, 1, 0).applyQuaternion(camQ); R.set(1, 0, 0).applyQuaternion(camQ);
+    const d = R.dot(surf.n);
+    if (sideSign === 0) sideSign = d >= 0 ? 1 : -1; else if (d * sideSign < -0.55) sideSign = -sideSign;   // はっきり反対を向いた時だけ切り替える
     R.multiplyScalar(sideSign);
   }
   const camRel = { on: false, head: new V3(), off: new V3(), look: new V3(), wOff: new V3(), wLook: new V3() };
@@ -219,18 +234,19 @@ export async function createGame(G) {
       camWant.look.copy(headW).add(_b.set(0, -0.02, 0)).lerp(buildCam.target, k); fov = lerp(30, buildCam.fov, k); lam = 7;
     } else if (S.name === 'launch' || S.name === 'ride') {
       const sp = sat(S.v / 14); rel = true;
-      sledAxes();
-      camRel.wOff.set(0, 0.12, 0).addScaledVector(F, 1.9 + 0.5 * sp).addScaledVector(U, 0.6).addScaledVector(R, 1.6 + 0.5 * sp);
-      camRel.wLook.set(0, 0, 0).addScaledVector(F, 0.25).addScaledVector(U, -0.12); fov = 43 + 11 * sp; lam = S.name === 'launch' ? 1.8 : 2.6;
+      sledAxes(S.name === 'launch' ? 4 : 9, rdt);
+      camRel.wOff.set(0, 0, 0).addScaledVector(F, 1.7 + 0.35 * sp).addScaledVector(U, 0.38).addScaledVector(R, 1.25 + 0.3 * sp);
+      camRel.wLook.set(0, 0, 0).addScaledVector(F, 0.22).addScaledVector(U, -0.14); fov = 46 + 10 * sp; lam = S.name === 'launch' ? 2.2 : 9;
+      upWant.set(0, 1, 0).lerp(U, 0.62).normalize();
     } else if (S.name === 'air') {
       const ap = S.slow > 0 ? 1 : 0; rel = true;
-      sledAxes();
+      sledAxes(5, rdt); upWant.set(0, 1, 0);
       S.apexK = damp(S.apexK || 0, ap, ap ? 5 : 2.2, rdt); const a = S.apexK;
       camRel.wOff.set(0, lerp(-0.35, 0.06, a), 0).addScaledVector(R, lerp(2.9, 0.85, a)).addScaledVector(F, lerp(2.3, 1.5, a));
       camRel.wLook.set(0, lerp(0.2, 0.0, a), 0); fov = lerp(50, 33, a); lam = lerp(2.6, 5.5, a);
     } else if (S.name === 'return') {
       rel = true; back = smoothstep(0.5, 0.98, S.retT);
-      sledAxes();
+      sledAxes(4, rdt); upWant.set(0, 1, 0);
       camRel.wOff.set(0, 0.3, 0).addScaledVector(R, 2.3).addScaledVector(F, 2.0); camRel.wLook.set(0, 0, 0); fov = lerp(42, buildCam.fov, back); lam = 1.8;
     } else {
       camWant.pos.copy(buildCam.pos).add(_a.set(noise1(t * 0.13) * 0.03, noise1(t * 0.17 + 5) * 0.02, noise1(t * 0.11 + 9) * 0.03));
@@ -240,18 +256,21 @@ export async function createGame(G) {
     if (S.camSnap > 0) { lam = 40; S.camSnap--; }
     if (rel) {
       // 姫の頭にぴったり付いていく（遅れて画面の外へ逃がさない）。向きだけゆっくり回る
-      if (!camRel.on) { camRel.on = true; camRel.head.copy(headW); camRel.off.copy(S.camPos).sub(headW); camRel.look.copy(S.camLook).sub(headW); }
+      if (!camRel.on) { camRel.on = true; camQ.copy(sledS.q); camRel.head.copy(headW); camRel.off.copy(S.camPos).sub(headW); camRel.look.copy(S.camLook).sub(headW); }
       camRel.head.lerp(headW, 1 - Math.exp(-22 * rdt));
       const k = 1 - Math.exp(-lam * rdt);
       camRel.off.lerp(camRel.wOff, k); camRel.look.lerp(camRel.wLook, 1 - Math.exp(-lam * 1.5 * rdt));
       S.camPos.copy(camRel.head).add(camRel.off); S.camLook.copy(camRel.head).add(camRel.look);
       if (back > 0) { S.camPos.lerp(buildCam.pos, back); S.camLook.lerp(buildCam.target, back); }
     } else {
-      camRel.on = false;
+      camRel.on = false; upWant.set(0, 1, 0);
       S.camPos.lerp(camWant.pos, 1 - Math.exp(-lam * rdt)); S.camLook.lerp(camWant.look, 1 - Math.exp(-lam * 1.3 * rdt));
     }
     S.camFov = damp(S.camFov, fov, Math.max(lam, 2.5), rdt);
-    cam.position.copy(S.camPos); cam.lookAt(S.camLook);
+    camUp.lerp(upWant, 1 - Math.exp(-5 * rdt)).normalize(); cam.up.copy(camUp);
+    cam.position.copy(S.camPos);
+    if (env.cloudY) { const cy = env.cloudY(cam.position.x, cam.position.z) + 0.5; if (cam.position.y < cy) cam.position.y = cy; }   // カメラは雲の面より上
+    cam.lookAt(S.camLook);
     if (Math.abs(cam.fov - S.camFov) > 0.01) { cam.fov = S.camFov; cam.updateProjectionMatrix(); }
     cam.updateMatrixWorld();
     // 速度ブラーの中心=姫の顔
@@ -302,8 +321,8 @@ export async function createGame(G) {
     } else if (S.name === 'launch') {
       // 発進台を滑り出してコースの根元へ
       S.launchT += dt; const k = sat(S.launchT / 0.9), e = k * k;
-      course.sample(0, tmp); _a.copy(tmp.pos).addScaledVector(tmp.up, SLED.below);
-      sledS.pos.lerpVectors(REST, _a, e); faceDir(_b.copy(rampH).lerp(tmp.tan, e), _c.set(0, 1, 0).lerp(tmp.up, e), 12, dt);
+      course.sample(0, tmp); courseUp(dt, true); _a.copy(tmp.pos).addScaledVector(rideUp, seatOff());
+      sledS.pos.lerpVectors(REST, _a, e); faceDir(_b.copy(rampH).lerp(tmp.tan, e), _c.set(0, 1, 0).lerp(rideUp, e), 12, dt);
       if (k >= 1) { setState('ride'); S.s = 0.01; S.v = 2.6; }
     } else if (S.name === 'ride') {
       const sub = 2;
@@ -314,9 +333,9 @@ export async function createGame(G) {
         S.v += (-g * tmp.tan.y - fr * S.v * 0.35) * h; S.v = clamp(S.v, 3.4, 17);
         S.s += S.v * h;
       }
-      if (S.s >= course.length - 0.05) { S.s = course.length; placeOnCourse(S.s); beginAir(); }
+      if (S.s >= course.length - 0.05) { S.s = course.length; placeOnCourse(S.s, dt); beginAir(); }
       else {
-        course.setLoad(S.s, 420, S.v); placeOnCourse(S.s);
+        course.setLoad(S.s, 420, S.v); placeOnCourse(S.s, dt);
         sledS.vel.copy(tmp.tan).multiplyScalar(S.v).add(tmp.vel);
         // ピン（枝・星・リボン）を通る瞬間
         const pins = course.pins || [];
@@ -375,7 +394,7 @@ export async function createGame(G) {
     if (S.name === 'ready' || S.name === 'mount') sled.group.rotateZ(sledS.rock);
     const riding = S.name === 'launch' || S.name === 'ride' || S.name === 'air' || S.name === 'return';
     if (riding) { princess.root.position.copy(sledS.pos); princess.root.quaternion.copy(sledS.q); }
-    if (S.trail && (S.name === 'ride' || S.name === 'air')) fx.trails.push(sledS.pos);
+    if (S.trail && ((S.name === 'ride' && S.s > (course.swoopLen || 0) + 1.5) || S.name === 'air')) fx.trails.push(sledS.pos);
 
     // ---- 時間（頂点のスローモーション）
     if (S.slow > 0) { S.slow -= rdt; G.timeScale = damp(G.timeScale, 0.22, 10, rdt); } else G.timeScale = damp(G.timeScale, 1, 5, rdt);
@@ -383,14 +402,14 @@ export async function createGame(G) {
     // ---- 雲・しずく・光
     let mistT = 0, speedT = 0, rayT = 0.28;
     if (riding && S.name !== 'return') {
-      const cy = env.cloudY ? env.cloudY(sledS.pos.x, sledS.pos.z) : LAYOUT.cloudTop, depth = cy - sledS.pos.y;
+      const cy = LAYOUT.cloudTop + 0.3, depth = cy - sledS.pos.y;      // もとの雲の天面より下か（へこみは数えない）
       const inC = depth > -0.25;
       if (inC !== S.inCloud) {
         S.inCloud = inC; if (env.punch) env.punch(sledS.pos, 2.6);
         fx.droplets.burst(sledS.pos, sledS.vel, inC ? 36 : 70);
         if (!inC) { S.wet = 1; S.ray = 1.0; P.flash = Math.max(P.flash, 0.22); }
       }
-      mistT = smoothstep(-0.9, 0.9, depth) * 0.52;
+      mistT = smoothstep(-0.9, 0.9, depth) * 0.3;          // 雲の中でも姫の顔は見える濃さまで
       speedT = smoothstep(6.5, 15, sledS.vel.length()) * 0.55 * (S.name === 'ride' ? 1 : 0.5);
       rayT = S.name === 'air' ? 0.85 : 0.45;
     }
@@ -401,7 +420,7 @@ export async function createGame(G) {
     P.speed = damp(P.speed, speedT, 5, rdt);
     P.flash = Math.max(0, (P.flash || 0) - rdt * 0.9);
     P.bloom = damp(P.bloom, S.name === 'air' ? 1.15 : 1.0, 2, rdt);
-    atmo.u.uFogParams.value.w = S.mist * 0.035;
+    atmo.u.uFogParams.value.w = S.mist * 0.02;
 
     // ---- コース・姫
     course.update(dt);

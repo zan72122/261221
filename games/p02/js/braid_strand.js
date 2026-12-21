@@ -328,7 +328,7 @@ export function createBraidStrand(G, opts = {}) {
   const secNodes = o.secNodes || Math.max(4, Math.round(period * 2.1 / o.spacing));
   const nSec = Math.ceil((maxNodes - 1) / secNodes);
   const perSec = secNodes * o.spacing / period;                       // 1区間に入る周期数
-  const segs = o.segs || [Math.round(perSec * 23), Math.round(perSec * 16), Math.round(perSec * 11), Math.round(perSec * 7.5)].map((v) => Math.max(4, v));
+  const segs = o.segs || [Math.round(perSec * 20), Math.round(perSec * 15), Math.round(perSec * 11), Math.round(perSec * 7.5)].map((v) => Math.max(4, v));
   const rnd = mulberry32((o.seed * 2654435761) >>> 0);
 
   const group = new THREE.Group(); group.name = 'braidStrand';
@@ -381,11 +381,12 @@ export function createBraidStrand(G, opts = {}) {
   // ---------------- 芯（全区間を1回で描く）
   const coreSegs = Math.max(8, Math.round(perSec * 19));
   const coreT = tubeGeo(coreSegs, 6);
-  const coreGeo = new THREE.InstancedBufferGeometry(); coreGeo.setAttribute('position', coreT.pos); coreGeo.setIndex(coreT.idx);
+  const coreTLo = tubeGeo(Math.max(6, Math.round(perSec * 11)), 6);              // 品質を落とした時の粗い芯
   const aCore = new Float32Array(nSec * 3 * 2);
   for (let s = 0; s < nSec; s++) for (let k = 0; k < 3; k++) { aCore[(s * 3 + k) * 2] = s; aCore[(s * 3 + k) * 2 + 1] = k; }
-  coreGeo.setAttribute('aCore', new THREE.InstancedBufferAttribute(aCore, 2)); coreGeo.instanceCount = 0;
-  coreGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+  const baCore = new THREE.InstancedBufferAttribute(aCore, 2);
+  const mkCore = (t) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', t.pos); g.setIndex(t.idx); g.setAttribute('aCore', baCore); g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); return g; };
+  const coreGeo = mkCore(coreT), coreGeoLo = mkCore(coreTLo);
   const uCore = { value: new THREE.Vector4(secNodes, 0.9, 0.5, 4) };
   const coreMat = new THREE.ShaderMaterial({ uniforms: { ...U, uCore }, vertexShader: VERT_CORE, fragmentShader: FRAG_CORE, side: THREE.DoubleSide });
   const core = new THREE.Mesh(coreGeo, coreMat); core.frustumCulled = false; core.name = 'braid.core';
@@ -504,9 +505,10 @@ export function createBraidStrand(G, opts = {}) {
         if (!frustum.intersectsSphere(_sph)) { S.mesh.visible = false; continue; }
         const d = Math.max(Math.sqrt(dmin), R * 2);
         const px = R / (d * tanH);                                   // 画面の半分の高さに対する三つ編みの半径
-        let nl = clamp(o.hairs * px / 0.22, o.hairsMin, o.hairs);
-        nl = Math.max(Math.min(o.hairsMin, nl), nl * q);
-        const tier = px > 0.1 ? 0 : px > 0.05 ? 1 : px > 0.02 ? 2 : 3;
+        const hMin = Math.max(6, o.hairsMin * (0.5 + 0.5 * Math.min(q, 1)));
+        let nl = clamp(o.hairs * px / 0.25, hMin, o.hairs);
+        nl = Math.max(Math.min(hMin, nl), nl * q);
+        const tier = Math.min(3, (px > 0.11 ? 0 : px > 0.05 ? 1 : px > 0.02 ? 2 : 3) + (q < 0.75 ? 1 : 0));
         const cnt = Math.max(3, Math.round(nl) * 3);
         const g = S.geos[tier];
         if (S.mesh.geometry !== g) S.mesh.geometry = g;
@@ -518,8 +520,10 @@ export function createBraidStrand(G, opts = {}) {
         S.mesh.visible = true; S.tier = tier; S.n = cnt;
         stat.hairs += cnt; stat.tris += cnt * tiers[tier].tris; stat.calls++;
       }
-      coreGeo.instanceCount = used * 3;
-      stat.tris += used * 3 * coreT.tris; stat.calls++;
+      const cLo = q < 0.75, cg = cLo ? coreGeoLo : coreGeo;
+      if (core.geometry !== cg) core.geometry = cg;
+      cg.instanceCount = used * 3;
+      stat.tris += used * 3 * (cLo ? coreTLo : coreT).tris; stat.calls++;
       if (fly) {
         const fq = clamp((q - 0.25) / 0.75, 0.15, 1);
         uFly.value.set(bi, Math.max(8, P.flyWindow / sp), R * 0.0085, P.flyLen);
@@ -531,7 +535,7 @@ export function createBraidStrand(G, opts = {}) {
     stats() { return { ...stat }; },
     dispose() {
       for (const S of sections) { for (const g of S.geos) g.dispose(); S.mat.dispose(); }
-      coreGeo.dispose(); coreMat.dispose(); if (core.customDepthMaterial) core.customDepthMaterial.dispose();
+      coreGeo.dispose(); coreGeoLo.dispose(); coreMat.dispose(); if (core.customDepthMaterial) core.customDepthMaterial.dispose();
       if (fly) { fly.geometry.dispose(); fly.material.dispose(); }
       tPos.dispose(); tUp.dispose(); tVel.dispose();
       if (group.parent) group.parent.remove(group);

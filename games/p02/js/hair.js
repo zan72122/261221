@@ -346,9 +346,9 @@ export function createHeadHair(bin, head, opts = {}) {
   const mkRest = (root, n, seg, fn) => { const r = new Float32Array(n * 3); let x = root[0], y = root[1], z = root[2]; for (let i = 0; i < n; i++) { r[i * 3] = x; r[i * 3 + 1] = y; r[i * 3 + 2] = z; const d = fn(i / (n - 1)); const l = Math.hypot(d[0], d[1], d[2]) || 1; x += d[0] / l * seg; y += d[1] / l * seg; z += d[2] / l * seg; } return r; };
   for (const sd of [1, -1]) {
     // こめかみ: 耳の前を頬に沿って下り、毛先が内へ巻く
-    const rest = mkRest([sd * 0.0625, 0.034, 0.030], 12, 0.0155, (t) => [sd * (0.42 - 0.9 * t - 0.5 * t * t), -1, 0.55 - 0.9 * t + 0.45 * Math.sin(t * 4.5) * t]);
-    const ch = new Chain(12, 0.0155, { rest, stiff: 0.55, stiffTip: 0.035, drag: 2.6, radius: 0.006 });
-    chains.push(ch); defs.push({ chain: ch, count: 34, spread: 0.0042, r: 0.0003, curl: 0.8 });
+    const rest = mkRest([sd * 0.0625, 0.034, 0.030], 11, 0.0122, (t) => [sd * (0.45 - 1.35 * t), -1 + 1.7 * smoothstep(0.68, 1, t), 0.5 - 0.95 * t + 0.5 * Math.sin(t * 5.0) * t]);
+    const ch = new Chain(11, 0.0122, { rest, stiff: 0.6, stiffTip: 0.09, drag: 2.6, radius: 0.006 });
+    chains.push(ch); defs.push({ chain: ch, count: 26, spread: 0.0032, r: 0.00026, curl: 1.5 });
   }
   const dynMat = hairMaterial(/* glsl */`
     attribute vec4 aTan; attribute vec4 aData; uniform vec3 uHeadW;
@@ -357,7 +357,8 @@ export function createHeadHair(bin, head, opts = {}) {
   const locks = new LockMesh(defs, dynMat); dyn.add(locks.mesh);
 
   const _hc = new THREE.Vector3(), _col = [];
-  const headSphere = { a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.079 }, faceSphere = { a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.058 }, neckCap = { a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.032 };
+  const HSC = opts.headScale || 1;
+  const headSphere = { a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.079 * HSC }, faceSphere = { a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.058 * HSC }, neckCap = { a: new THREE.Vector3(), b: new THREE.Vector3(), r: 0.032 * HSC };
   let q = -1;
   const api = {
     group, dyn, cap, chains, locks, strandMat, capMat,
