@@ -125,7 +125,7 @@ vec3 winLight(vec3 P){
   float lod = log2(1.0 + tt * 2.4);
   vec3 c = texture2DLodEXT_(uWinGobo, uv2, lod);
   float curv = (texture2D(uWinAux, uv2).b - 0.5) * 2.0;
-  float focus = 1.0 / clamp(1.0 + curv * 0.55 * tt, 0.42, 2.6);
+  float focus = 1.0 / clamp(1.0 + curv * 0.50 * tt, 0.55, 2.2);
   float shimmer = 1.0 + 0.05 * uWobble * sin(uTime * 1.7 + q.x * 21.0 + q.y * 17.0);
   return uWinCol * c * focus * shimmer * winShadow(P, t) * winTint(P);
 }
@@ -185,11 +185,18 @@ vec3 shade(Surf s){
 `;
 
 const VERT_TMPL = (o) => /* glsl */`
-varying vec3 vWP; varying vec3 vWN; varying vec3 vOP; varying vec2 vUv;
+varying vec3 vWP; varying vec3 vWN; varying vec3 vOP; varying vec2 vUv; varying vec3 vICol;
 uniform float uTime;
 ${o.vertHead || ''}
 void main(){
   vec3 P = position; vec3 N = normal; mat4 MM = modelMatrix;
+  vICol = vec3(1.0);
+  #ifdef USE_INSTANCING
+    MM = modelMatrix * instanceMatrix;
+  #endif
+  #ifdef USE_INSTANCING_COLOR
+    vICol = instanceColor;
+  #endif
   vUv = uv;
   vOP = position;
   ${o.vert || ''}
@@ -204,7 +211,7 @@ vec3 textureCubeLodEXT_(samplerCube s, vec3 d, float l){ return textureLod(s, d,
 `;
 
 const FRAG_TMPL = (o) => /* glsl */`
-varying vec3 vWP; varying vec3 vWN; varying vec3 vOP; varying vec2 vUv;
+varying vec3 vWP; varying vec3 vWN; varying vec3 vOP; varying vec2 vUv; varying vec3 vICol;
 ${FRAG_COMPAT}
 ${GLSL_NOISE}
 ${o.noLight ? 'uniform float uTime;' : GLSL_LIGHT}

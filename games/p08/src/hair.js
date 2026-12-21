@@ -8,7 +8,7 @@ const DEG = Math.PI / 180;
 export const HAIR_COL = new THREE.Color(0.87, 0.52, 0.155);
 
 // 毛束の管を配列に追加。pts: 中心線, nrmAt(i): 平たい面の法線（頭皮の外向きなど）
-function lockInto(arr, pts, nrm, o) {
+export function lockInto(arr, pts, nrm, o) {
   const n = pts.length, K = o.K || 10, base = arr.pos.length / 3;
   const rnd = o.rnd ?? Math.random();
   let pn = null;
@@ -41,7 +41,7 @@ function lockInto(arr, pts, nrm, o) {
 }
 
 // 中心線をなめらかに細分（Catmull-Rom）
-function resample(pts, n, nrm) {
+export function resample(pts, n, nrm) {
   const out = [], outN = nrm ? [] : null, m = pts.length;
   const cr = (p0, p1, p2, p3, t) => { const t2 = t * t, t3 = t2 * t; return p0.map((_, c) => 0.5 * (2 * p1[c] + (-p0[c] + p2[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t3)); };
   for (let i = 0; i < n; i++) {
@@ -163,7 +163,7 @@ export function hairMaterial(extra = {}) {
   }, extra.opt || {}));
 }
 
-function geoFrom(arr) {
+export function geoFrom(arr) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(arr.pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(arr.nrm, 3));
@@ -173,7 +173,7 @@ function geoFrom(arr) {
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 10);
   return g;
 }
-const newArr = () => ({ pos: [], nrm: [], tan: [], lock: [], idx: [] });
+export const newArr = () => ({ pos: [], nrm: [], tan: [], lock: [], idx: [] });
 
 // 頭の髪（頭の骨についていく）
 export function buildHeadHair(FU) {
