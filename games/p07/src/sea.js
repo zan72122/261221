@@ -30,14 +30,14 @@ export function createSea() {
 
   const rocks = []; for (let i = 0; i < NROCK; i++) rocks.push(new THREE.Vector4(0, 0, 0, 0));
   const mat = new THREE.ShaderMaterial({
-    uniforms: worldUniforms({ ...waveUniforms(), uSeaC: { value: new THREE.Vector2(cx, cz) }, uGridK: { value: gridK }, uRocks: { value: rocks } }),
+    uniforms: worldUniforms({ ...waveUniforms(), uSeaC: { value: new THREE.Vector2(cx, cz) }, uGridK: { value: gridK }, uRocks: { value: rocks }, uHarbor: { value: new THREE.Vector4(0, 0, -2, -1) } }),
     vertexShader: GLSL_WORLD + GLSL_WAVES + /* glsl */`
-      uniform vec2 uSeaC; uniform float uGridK;
+      uniform vec2 uSeaC; uniform float uGridK; uniform vec4 uHarbor;
       out vec3 vW; out vec3 vN; out vec4 vFoam; out vec4 vCalm; out vec2 vX0; out float vH;
       void main(){
         vec2 x0 = position.xz;
         float r = length(x0 - uSeaC); float grid = r * uGridK;
-        vec4 cm = calmTex(x0); float storm = stormOf(calmOf(cm));
+        vec4 cm = calmTex(x0); float storm = stormOf(calmOf(cm)) * smoothstep(uHarbor.z, uHarbor.w, length(x0 - uHarbor.xy));
         vec3 d, n; float j; gerstner(x0, uTime, storm, grid, d, n, j);
         float j1 = gerstnerJac(x0, uTime - 0.9, storm, grid);
         float j2 = gerstnerJac(x0, uTime - 2.2, storm, grid);
@@ -81,7 +81,7 @@ export function createSea() {
         vec3 scatCol = mix(vec3(0.020, 0.085, 0.090), vec3(0.030, 0.17, 0.15), crest);
         float wrapB = 0.45 + 0.55 * max(dot(N, Lb), 0.0);
         vec3 col = deep * (amb * 6.0 + moonE * 0.7 + pl);
-        col += scatCol * (beamE * wrapB + moonE * 0.45 * (0.4 + 0.6 * max(dot(N, uMoonDir), 0.0)) + amb * 1.2);
+        col += scatCol * (beamE * wrapB * (0.30 + 0.5 * crest + 0.35 * texture(uNoise, vX0 * 0.05 + uTime * 0.01).r) + moonE * 0.45 * (0.4 + 0.6 * max(dot(N, uMoonDir), 0.0)) + amb * 1.2);
         col = mix(col, sky, F * 0.92);
         // 月のきらめき（静まった海に散る光の粒）
         vec3 Hm = normalize(uMoonDir + V);
@@ -93,7 +93,7 @@ export function createSea() {
         // 光柱の照り返し（レンズが映る）
         vec3 Hb = normalize(Lb + V);
         float nb = max(dot(N, Hb), 0.0);
-        col += beamE * (pow(nb, 60.0) * 0.5 + pow(nb, 500.0) * 6.0);
+        col += beamE * (pow(nb, 30.0) * 0.35 + pow(nb, 220.0) * 3.0 + pow(nb, 1200.0) * 16.0);
         // 舟や港の灯りの映り込み（縦にのびる）
         for(int i = 0; i < ${NLIGHT}; i++){
           vec3 dl = uLights[i].xyz - vW; float d2 = dot(dl, dl); vec3 ld = dl * inversesqrt(d2 + 1e-4);

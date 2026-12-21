@@ -90,10 +90,10 @@ export function createVolumetric(noise) {
               float n = fogN((X + wv * 0.35) * 0.045) * 0.65 + fogN((X + wv * 0.6) * 0.17) * 0.35;
               float calm = calmAt(X.xz);
               float dens = (0.22 + 1.5 * n * n) * mix(0.5, 1.0, 1.0 - calm) * (1.0 + 0.35 * uRainAmt);
-              I *= exp(-s * (1.0 / 85.0));
+              I *= exp(-s * (1.0 / 55.0));
               sum += I * prof * dens * exp(-sigT * (t + s * 0.6)) * dt;
             }
-            acc += BEAM_COL * (sum * 0.0036 * uBeamOn);
+            acc += BEAM_COL * (sum * 0.0062 * uBeamOn * (9.0 / (9.0 + (t1 - t0))));
           }
         }
 

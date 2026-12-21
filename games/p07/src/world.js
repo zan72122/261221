@@ -69,7 +69,7 @@ float beamCone(vec3 p, out float dist){
   vec3 v = v0 + uBeamDir * uBeamBack;
   float c = dot(v, uBeamDir) * inversesqrt(max(dot(v, v), 1e-6));
   float t = (c - uBeamCos) / (1.0 - uBeamCos);
-  return smoothstep(0.0, 0.22, t) * (0.62 + 0.38 * sat(t)) * step(0.0, ax);
+  return smoothstep(0.0, 0.42, t) * (0.50 + 0.50 * sat(t)) * step(0.0, ax);
 }
 float beamAtt(float d){ return uBeamPow / (1.0 + d * d * (1.0 / (48.0 * 48.0))); }
 vec3 beamIrr(vec3 p){

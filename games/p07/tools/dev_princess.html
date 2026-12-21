@@ -1,0 +1,72 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#05070c;overflow:hidden}canvas{display:block;width:100%;height:100%}</style></head>
+<body><canvas id="c"></canvas>
+<script type="module">
+import * as THREE from '../lib/three.module.js';
+import { U, L } from '../src/shared.js';
+import { createPost } from '../src/post.js';
+import { createPrincess } from '../src/princess/index.js';
+const qs = new URLSearchParams(location.search);
+try {
+  const canvas = document.getElementById('c');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  const dpr = +(qs.get('dpr') || 1);
+  const W = innerWidth, H = innerHeight;
+  renderer.setPixelRatio(1); renderer.setSize(W * dpr, H * dpr, false);
+  const post = createPost(renderer, { samples: 4 }); post.setSize(W * dpr, H * dpr);
+  const scene = new THREE.Scene();
+  // 嵐色の背景（大きな球）と床・台座の仮置き
+  const bg = new THREE.Mesh(new THREE.SphereGeometry(60, 24, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false,
+    vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: 'varying vec3 vD; void main(){ vec3 d = normalize(vD); vec3 c = mix(vec3(0.012,0.020,0.034), vec3(0.030,0.048,0.075), smoothstep(-0.3,0.5,d.y)); gl_FragColor = vec4(c,1.0); }' }));
+  scene.add(bg);
+  if (qs.get('env') !== '0') {
+    const stone = new THREE.MeshBasicMaterial({ color: 0x0b0e14 });
+    const floor = new THREE.Mesh(new THREE.CylinderGeometry(L.FLOOR_R, L.FLOOR_R, 0.2, 48), stone); floor.position.y = -0.1; scene.add(floor);
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(L.PED_R, L.PED_R, 2.0, 24), new THREE.MeshBasicMaterial({ color: 0x15110a })); ped.position.y = 1.0; scene.add(ped);
+    const pb = new THREE.Mesh(new THREE.CylinderGeometry(L.PED_BASE_R, L.PED_BASE_R, 0.12, 24), new THREE.MeshBasicMaterial({ color: 0x15110a })); pb.position.y = 0.06; scene.add(pb);
+  }
+  const camera = new THREE.PerspectiveCamera(50, W / H, 0.05, 200);
+  const P = await createPrincess({ THREE, U, L });
+  scene.add(P.group, P.worldHair);
+  const state = { camPos: camera.position, lookCam: 1, lookTarget: null, joy: 0, wave: 0, charge: 0, awe: 0 };
+  let t = 0;
+  const hp = new THREE.Vector3();
+  function setCam(mode, dist) {
+    P.group.updateMatrixWorld(true);
+    P.headPos(hp);
+    const yaw = L.PRINCESS_YAW;
+    const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    camera.fov = 50;
+    if (mode === 'comp') { camera.position.copy(L.CAM); camera.rotation.set(-6 * Math.PI / 180, 0, 0, 'YXZ'); camera.fov = 50; }
+    else {
+      const d = dist || 0.55; camera.fov = 26;
+      const ang = { face: 0, q: 38, side: 90, qr: -38, back: 180, low: 0, q2: 62 }[mode] ?? (+mode || 0);
+      const a = ang * Math.PI / 180;
+      const dir = fwd.clone().multiplyScalar(Math.cos(a)).addScaledVector(right, Math.sin(a));
+      camera.position.copy(hp).addScaledVector(dir, d);
+      if (mode === 'low') camera.position.y -= 0.12;
+      camera.position.y += 0.0;
+      camera.lookAt(hp.x, hp.y + (+(qs.get('ty') || 0)), hp.z);
+    }
+    camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+  }
+  let camMode = qs.get('cam') || 'face', camDist = +(qs.get('dist') || 0);
+  function frame(dt = 1 / 30, n = 1) {
+    for (let i = 0; i < n; i++) { t += dt; U.uTime.value = t; setCam(camMode, camDist); P.update(dt, t, state); }
+    setCam(camMode, camDist);
+    post.render(scene, camera, t);
+  }
+  window.__dev = { THREE, U, L, P, state, scene, camera, post, frame,
+    cam(m, d) { camMode = m; camDist = d || 0; },
+    set(o) { for (const k in o) { if (U[k] && typeof o[k] === 'number') U[k].value = o[k]; else state[k] = o[k]; } },
+    face(o) { Object.assign(P.debugFace || (P.debugFace = {}), o); },
+  };
+  U.uLensGlow.value = +(qs.get('glow') ?? 1.0); U.uHairGlow.value = +(qs.get('hair') ?? 0.6); U.uLit.value = +(qs.get('lit') ?? 0);
+  U.uMoonLocal.value = +(qs.get('moon') ?? 0);
+  frame(1 / 30, +(qs.get('warm') || 2));
+  if (qs.get('live')) { let last = performance.now(); const loop = (now) => { const dt = Math.min((now - last) / 1000, 0.05); last = now; frame(dt, 1); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+  window.__ready = true;
+} catch (e) { console.error(e); window.__bootError = String(e && e.stack || e); }
+</script></body></html>

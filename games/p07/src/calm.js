@@ -35,10 +35,10 @@ export function createCalm(renderer) {
         float r = c.r;
         // 染みるように広がる（増える方向だけ）
         r += dt * (1.6 * max(n.r - r, 0.0) + 0.030 * r * (1.0 - r));
-        r += dt * 2.3 * cone * (1.0 - r * 0.55);
+        float bb = min(1.0, c.b * exp(-dt / 3.2) + cone * dt * 7.0);
+        r += dt * 0.62 * bb * (1.0 - r * 0.5);
         float g = c.g * exp(-dt / 26.0);
         g = mix(g, n.g, min(1.0, dt * 1.5));
-        float bb = c.b * exp(-dt / 2.6) + cone * dt * 3.0;
         for(int i = 0; i < ${NWAKE}; i++){
           vec2 d = xz - uWake[i].xy; float w = exp(-dot(d, d) / (uWake[i].z * uWake[i].z));
           g += w * uWake[i].w * dt * 2.0;
@@ -75,7 +75,7 @@ export function createCalm(renderer) {
   // CPU の粗い格子
   const R = U.uCalmRect.value; const X0 = R.x, Z0 = R.y, WX = 1 / R.z, WZ = 1 / R.w;
   const CELL = 4; const GW = Math.round(WX / CELL), GH = Math.round(WZ / CELL);
-  const grid = new Float32Array(GW * GH);
+  const grid = new Float32Array(GW * GH), glow = new Float32Array(GW * GH);
   // 達成度を測る範囲（カメラから見える扇形）
   const mask = new Uint8Array(GW * GH); let maskN = 0;
   for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
@@ -118,7 +118,9 @@ export function createCalm(renderer) {
         for (let i = 0; i < GW; i++) {
           const k = j * GW + i; let r = grid[k];
           r += dt * 0.030 * r * (1 - r);
-          if (on > 0.01) { const c = coneCPU(X0 + (i + 0.5) * CELL, sy, z) * on; if (c > 0) r += dt * 2.3 * c * (1 - r * 0.55); }
+          let b = glow[k] * Math.exp(-dt / 3.2);
+          if (on > 0.01) { const c = coneCPU(X0 + (i + 0.5) * CELL, sy, z) * on; if (c > 0) b = Math.min(1, b + c * dt * 7.0); }
+          glow[k] = b; if (b > 0.002) r += dt * 0.62 * b * (1 - r * 0.5);
           grid[k] = Math.min(1, r) * keepPending;
         }
       }
@@ -148,7 +150,7 @@ export function createCalm(renderer) {
       const c = api.calmAt(x - m.x * k, z - m.z * k); const t = Math.min(1, Math.max(0, (c - 0.22) / 0.58)); return t * t * (3 - 2 * t);
     },
     coverage() { let s = 0; for (let k = 0; k < grid.length; k++) if (mask[k]) s += Math.min(1, grid[k] * 1.25); return s / maskN; },
-    reset() { grid.fill(0); first = true; },
+    reset() { grid.fill(0); glow.fill(0); first = true; },
   };
   api.update(0);
   return api;

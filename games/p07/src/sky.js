@@ -49,7 +49,7 @@ export function createSky() {
         vec2 wp = (texture(uNoise, c * 0.0037 + 0.11).rb - 0.5) * 60.0 + (texture(uNoise, c * 0.013 + 0.53).rb - 0.5) * 18.0;
         float open = cloudOpenRaw(c + wp);
         // 雲の厚み → 薄い所ほど透けて、月の光をよく通す（ふちが銀色ににじむ）
-        float tau = max(0.0, 1.25 - open * 2.9 + (dens - 0.5) * 1.6);
+        float tau = max(0.0, 1.6 - open * 3.5 + (dens - 0.5) * 1.6);
         float cover = 1.0 - exp(-tau * tau * 3.2);
         float md = max(dot(dir, uMoonDir), 0.0);
         vec3 cloud = uAmbSky * (0.55 + 1.5 * dens) * (0.85 + 0.5 * dir.y);

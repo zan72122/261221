@@ -1,29 +1,35 @@
 // 姫の頭〜胴の SDF 彫刻（頭ローカル座標・m）。左右対称（|x| で評価）。
 import { smin, smax, sphere, ellipsoid, capsule, roundCone, gauss, sstep, clamp } from './sdf.mjs';
-import { FD, eyeAngles, lidOpen, lidS, lidUpper, mouthY, mouthZ } from '../../src/princess/facedef.js';
+import { FD, eyeAngles, lidOpen, lidS, lidUpper, lidLower, mouthY, mouthZ } from '../../src/princess/facedef.js';
 
 const E = FD.eye, M = FD.mouth;
 
-// ---- 唇（上・下）。戻り値 [d_up, d_lo]
+// ---- 唇（上・下）。戻り値 [d_up, d_lo]。口の線の奥行きは土台の表面から取る（表）
 const lipOut = [0, 0];
+let MZ = null; const MZ_H = 0.0005, MZ_N = 64;
+function mouthZs(ax) {
+  const f = Math.min(ax / MZ_H, MZ_N - 1.001), i = Math.floor(f), u = f - i;
+  return MZ[i] + (MZ[i + 1] - MZ[i]) * u;
+}
 export function lips(ax, y, z) {
   const w = M.w;
   if (ax >= w) {
-    const d = Math.hypot(ax - w, y - mouthY(w), z - mouthZ(w));
+    const d = Math.hypot(ax - w, y - mouthY(w), z - mouthZs(w));
     lipOut[0] = d; lipOut[1] = d; return lipOut;
   }
   const t = ax / w, q = Math.max(1 - t * t, 0);
-  const ym = mouthY(ax), zm = mouthZ(ax);
-  const ca = 1 / Math.sqrt(1 + (2 * M.back * t / w) * (2 * M.back * t / w)); // 口の線が奥へ回り込む分の補正
-  const ru = 0.00290 * Math.pow(q, 0.70) * (1 + 0.26 * Math.exp(-((ax - 0.0048) / 0.0030) ** 2) - 0.12 * Math.exp(-((ax / 0.0024) ** 2)));
-  const rl = 0.00420 * Math.pow(q, 0.82) * (1 + 0.06 * Math.exp(-((ax / 0.008) ** 2)));
-  lipOut[0] = Math.hypot(y - (ym + ru * 0.80), (z - (zm + 0.0017 * q)) * ca) - ru;
-  lipOut[1] = Math.hypot(y - (ym - rl * 0.84), (z - (zm + 0.0006 * q)) * ca) - rl;
+  const ym = mouthY(ax), zm = mouthZs(ax);
+  const sl = (mouthZs(ax + 0.0006) - mouthZs(Math.max(ax - 0.0006, 0))) / (ax < 0.0006 ? ax + 0.0006 : 0.0012);
+  const ca = 1 / Math.sqrt(1 + sl * sl); // 口の線が奥へ回り込む分の補正
+  const ru = 0.00315 * Math.pow(q, 0.85) * (1 + 0.24 * Math.exp(-(((ax - 0.0050) / 0.0032) ** 2)) - 0.13 * Math.exp(-((ax / 0.0024) ** 2)));
+  const rl = 0.00455 * Math.pow(q, 0.95) * (1 + 0.06 * Math.exp(-((ax / 0.008) ** 2)));
+  lipOut[0] = Math.hypot(y - (ym + ru * 0.80), (z - (zm - ru * 0.42)) * ca) - ru;
+  lipOut[1] = Math.hypot(y - (ym - rl * 0.84), (z - (zm - rl * 0.46)) * ca) - rl;
   return lipOut;
 }
 
 // ---- 耳（左耳のローカル枠で）
-const earC = [0.0735, -0.0125, -0.0135];
+const earC = [0.0722, -0.0125, -0.0125];
 const eu = (() => { const a = 12 * Math.PI / 180; return [0, Math.cos(a), -Math.sin(a)]; })();
 const ew0 = (() => { const a = 30 * Math.PI / 180; return [Math.cos(a), 0, -Math.sin(a)]; })(); // 外向き＋やや後ろ（前から耳の内側が見える）
 const ew = (() => { const d = ew0[0] * eu[0] + ew0[1] * eu[1] + ew0[2] * eu[2]; const v = [ew0[0] - d * eu[0], ew0[1] - d * eu[1], ew0[2] - d * eu[2]]; const l = Math.hypot(...v); return v.map((c) => c / l); })();
@@ -37,7 +43,7 @@ function ear(ax, y, z) {
   if (b * ev[2] > 0) { /* noop */ }
   // ev が前向きになっていたら反転（後ろ側を b>0 に）
   const bb = ev[2] < 0 ? b : -b;
-  const A = 0.0265, B = 0.0125 * (1 + 0.28 * clamp(a / A, -1, 1));
+  const A = 0.0290, B = 0.0138 * (1 + 0.12 * clamp(a / A, -1, 1));
   // 耳介の板
   let d = ellipsoid(a, bb, c, 0.001, 0.0035, 0.0, A, B, 0.0030);
   // 耳輪（上〜後ろのふち）
@@ -51,7 +57,7 @@ function ear(ax, y, z) {
   // 耳甲介のくぼみ
   d = smax(d, -ellipsoid(a, bb, c, -0.0035, 0.0005, 0.0048, 0.0082, 0.0052, 0.0050), 0.0025);
   // 耳たぶ
-  d = smin(d, ellipsoid(a, bb, c, -0.0225, 0.0005, 0.0006, 0.0072, 0.0064, 0.0036), 0.004);
+  d = smin(d, ellipsoid(a, bb, c, -0.0255, 0.0005, 0.0006, 0.0075, 0.0066, 0.0036), 0.004);
   // 耳珠
   d = smin(d, sphere(a, bb, c, -0.006, -0.0098, 0.0022, 0.0030), 0.003);
   return d;
@@ -59,28 +65,28 @@ function ear(ax, y, z) {
 
 // ---- 頭の土台（鼻・唇・目・耳の前）
 function headBase(ax, y, z) {
-  let d = ellipsoid(ax, y, z, 0, 0.036, -0.016, 0.0780, 0.0920, 0.0960);            // 頭蓋
-  d = smin(d, ellipsoid(ax, y, z, 0, -0.0200, 0.0220, 0.0655, 0.0650, 0.0640), 0.034); // 顔の塊
-  d = smin(d, ellipsoid(ax, y, z, 0, -0.0780, 0.0500, 0.0230, 0.0210, 0.0270), 0.046); // あごへのすぼまり
-  d = smin(d, sphere(ax, y, z, 0.0370, -0.0450, 0.0510, 0.0265), 0.030);              // 頬
-  d = smin(d, ellipsoid(ax, y, z, 0, -0.0655, 0.0620, 0.0265, 0.0200, 0.0262), 0.020); // 口もとの土台
-  d = smin(d, sphere(ax, y, z, 0, -0.0890, 0.0668, 0.0158), 0.020);                   // あご先
+  let d = ellipsoid(ax, y, z, 0, 0.034, -0.016, 0.0780, 0.0880, 0.0955);            // 頭蓋
+  d = smin(d, ellipsoid(ax, y, z, 0, -0.0190, 0.0225, 0.0610, 0.0650, 0.0655), 0.034); // 顔の塊
+  d = smin(d, ellipsoid(ax, y, z, 0, -0.0700, 0.0480, 0.0300, 0.0245, 0.0300), 0.024); // あごへのすぼまり
+  d = smin(d, ellipsoid(ax, y, z, 0, -0.0655, 0.0600, 0.0225, 0.0190, 0.0255), 0.018); // 口もとの土台
+  d = smin(d, sphere(ax, y, z, 0, -0.0880, 0.0735, 0.0140), 0.020);                   // あご先
   // ブラシ（押し出し＋／へこみ−）
-  d += 0.0042 * gauss(ax, y, z, 0, -0.0075, 0.086, 0.017, 0.012, 0.02);       // 鼻根のくぼみ
-  d += 0.0020 * gauss(ax, y, z, 0.070, 0.012, 0.040, 0.014, 0.022, 0.03);     // こめかみ
-  d -= 0.0018 * gauss(ax, y, z, 0.050, -0.030, 0.050, 0.02, 0.016, 0.02);     // 頬骨
-  d -= 0.0014 * gauss(ax, y, z, 0.031, 0.022, 0.078, 0.022, 0.009, 0.02);     // 眉の土手
-  d -= 0.0022 * gauss(ax, y, z, 0, 0.060, 0.070, 0.05, 0.035, 0.03);          // おでこの丸み
-  d += 0.0016 * gauss(ax, y, z, 0.026, -0.0730, 0.074, 0.008, 0.008, 0.012);  // 口角の横のへこみ
-  d += 0.0010 * gauss(ax, y, z, 0, -0.0805, 0.080, 0.014, 0.0045, 0.012);     // 下唇の下の溝
+  d += 0.0036 * gauss(ax, y, z, 0, -0.0080, 0.086, 0.016, 0.012, 0.02);       // 鼻根のくぼみ
+  d += 0.0016 * gauss(ax, y, z, 0.068, 0.014, 0.040, 0.014, 0.022, 0.03);     // こめかみ
+  d -= 0.0030 * gauss(ax, y, z, 0.058, -0.020, 0.032, 0.016, 0.018, 0.026);   // 頬骨（顔の最大幅を目の下あたりに）
+  d -= 0.0048 * gauss(ax, y, z, 0.0350, -0.0450, 0.0620, 0.0200, 0.0150, 0.030); // 頬のふくらみ
+  d -= 0.0034 * gauss(ax, y, z, 0.0430, -0.0600, 0.0430, 0.0190, 0.0170, 0.030); // 頬の下〜あごの線をなめらかに
+  d -= 0.0012 * gauss(ax, y, z, 0.031, 0.020, 0.078, 0.022, 0.009, 0.02);     // 眉の土手
+  d -= 0.0018 * gauss(ax, y, z, 0, 0.055, 0.070, 0.05, 0.035, 0.03);          // おでこの丸み
+  d += 0.0010 * gauss(ax, y, z, 0, -0.0790, 0.082, 0.014, 0.0045, 0.012);     // 下唇の下の溝
   return d;
 }
 
 function nose(ax, y, z) {
-  let n = roundCone(ax, y, z, 0, -0.0020, 0.0770, 0, -0.0370, 0.0950, 0.0082, 0.0068); // 鼻すじ
-  n = smin(n, sphere(ax, y, z, 0, -0.0418, 0.0985, 0.0074), 0.006);                     // 鼻先
-  n = smin(n, ellipsoid(ax, y, z, 0.0100, -0.0458, 0.0888, 0.0054, 0.0050, 0.0066), 0.0055); // 小鼻
-  n = smin(n, capsule(ax, y, z, 0, -0.0468, 0.0965, 0, -0.0490, 0.0885, 0.0030), 0.004);    // 鼻柱
+  let n = roundCone(ax, y, z, 0, -0.0060, 0.0770, 0, -0.0330, 0.0905, 0.0072, 0.0052); // 鼻すじ
+  n = smin(n, sphere(ax, y, z, 0, -0.0385, 0.0955, 0.0060), 0.006);                     // 鼻先
+  n = smin(n, ellipsoid(ax, y, z, 0.0076, -0.0425, 0.0872, 0.0037, 0.0036, 0.0050), 0.005); // 小鼻
+  n = smin(n, capsule(ax, y, z, 0, -0.0425, 0.0945, 0, -0.0458, 0.0870, 0.0023), 0.004);    // 鼻柱
   return n;
 }
 
@@ -98,53 +104,109 @@ function body(ax, y, z) {
   return d;
 }
 
-// 目まわりの処理（左目の枠で）。d を受け取り返す
-function eyeRegion(d, ax, y, z) {
+// 開口の輪郭（角度空間の折れ線）までの距離。外側でなめらか（lidOpen は目頭・目尻の縦線で折れる）
+const LID_POLY = (() => {
+  const n = 40, p = [];
+  for (let i = 0; i <= n; i++) { const s = i / n; p.push(E.thIn + (E.thOut - E.thIn) * s, lidUpper(s)); }
+  for (let i = n - 1; i >= 1; i--) { const s = i / n; p.push(E.thIn + (E.thOut - E.thIn) * s, lidLower(s)); }
+  return new Float64Array(p);
+})();
+function lidDist(th, ph) {
+  const P = LID_POLY, n = P.length / 2;
+  let m = 1e9;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const ax = P[i * 2], ay = P[i * 2 + 1], ex = P[j * 2] - ax, ey = P[j * 2 + 1] - ay;
+    const px = th - ax, py = ph - ay;
+    let t = (px * ex + py * ey) / (ex * ex + ey * ey); t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const dx = px - ex * t, dy = py - ey * t, q = dx * dx + dy * dy;
+    if (q < m) m = q;
+  }
+  return Math.sqrt(m);
+}
+
+// 目まわり（左目の枠で）: 眼窩まわりを眼球の殻まで沈め、まぶたの殻を足す
+function eyeShell(d, ax, y, z) {
   const vx = ax - E.x, vy = y - E.y, vz = z - E.z;
   const r2 = vx * vx + vy * vy + vz * vz;
-  if (r2 > 0.05 * 0.05) return d;
+  if (r2 > 0.075 * 0.075 || vz < -0.006) return d;
   const r = Math.sqrt(r2);
   const an = eyeAngles(ax, y, z);
-  const a = lidOpen(an.th, an.ph); // 開口の外側で正（rad）
-  // 漏斗: 開口のふちから離れるほど外へ開く面より外を削る（まぶた〜眉下・目頭・下まぶたの面）
-  if (vz > -0.004) {
-    const s = lidS(an.th);
-    const cth = (an.th - (E.thIn + E.thOut) * 0.5), cph = an.ph - (-0.02);
-    const psi = Math.atan2(cph, cth);
-    const up = Math.max(Math.sin(psi), 0), dn = Math.max(-Math.sin(psi), 0), nasal = Math.max(-Math.cos(psi), 0), temp = Math.max(Math.cos(psi), 0);
-    const K = 0.050 * up * up + 0.070 * dn * dn + 0.13 * nasal * nasal + 0.060 * temp * temp;
-    const ap = Math.max(a, 0);
-    const rs = E.R + E.lidT + 0.0006 + K * Math.pow(ap, 1.5) + 0.30 * ap * ap * ap;
-    d = smax(d, r - rs, 0.0050);
+  const a0 = lidOpen(an.th, an.ph); // 開口の外側で正（rad）
+  const a = a0 > 0 ? lidDist(an.th, an.ph) : 0;
+  const cth = (an.th - (E.thIn + E.thOut) * 0.5), cph = an.ph - (-0.02);
+  const psi = Math.atan2(cph, cth);
+  const up = Math.max(Math.sin(psi), 0), dn = Math.max(-Math.sin(psi), 0), nasal = Math.max(-Math.cos(psi), 0), temp = Math.max(Math.cos(psi), 0);
+  const K = 0.050 * up * up + 0.034 * dn * dn + 0.13 * nasal * nasal + 0.20 * temp * temp;
+  const fade = sstep(0.40, 0.62, a);           // 遠くでは何もしない（段差を作らない）
+  if (fade < 1) {
+    const a3 = Math.max(a - 0.30, 0);
+    const rs = E.R + E.lidT + 0.0005 + K * Math.pow(a, 1.5) + 0.25 * a3 * a3;
+    const carved = smax(d, r - rs, 0.0060);
+    d = carved + (d - carved) * fade;
   }
-  // まぶたの殻
-  d = smin(d, r - (E.R + E.lidT), 0.0038);
-  // 開口（眼球の少し内側まで）
-  const reg = Math.max(a * (E.R + E.lidT), (E.R - 0.0013) - r, r - (E.R + E.lidT + 0.012));
-  d = smax(d, -reg, 0.00045);
+  d = smin(d, r - (E.R + E.lidT), 0.0030);
+  // 二重の折り目
+  const s = lidS(an.th);
+  if (s > 0.0 && s < 1.08 && a0 > 0) {
+    const U = lidUpper(clamp(s, 0, 1));
+    const dc = an.ph - U - 0.150;
+    const win = sstep(0.02, 0.22, s) * sstep(1.08, 0.82, s) * Math.exp(-(((r - (E.R + E.lidT)) / 0.004) ** 2));
+    d += 0.00085 * Math.exp(-((dc / 0.030) ** 2)) * win;
+  }
   return d;
 }
+function eyeOpening(d, ax, y, z) {
+  const vx = ax - E.x, vy = y - E.y, vz = z - E.z;
+  const r2 = vx * vx + vy * vy + vz * vz;
+  if (r2 > 0.045 * 0.045 || vz < 0) return d;
+  const r = Math.sqrt(r2);
+  const an = eyeAngles(ax, y, z);
+  const a = lidOpen(an.th, an.ph);
+  const reg = Math.max(a * (E.R + E.lidT), (E.R - 0.0013) - r, r - (E.R + E.lidT + 0.012));
+  return smax(d, -reg, 0.00045);
+}
+
+// 唇なしの顔（口の線の奥行き表を作るのに使う）
+function faceNoLips(ax, y, z) {
+  let d = headBase(ax, y, z);
+  if (y < -0.03) d = smin(d, body(ax, y, z), 0.022);
+  if (z > 0.03 && y < 0.035 && y > -0.12) {
+    d = eyeShell(d, ax, y, z);
+    d = smin(d, nose(ax, y, z), 0.0065 + 0.0105 * sstep(-0.046, -0.030, y));
+  }
+  return d;
+}
+function buildMouthTable() {
+  MZ = new Float64Array(MZ_N + 1);
+  for (let i = 0; i <= MZ_N; i++) {
+    const x = i * MZ_H, y = mouthY(x);
+    let z = 0.12, d = faceNoLips(x, y, z);
+    for (let k = 0; k < 300 && d > 0.00001; k++) { z -= Math.max(d * 0.5, 0.00001); d = faceNoLips(x, y, z); }
+    MZ[i] = z;
+  }
+}
+buildMouthTable();
+export const mouthCorner = [M.w, mouthY(M.w), mouthZs(M.w)];
+export const mouthCenterZ = mouthZs(0);
 
 export function figure(x, y, z) {
   const ax = Math.abs(x);
   // 遠い所は粗い球で早期に返す
   const far = Math.hypot(ax, y + 0.20, z) - 0.42;
   if (far > 0.02) return far;
-  let d = headBase(ax, y, z);
-  if (y < -0.03) d = smin(d, body(ax, y, z), 0.022);
-  if (z > 0.03 && y < 0.03 && y > -0.12) {
-    // 鼻
-    d = smin(d, nose(ax, y, z), 0.0085);
+  let d = faceNoLips(ax, y, z);
+  if (z > 0.03 && y < 0.035 && y > -0.12) {
     // 人中
-    d = smax(d, -capsule(ax, y, z, 0, -0.0520, 0.0940, 0, -0.0615, 0.0958, 0.0021), 0.0042);
+    d = smax(d, -capsule(ax, y, z, 0, -0.0490, 0.0905, 0, -0.0595, mouthCenterZ + 0.0012, 0.0019), 0.0040);
     // 唇
     const lp = lips(ax, y, z);
-    d = smin(d, smin(lp[0], lp[1], 0.0011), 0.0034);
+    d = smin(d, smin(lp[0], lp[1], 0.0011), 0.0030);
     // 口角の小さなくぼみ
-    d = smax(d, -sphere(ax, y, z, M.w + 0.0012, mouthY(M.w) + 0.0002, mouthZ(M.w) + 0.0022, 0.0022), 0.0034);
+    d = smax(d, -sphere(ax, y, z, M.w + 0.0008, mouthCorner[1] + 0.0002, mouthCorner[2] + 0.0014, 0.0012), 0.0030);
     // 鼻の穴
-    d = smax(d, -ellipsoid(ax, y, z, 0.0056, -0.0495, 0.0925, 0.0029, 0.0020, 0.0040), 0.0014);
-    d = eyeRegion(d, ax, y, z);
+    d = smax(d, -ellipsoid(ax, y, z, 0.0038, -0.0462, 0.0876, 0.0016, 0.0009, 0.0020), 0.0018);
+    d = eyeOpening(d, ax, y, z);
   }
   if (ax > 0.045 && z < 0.03 && z > -0.06) d = smin(d, ear(ax, y, z), 0.0045);
   return d;
