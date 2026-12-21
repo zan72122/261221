@@ -168,7 +168,7 @@ export function buildKnots(max = 10) {
         vec3 col = hairShade(T, N, V, vW, vH.x, vH.y, 3.0, 0.6, 0.0, 0.9, 0.3);
         // 光る結び目（ここをとかしてね、のしるし）
         float tw = 0.5 + 0.5 * sin(uTime * 4.0 + vH.y * 2.0);
-        col += vec3(1.0, 0.85, 0.5) * (0.10 + 0.12 * tw + 0.5 * vHi);
+        col += vec3(1.0, 0.85, 0.5) * (0.05 + 0.08 * tw + 0.22 * vHi * (0.6 + 0.4 * tw));
         gl_FragColor = vec4(col, 1.0);
       }`,
   });

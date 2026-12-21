@@ -7,9 +7,10 @@ import { Game } from './game.js';
 const qs = new URLSearchParams(location.search);
 const DEV = qs.has('dev');
 const canvas = document.getElementById('c');
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); setTimeout(() => location.reload(), 600); });
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
 renderer.setClearColor(0x000000, 1);
-let scale = qs.has('dpr') ? +qs.get('dpr') : Math.min(window.devicePixelRatio || 1, 2) * 0.85;
+let scale = qs.has('dpr') ? +qs.get('dpr') : Math.min(window.devicePixelRatio || 1, 2) * 0.75;
 let W = 0, H = 0;
 const post = new Post(renderer, { width: 4, height: 4, samples: 4 });
 function resize() {
@@ -34,7 +35,7 @@ function frame(now) {
     if (dt > 0.042) slow++; else slow = Math.max(slow - 1, 0);
     if (dt < 0.02) fast++; else fast = 0;
     if (slow > 40 && scale > 0.8) { scale = Math.max(0.8, scale * 0.85); slow = 0; resize(); }
-    if (fast > 240 && scale < Math.min(window.devicePixelRatio || 1, 2) * 0.85) { scale = Math.min(scale * 1.08, Math.min(window.devicePixelRatio || 1, 2) * 0.85); fast = 0; resize(); }
+    if (fast > 240 && scale < Math.min(window.devicePixelRatio || 1, 2) * 0.75) { scale = Math.min(scale * 1.08, Math.min(window.devicePixelRatio || 1, 2) * 0.75); fast = 0; resize(); }
   }
   requestAnimationFrame(frame);
 }

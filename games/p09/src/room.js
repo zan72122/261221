@@ -3,7 +3,7 @@ import { THREE, makeMat, GLSL_COMMON, G } from './gl.js';
 
 export const ROOM = {
   c: new THREE.Vector3(-1.4, 0, -0.1),   // 部屋の中心（床）
-  rIn: 2.4, rOut: 2.85, h: 3.5, ground: -7.0,
+  rIn: 2.4, rOut: 2.85, h: 3.5, ground: -3.6,
   winPhi: Math.PI / 2,                     // 窓の向き（部屋の中心から見た角度）
   winHalf: 0.53, sill: 0.92, winTop: 1.86,
 };
@@ -64,6 +64,7 @@ function roomMaterial(kind) {
           vec3 tg = normalize(vec3(d.y, 0.0, -d.x));
           n = normalize(n + tg * (vnoise2(q * 30.0) - 0.5) * 0.25 + vec3(0.0, 1.0, 0.0) * (vnoise2(q * 30.0 + 7.0) - 0.5) * 0.25);
           alb *= mix(0.78, 1.0, bump0);
+          alb *= mix(1.0, 0.62, step(${(ROOM.rIn + 0.2).toFixed(2)}, length(d)));   // 塔の外側は日に焼けた落ちついた色
         } else if (uKind < 1.5) {     // 床板
           vec2 q = vW.xz - uRC.xz;
           float pw = 0.19; float row = floor(q.x / pw);

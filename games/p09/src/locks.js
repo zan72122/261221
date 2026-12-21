@@ -78,16 +78,16 @@ export class Locks {
     this.mesh = new THREE.Mesh(this.buildGeometry(), this.mat); this.mesh.frustumCulled = false;
     // 状態
     this.lam = new Float32Array(NL).fill(1); this.lamT = new Float32Array(NL).fill(1);
-    this.flow = 0; this.flowT = 0; this.front = 0;   // 窓へ流れる量と先頭の位置（m）
+    this.flowT1 = 0; this.flowK = 0;                 // 窓へ流れた量（ロープの進んだ長さ m）
     this.wind = 0; this.swirl = 0;
-    this.B = new THREE.Vector3(0.80, 0, 0.62);      // 毛玉の中心（床）
+    this.B = new THREE.Vector3(0.66, 0, 0.50);      // 毛玉の中心（床）
     this.Rmax = 0.30; this.R = 0;
     const R = rng(91);
     this.seed = Array.from({ length: NL }, () => R());
     this.layer = Array.from({ length: NL }, () => R());
     this.offs = Array.from({ length: NL }, (_, i) => (i / (NL - 1) - 0.5) + (R() - 0.5) * 0.03);
     this.buildPaths();
-    this.o = newPathOut(); this.o2 = newPathOut();
+    this.o = newPathOut(); this.o2 = newPathOut(); this.o3 = newPathOut();
     this.v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     this.exitDir = new THREE.Vector3();
   }
@@ -111,7 +111,8 @@ export class Locks {
     return g;
   }
   // 道すじ（世界の座標）
-  buildPaths() {
+  buildPaths(meadowAng = 0) {
+    this.meadowAng = meadowAng;
     const root = this.P.root; root.updateMatrixWorld();
     const M = root.matrixWorld;
     const W = (x, y, z) => headScale(new THREE.Vector3(x, y, z)).applyMatrix4(M).toArray();
@@ -137,11 +138,21 @@ export class Locks {
     const wc = ROOM.winCenter, sill = ROOM.sill, xi = c.x + ROOM.rIn, xo = c.x + ROOM.rOut;
     const g = ROOM.ground;
     const win = [[B.x, 0.012, B.z], [B.x + 0.10, 0.03, B.z - 0.25], [xi - 0.22, 0.02, wc.z + 0.05], [xi - 0.03, 0.12, wc.z], [xi - 0.03, sill - 0.12, wc.z], [xi + 0.05, sill + 0.03, wc.z], [xo - 0.05, sill + 0.03, wc.z], [xo + 0.06, sill - 0.10, wc.z],
-      [xo + 0.05, sill - 1.5, wc.z], [xo + 0.05, g + 2.0, wc.z], [xo + 0.10, g + 0.10, wc.z], [xo + 0.9, g + 0.02, wc.z + 0.2], [xo + 3.0, g + 0.02, wc.z + 0.9], [xo + 5.5, g + 0.02, wc.z + 1.6]];
-    const wup = [[0, 1, 0], [0, 1, 0], [0, 1, 0], [-1, 0.2, 0], [-1, 0, 0], [0, 1, 0], [0, 1, 0], [1, 0.4, 0], [1, 0, 0], [1, 0, 0], [1, 0.5, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0]];
+      [xo + 0.05, sill - 1.5, wc.z], [xo + 0.05, g + 2.0, wc.z], [xo + 0.10, g + 0.10, wc.z]];
+    // 草原: 塔の根もとから、周回ごとに少しずつちがう向きへ
+    { const ca = Math.cos(meadowAng), sa = Math.sin(meadowAng); const M = (dx, dz) => [xo + 0.10 + dx * ca - dz * sa, g + 0.02, wc.z + dx * sa + dz * ca];
+      win.push(M(0.8, 0.15), M(2.6, 0.55 + 0.4 * Math.sin(meadowAng * 3)), M(4.6, 0.9 - 0.5 * Math.sin(meadowAng * 2)), M(6.4, 1.2)); }
+    const wup = [[0, 1, 0], [0, 1, 0], [0, 1, 0], [-1, 0.2, 0], [-1, 0, 0], [0, 1, 0], [0, 1, 0], [1, 0.4, 0], [1, 0, 0], [1, 0, 0], [1, 0.5, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0]];
     this.winPath = new Path(win, wup, 0.03);
-    this.groundS = 0; { const o = newPathOut(); for (let s = 0; s < this.winPath.length; s += 0.05) { this.winPath.eval(s, o); if (o.p.y < g + 0.3) { this.groundS = s; break; } } }
+    this.groundS = 0; this.sillS = 0;
+    { const o = newPathOut(); let sill = false; for (let s = 0; s < this.winPath.length; s += 0.01) { this.winPath.eval(s, o); if (!sill && o.p.y > ROOM.sill - 0.02 && o.p.x > xi - 0.08) { this.sillS = s; sill = true; } if (o.p.y < g + 0.3) { this.groundS = s; break; } } }
+    this.flowLen = this.winPath.length;
+    this.tipD = new Float32Array(NL);
+    // ロープ全体が落ちつくまでの長さ（毛先がいちばん長い）
+    this.flowRhoMax = 5.6 + this.flowLen - this.sillS;
   }
+  // 床の点 P から窓の道すじの点（dd、窓台より先なら窓台）までの空中の長さ
+  airLen(P, dd, tmp) { this.winPath.eval(Math.min(dd, this.sillS), this.o3); return P.distanceTo(this.o3.p) * 1.15 + 0.05; }
   // 毛玉の中の位置
   ballPoint(i, w, out) {
     const sd = this.seed[i] * 100;
@@ -173,13 +184,13 @@ export class Locks {
     }
     const rem = this.remaining();
     this.R = this.Rmax * Math.cbrt(Math.max(rem, 0));
-    this.flow += Math.sign(this.flowT - this.flow) * Math.min(Math.abs(this.flowT - this.flow), dt * 0.12);
+    this.flowK = this.flowT1 > 0 ? 1 : 0;
     const P = this.pos, F = this.frm, o = this.o, o2 = this.o2, v = this.v[0], up = this.v[1], tmp = this.v[2];
     const rootM = this.P.root.matrixWorld;
     const chestM = this.P.RIG.uMChest.value;
     const invRoot = this._inv || (this._inv = new THREE.Matrix4()); invRoot.copy(rootM).invert();
     const L = LOCK_LEN;
-    const flowLen = this.winPath.length;
+    for (let i = 0; i < NL; i++) this.tipD[i] = L - this.inPaths[i].length;
     for (let i = 0; i < NL; i++) {
       const ip = this.inPaths[i], Lin = ip.length;
       const lam = this.lam[i];
@@ -212,23 +223,42 @@ export class Locks {
           if (w < 0.22) { ip.eval(Math.min(s, Lin), o); const k = sst(0, 0.22, w); v.lerp(tmp.copy(o.p).addScaledVector(o.u, 0.006), 1 - k); up.lerp(o.u, 1 - k).normalize(); wound = k; ao = ao * k + 0.85 * (1 - k); }
           if (w > Wn - 0.25) { this.river.eval(this.R * 0.9, o); const k = sst(Wn - 0.25, Wn, w); v.lerp(tmp.copy(o.p).addScaledVector(o.s, off * 0.34), k); up.lerp(o.u, k).normalize(); wound *= 1 - k; }
         } else {                         // とかされた毛（床の川 → 窓の外）
-          const d = s - sExit + this.R * 0.9;
+          const d = s - sExit + this.R * 0.9, d0 = s - sExit;
           this.river.eval(d, o);
           v.copy(o.p).addScaledVector(o.s, off * 0.34 + Math.sin(d * 2.2 + i) * 0.012).addScaledVector(o.u, 0.004 + 0.011 * lay);
           up.copy(o.u);
           // ゆるやかな波
           v.addScaledVector(o.s, Math.sin(d * 1.3 - t * 0.6) * 0.03 * sst(0.3, 1.5, d));
           ao = 0.92;
-          if (this.flow > 0) {
-            const q = L - s;
-            const fw = 1 - sst(this.front - 1.2, this.front, q);
-            if (fw > 0) {
-              const k = flowLen / Math.max(tipLen, 1);
-              const dd = (s - Lin) * k;
-              this.winPath.eval(dd, o2);
-              const fan = 1 + 7 * sst(this.groundS, this.groundS + 4, dd);
-              tmp.copy(o2.p).addScaledVector(o2.s, off * 0.40 * fan).addScaledVector(o2.u, 0.006 + 0.012 * lay);
-              v.lerp(tmp, fw); up.lerp(o2.u, fw).normalize();
+          if (this.flowK > 0) {
+            // 窓の外へ: 床の点 → 空中を窓へ → 窓台を越えて壁を伝い草原へ（毛先から順に、1本のロープのように滑る）
+            const D = this.tipD[i], kk = this.flowLen / D;
+            const dd = d0 * kk;                                  // 最後に落ちつく場所（窓の道すじの上）
+            const air = this.airLen(o.p, dd, tmp);              // 空中の長さ
+            const rhoF = dd >= this.sillS ? air + dd - this.sillS : air;
+            const rho = Math.min(rhoF, Math.max(0, this.flowT1 - (this.flowRhoMax - rhoF)));
+            if (rho > 0) {
+              const P0 = this.v[3].copy(v);
+              if (rho < air) {
+                // 空中: 2次ベジェ（持ち上がって窓へ）
+                const u = rho / air, target = dd >= this.sillS ? this.sillS : dd;
+                this.winPath.eval(target, o2);
+                const cx = (P0.x + o2.p.x) * 0.5, cz = (P0.z + o2.p.z) * 0.5, cy = Math.max(P0.y, o2.p.y) + 0.35 + 0.25 * Math.sin(i * 1.7);
+                const a = (1 - u) * (1 - u), b = 2 * u * (1 - u), c = u * u;
+                v.set(a * P0.x + b * cx + c * o2.p.x, a * P0.y + b * cy + c * o2.p.y, a * P0.z + b * cz + c * o2.p.z);
+                v.addScaledVector(o2.s, off * 0.40 * u);
+                up.lerp(o2.u, u).normalize();
+                v.y += Math.sin(t * 2.5 + s * 3 + i) * 0.03 * Math.sin(u * Math.PI);
+              } else {
+                const w = dd >= this.sillS ? this.sillS + (rho - air) : dd;
+                this.winPath.eval(w, o2);
+                const fan = 1 + 7 * sst(this.groundS, this.groundS + 4, w);
+                v.copy(o2.p).addScaledVector(o2.s, off * 0.40 * fan).addScaledVector(o2.u, 0.006 + 0.012 * lay);
+                // 草原では毛先がゆるく波うつ
+                v.addScaledVector(o2.s, Math.sin(w * 1.1 - t * 0.7 + i) * 0.05 * sst(this.groundS, this.groundS + 2, w));
+                up.copy(o2.u);
+              }
+              ao = 0.95;
             }
           }
         }

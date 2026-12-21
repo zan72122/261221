@@ -29,9 +29,6 @@ const VS = /* glsl */`
     vTh = aThread;
     if (aThread >= 0.0) { int k = int(aThread + 0.5); for (int i = 0; i < ${MAX_THREADS}; i++) if (i == k) rev = uReveal[i]; }
     vRev = rev;
-    // まだ編みこまれていない所はつぶして見せない
-    float shown = step(t, rev);
-    if (aThread >= 0.0) p = mix((uMChest * vec4(r, 1.0)).xyz, p, shown);
     vec4 wp = modelMatrix * vec4(p, 1.0);
     vW = wp.xyz; mat3 mm = mat3(modelMatrix);
     vN = normalize(mm * n); vT = normalize(mm * T); vM = normalize(mm * M); vH = aH; vAo = aM.w;
@@ -49,6 +46,7 @@ const FS = /* glsl */`
       float ao = vAo * mix(0.55, 1.0, dot(N0, M) * 0.5 + 0.5);
       gl_FragColor = vec4(hairShade(T, N, V, vW, vH.x, vH.y, vH.z, vH.w, sunDepthIn(vW, 1.4), ao, uOrder), 1.0);
     } else {
+      if (vH.w > vRev) discard;   // まだ編みこまれていない所
       int k = int(vTh + 0.5); vec3 c = vec3(1.0);
       for (int i = 0; i < ${MAX_THREADS}; i++) if (i == k) c = uTC[i];
       // 絹の糸: 糸の向きにそったつや
@@ -65,7 +63,7 @@ const FS = /* glsl */`
   }`;
 
 export function buildBraid() {
-  const path = new Path(CENTER.map((p) => headScale(new THREE.Vector3(...p)).toArray()), CENTER.map(() => [-1, 0.0, 0.25]), 0.002);
+  const path = new Path(CENTER, CENTER.map(() => [-1, 0.0, 0.25]), 0.002);
   const pos = [], nrm = [], tan = [], h = [], m = [], th = [], idx = [];
   const o = { p: new THREE.Vector3(), t: new THREE.Vector3(), u: new THREE.Vector3(), s: new THREE.Vector3() };
   const C = new THREE.Vector3(), Cn = new THREE.Vector3(), T = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3();
@@ -116,10 +114,12 @@ export function buildBraid() {
   const reveal = new Array(MAX_THREADS).fill(0), colors = Array.from({ length: MAX_THREADS }, () => new THREE.Color(1, 1, 1));
   const mat = makeMat({ uniforms: { ...RIG, ...HAIR_COL, ...HEADHAIR, uReveal: { value: reveal }, uTC: { value: colors } }, vertexShader: VS, fragmentShader: FS });
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false;
-  const endSkin = path.eval(path.length * 0.985, o).p.clone();
-  const topSkin = path.eval(0.02, o).p.clone();
+  // 姫の肌の座標での三つ編みの先と根もと（頭の拡大をかけたもの）
+  path.eval(path.length * 0.985, o); const endSkin = headScale(o.p.clone());
+  path.eval(path.length * 0.35, o); const midSkin = headScale(o.p.clone());
+  path.eval(0.02, o); const topSkin = headScale(o.p.clone());
   return {
-    mesh, mat, reveal, colors, endSkin, topSkin, count: 0,
+    mesh, mat, reveal, colors, endSkin, midSkin, topSkin, path,
     setThread(j, rgb, rev) { colors[j].setRGB(rgb[0], rgb[1], rgb[2]); reveal[j] = rev; },
   };
 }

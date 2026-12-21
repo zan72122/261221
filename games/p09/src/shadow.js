@@ -33,12 +33,14 @@ export class SunShadow {
     G.uShadowMat.value.copy(this.bias).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
     G.uShadowRange.value = this.depth;
     G.uShadowTexel.value = 1 / this.size * (1.5 / this.half);   // 影のぼかしは m 単位でおよそ一定に
-    const swapped = [];
+    const swapped = [], hidden = [];
     scene.traverseVisible((o) => {
-      if (!o.isMesh || o.userData.noShadow) return;
+      if (!o.isMesh) return;
+      if (o.userData.noShadow) { hidden.push(o); return; }
       swapped.push([o, o.material]);
       o.material = depthTwin(o.material);
     });
+    for (const o of hidden) o.visible = false;
     const was = G.uShadowOn.value; G.uShadowOn.value = 0;
     this.r.setRenderTarget(this.rt); this.r.setViewport(0, 0, this.size, this.size); this.r.setScissorTest(false);
     this.r.clear(true, true, false);
@@ -46,5 +48,6 @@ export class SunShadow {
     this.r.setRenderTarget(null);
     G.uShadowOn.value = was;
     for (const [o, m] of swapped) o.material = m;
+    for (const o of hidden) o.visible = true;
   }
 }

@@ -29,7 +29,7 @@ const eyes = buildEyes(); root.add(eyes.group);
 if (num('lash', 1)) root.add(buildLashes());
 if (num('brow', 1) && bins.head.extra.brow) root.add(buildBrows(bins.head.extra.brow));
 let hair = null;
-if (num('hair', 0)) { const m = await import('../src/princess/hair.js'); hair = await m.buildHeadHair({ cap: bins.cap, quality: num('hq', 1) }); root.add(hair.group); }
+if (num('hair', 0)) { const m = await import('../src/princess/hair.js'); hair = await m.buildHeadHair({ cap: bins.cap, quality: num('hq', 1) }); root.add(hair.group); const bm = await import('../src/braid.js'); const br = bm.buildBraid(); root.add(br.mesh); for (let j = 0; j < num('threads', 0); j++) br.setThread(j, [[0.3,0.66,1],[0.98,0.58,0.16],[1,0.34,0.58]][j % 3], 1); }
 const light = qs.get('light') || 'studio';
 if (light === 'studio') {
   G.uSunDir.value.set(-0.50, 0.55, 0.67).normalize(); G.uSunCol.value.setRGB(1.05, 0.98, 0.92);

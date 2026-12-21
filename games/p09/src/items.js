@@ -22,7 +22,7 @@ function merge(parts) {
   for (const [g0, c, gloss = 0.3] of parts) {
     const g = g0.index ? g0 : g0.toNonIndexed();
     const base = pos.length / 3, P = g.attributes.position.array, N = g.attributes.normal.array;
-    const cc = new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace);
+    const cc = new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
     for (let i = 0; i < P.length / 3; i++) { pos.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); nrm.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); col.push(cc.r, cc.g, cc.b); gl.push(gloss); }
     if (g.index) for (const v of g.index.array) idx.push(base + v); else for (let i = 0; i < P.length / 3; i++) idx.push(base + i);
   }
@@ -82,18 +82,18 @@ export class Item {
     this.kind = kind;
     const m = kind === 'bird' ? birdModel() : kind === 'acorn' ? acornModel() : ribbonModel();
     this.group = m.group; this.mat = m.mat; this.wings = m.wings;
-    this.group.visible = false; this.state = 'hidden'; this.t = 0;
+    this.group.visible = false; this.state = 'hidden'; this.t = 0; this.size = 1.6; this.onRest = null; this.baseYaw = 0; this.seed = Math.random();
     this.p = new THREE.Vector3(); this.from = new THREE.Vector3(); this.to = new THREE.Vector3(); this.n = new THREE.Vector3(0, 1, 0);
   }
   // 毛玉の表面の点 p（外向き n）から出てくる
-  emerge(p, n, rest) { this.state = 'emerge'; this.t = 0; this.from.copy(p); this.n.copy(n); this.to.copy(rest); this.group.visible = true; this.group.scale.setScalar(0.01); }
+  emerge(p, n, rest, faceTo) { this.state = 'emerge'; this.t = 0; this.from.copy(p); this.n.copy(n); this.to.copy(rest); this.faceTo = faceTo ? faceTo.clone() : null; this.group.visible = true; this.group.scale.setScalar(0.01); }
   update(dt, time) {
     this.t += dt; const t = this.t, g = this.group;
     this.mat.uniforms.uFlash.value = Math.max(0, 0.6 - t * 0.8) * (this.state === 'emerge' ? 1 : 0);
     if (this.state === 'emerge') {
       const k = Math.min(t / 0.7, 1), e = 1 - Math.pow(1 - k, 3);
       g.position.copy(this.from).addScaledVector(this.n, 0.05 * e + 0.03 * Math.sin(k * Math.PI));
-      g.scale.setScalar(0.01 + 0.99 * e * (1 + 0.25 * Math.sin(k * Math.PI)));
+      g.scale.setScalar((0.01 + 0.99 * e * (1 + 0.25 * Math.sin(k * Math.PI))) * this.size);
       g.rotation.set(0, Math.atan2(this.n.x, this.n.z), Math.sin(t * 20) * 0.2 * (1 - k));
       if (this.wings) for (const [i, w] of this.wings.entries()) w.rotation.z = (i ? -1 : 1) * Math.sin(t * 40) * 0.8 * k;
       if (t > 1.3) { this.state = 'travel'; this.t = 0; this.from.copy(g.position); }
@@ -107,13 +107,13 @@ export class Item {
       if (this.kind !== 'acorn') g.rotation.set(0, Math.atan2(d.x, d.z), Math.sin(t * 5) * 0.15);
       if (this.wings) for (const [i, w] of this.wings.entries()) w.rotation.z = (i ? -1 : 1) * (0.3 + Math.sin(t * 34) * 0.9) * (1 - k * 0.7);
       if (this.kind === 'ribbon') g.rotation.z = Math.sin(t * 6) * 0.5;
-      if (k >= 1) { this.state = 'rest'; this.t = 0; }
+      if (k >= 1) { this.state = 'rest'; this.t = 0; this.baseYaw = g.rotation.y; if (this.faceTo) { this.baseYaw = Math.atan2(this.faceTo.x - g.position.x, this.faceTo.z - g.position.z); g.rotation.set(0, this.baseYaw, 0); } if (this.onRest) { const f = this.onRest; this.onRest = null; f(this); } }
     } else if (this.state === 'rest') {
       if (this.kind === 'bird') {
         g.rotation.x = Math.sin(time * 1.7) * 0.06; g.position.y = this.to.y + Math.abs(Math.sin(time * 0.9)) * 0.004;
-        const hop = Math.sin(time * 0.5) > 0.97; g.rotation.y += hop ? dt * 2 : 0;
+        g.rotation.y = this.baseYaw + Math.sin(time * 0.37 + this.seed * 9) * 0.45 + (Math.sin(time * 0.21 + this.seed * 5) > 0.55 ? 0.5 : 0);
         if (this.wings) for (const [i, w] of this.wings.entries()) w.rotation.z = (i ? -1 : 1) * (Math.sin(time * 0.7) > 0.95 ? Math.sin(time * 40) * 0.7 : 0.05);
-      } else if (this.kind === 'ribbon') { g.rotation.z = Math.sin(time * 1.3) * 0.12; }
+      } else if (this.kind === 'ribbon') { if (!this.follow) g.rotation.z = Math.sin(time * 1.3) * 0.12; }
     }
   }
 }

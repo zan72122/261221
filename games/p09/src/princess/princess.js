@@ -7,6 +7,7 @@ import { buildLashes, buildBrows } from './lashes.js';
 import { buildHeadHair } from './hair.js';
 import { RIG, setPose } from './rig.js';
 import { buildBody } from './body.js';
+import { buildBraid } from '../braid.js';
 
 export async function buildPrincess({ base = './', quality = 1 } = {}) {
   const [bins, bbins] = await Promise.all([loadBin(base + 'assets/head.bin'), loadBin(base + 'assets/body.bin')]);
@@ -19,8 +20,9 @@ export async function buildPrincess({ base = './', quality = 1 } = {}) {
   const lashes = buildLashes();
   const brows = buildBrows(bins.head.extra.brow);
   const hair = await buildHeadHair({ cap: bins.cap, quality });
-  skin.add(head, bust, eyes.group, lashes, brows, hair.group);
+  const braid = buildBraid();
+  skin.add(head, bust, eyes.group, lashes, brows, hair.group, braid.mesh);
   const body = buildBody(bbins, skin);
   body.snap();
-  return { root, skin, head, bust, eyes, lashes, brows, hair, body, bins, RIG, setPose };
+  return { root, skin, head, bust, eyes, lashes, brows, hair, braid, body, bins, RIG, setPose };
 }
