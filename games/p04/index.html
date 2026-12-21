@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>&#8203;</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #cfd6e0; touch-action: none; overscroll-behavior: none; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #veil { position: fixed; inset: 0; background: #cfd6e0; transition: opacity 1.2s ease; pointer-events: none; }
+  #veil.hide { opacity: 0; }
+  #spin { position: absolute; left: 50%; top: 50%; width: 84px; height: 84px; margin: -42px 0 0 -42px; border-radius: 50%; border: 8px solid rgba(255,255,255,.55); border-top-color: #f48fb1; animation: sp 1s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="veil"><div id="spin"></div></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

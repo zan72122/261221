@@ -385,6 +385,41 @@ export function sdfThickness(sdf, x, y, z, nx, ny, nz, maxT = 2.5) {
   return 1;
 }
 
+// ---------------------------------------------------------------- tube helper (lashes / brows / trims)
+export function buildTubes(tubes, sides) {
+  // tubes: [{pts:[[x,y,z,r]...], color:[r,g,b], anchor:[x,y,z] | perRing, up:[x,y,z]}]
+  const P = [], N = [], C = [], A = [], I = [];
+  for (const tb of tubes) {
+    const base = P.length / 3, n = tb.pts.length;
+    for (let i = 0; i < n; i++) {
+      const p = tb.pts[i], pa = tb.pts[Math.max(0, i - 1)], pb = tb.pts[Math.min(n - 1, i + 1)];
+      let tx = pb[0] - pa[0], ty = pb[1] - pa[1], tz = pb[2] - pa[2];
+      const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
+      const up = tb.up || [0, 1, 0];
+      let bx = ty * up[2] - tz * up[1], by = tz * up[0] - tx * up[2], bz = tx * up[1] - ty * up[0];
+      const bl = Math.hypot(bx, by, bz) || 1; bx /= bl; by /= bl; bz /= bl;
+      const ux = by * tz - bz * ty, uy = bz * tx - bx * tz, uz = bx * ty - by * tx;
+      const an = tb.anchors ? tb.anchors[i] : tb.anchor;
+      for (let s = 0; s < sides; s++) {
+        const th = (s / sides) * Math.PI * 2, cs = Math.cos(th), sn = Math.sin(th);
+        const fx = tb.flat || 1;
+        const ox = (bx * cs * fx + ux * sn), oy = (by * cs * fx + uy * sn), oz = (bz * cs * fx + uz * sn);
+        P.push(p[0] + ox * p[3], p[1] + oy * p[3], p[2] + oz * p[3]);
+        const ol = Math.hypot(ox, oy, oz) || 1;
+        N.push(ox / ol, oy / ol, oz / ol);
+        const shade = tb.tipFade ? 1 - 0.0 * (i / (n - 1)) : 1;
+        C.push(tb.color[0] * shade, tb.color[1] * shade, tb.color[2] * shade, 1);
+        A.push(an[0], an[1], an[2]);
+      }
+    }
+    for (let i = 0; i < n - 1; i++) for (let s = 0; s < sides; s++) {
+      const a = base + i * sides + s, b = base + i * sides + ((s + 1) % sides), c = a + sides, d = b + sides;
+      I.push(a, c, b, b, c, d);
+    }
+  }
+  return { position: new Float32Array(P), normal: new Float32Array(N), color: new Float32Array(C), index: new Uint32Array(I), _anchor: new Float32Array(A) };
+}
+
 // ---------------------------------------------------------------- pack writer
 // Pack: [u32 headerBytes][JSON header][pad][blobs]
 export class Pack {
