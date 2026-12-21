@@ -30,7 +30,7 @@ function addTube(out, pts, r0, r1, sides, extra) {
 
 function hairMaterial(isBrow) {
   return makeMat({
-    uniforms: { ...RIG, uCol: { value: isBrow ? new THREE.Color(0.20, 0.105, 0.045) : new THREE.Color(0.030, 0.016, 0.012) } },
+    uniforms: { ...RIG, uCol: { value: isBrow ? new THREE.Color(0.34, 0.19, 0.085) : new THREE.Color(0.030, 0.016, 0.012) } },
     defines: isBrow ? { BROW: 1 } : {},
     vertexShader: /* glsl */`
       ${GLSL_COMMON}
@@ -84,7 +84,7 @@ export function buildLashes() {
         const sweep = (t - 0.32) * 1.25;
         let len, d0, d1;
         if (upper) {
-          len = (0.0040 + 0.0050 * Math.pow(Math.sin(Math.PI * Math.min(t * 0.62 + 0.12, 1)), 1.0) + 0.0022 * Math.max(t - 0.6, 0) / 0.4) * (0.82 + 0.36 * R());
+          len = (0.0046 + 0.0056 * Math.pow(Math.sin(Math.PI * Math.min(t * 0.62 + 0.12, 1)), 1.0) + 0.0030 * Math.max(t - 0.6, 0) / 0.4) * (0.82 + 0.36 * R());
           d0 = radial.clone().multiplyScalar(0.85).addScaledVector(upv, 0.10).addScaledVector(lat, sweep * 0.7).normalize();
           d1 = radial.clone().multiplyScalar(0.30).addScaledVector(upv, 0.95).addScaledVector(lat, sweep * 1.2).normalize();
         } else {
@@ -96,11 +96,12 @@ export function buildLashes() {
         const pts = []; const NS = 6;
         for (let k = 0; k <= NS; k++) { const u = k / NS, w = 1 - u; pts.push(w * w * root.x + 2 * w * u * c1.x + u * u * c2.x, w * w * root.y + 2 * w * u * c1.y + u * u * c2.y, w * w * root.z + 2 * w * u * c1.z + u * u * c2.z); }
         const dU = upper ? lidPsi(th, lidClose(th)) - lidPsi(th, lidUpper(th)) : 0, dL = upper ? 0 : lidPsi(th, lidClose(th)) - lidPsi(th, lidLower(th));
-        addTube(out, pts, upper ? 0.00034 : 0.00020, 0.00005, 4, [dU, dL, R()]);
+        addTube(out, pts, upper ? 0.00042 * (1 + 0.35 * Math.max(t - 0.55, 0) / 0.45) : 0.00019, 0.00005, 4, [dU, dL, R()]);
       }
     };
-    mk(true, 30, 0.06, 0.995);
-    mk(false, 11, 0.42, 0.97);
+    mk(true, 40, 0.06, 0.995);
+    mk(true, 14, 0.50, 1.0);       // 目じりは毛を重ねて濃く
+    mk(false, 14, 0.38, 0.97);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(out.pos, 3));
@@ -126,7 +127,7 @@ export function buildBrows(brow) {
   for (const side of [1, -1]) {
     const count = 230;
     for (let h = 0; h < count; h++) {
-      const u = Math.pow(R(), 0.9), v = (R() * 2 - 1) * 0.95;
+      const u = Math.pow(R(), 0.9), v = (R() * 2 - 1) * 0.72 * (1 - 0.25 * u);
       // 毛の向き: 眉頭は上向き、先へ行くほど眉尻の方へ寝る。上の毛は下へ、下の毛は上へ寄る
       const rise = (1 - Math.min(u / 0.22, 1)) * 0.9 + 0.12;
       const len = (0.0048 + 0.0028 * R()) * (1 - 0.35 * u);
@@ -140,7 +141,7 @@ export function buildBrows(brow) {
         cu += stepU; cv += stepV * 0.5;
       }
       samp(pos, u, v, P);
-      addTube(out, pts, 0.00021, 0.00006, 3, [side * P[0], P[1], R()]);
+      addTube(out, pts, 0.00017, 0.00005, 3, [side * P[0], P[1], R()]);
     }
   }
   const geo = new THREE.BufferGeometry();

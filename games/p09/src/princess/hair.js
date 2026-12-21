@@ -5,8 +5,8 @@ import { RIG, GLSL_RIG } from './rig.js';
 import { hairFlow } from './def.js';
 
 export const HAIR_COL = {
-  uHairBase: { value: new THREE.Color(0.74, 0.44, 0.11) },
-  uHairTip: { value: new THREE.Color(0.88, 0.64, 0.24) },
+  uHairBase: { value: new THREE.Color(0.68, 0.39, 0.085) },
+  uHairTip: { value: new THREE.Color(0.84, 0.58, 0.19) },
   uHairDeep: { value: new THREE.Color(0.13, 0.055, 0.012) },
 };
 // 頭の髪のそろい具合（0 = もつれ, 1 = とかした）とはね毛の量

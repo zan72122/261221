@@ -47,8 +47,8 @@ export function makeSkinMaterial(extra, opt = {}) {
       ...RIG,
       uLidScale: { value: extra.lidScale || 1.2 },
       uMS: { value: new THREE.Vector2(ms.smile || 0, ms.oh || 0) },
-      uSkin: { value: sc(255, 222, 202) }, uSkinDeep: { value: sc(238, 170, 150) },
-      uLip: { value: sc(226, 112, 122) }, uBlushC: { value: sc(250, 150, 150) },
+      uSkin: { value: sc(253, 216, 194) }, uSkinDeep: { value: sc(236, 162, 142) },
+      uLip: { value: sc(222, 104, 118) }, uBlushC: { value: sc(248, 140, 142) },
     },
     defines: hasMorph ? { MORPH: 1 } : {},
     vertexShader: /* glsl */`
@@ -91,7 +91,7 @@ export function makeSkinMaterial(extra, opt = {}) {
         // ごく弱い色むら
         float mott = vnoise3(vRest * 260.0) * 0.5 + vnoise3(vRest * 90.0) * 0.5;
         alb *= mix(vec3(0.985, 0.97, 0.965), vec3(1.01, 1.0, 1.0), mott);
-        alb = mix(alb, uBlushC, blush * 0.36);
+        alb = mix(alb, uBlushC, blush * 0.52);
         alb = mix(alb, uSkinDeep, warm * 0.30);
         // 目のまわり（式で描く）: まつ毛の生えぎわ・二重の線・うすい影
         ${EYE_DETAIL}
@@ -130,11 +130,13 @@ const EYE_DETAIL = /* glsl */`
       float near = 1.0 - smoothstep(${f(EYE.r + 0.004)}, ${f(EYE.r + 0.014)}, rq);
       float du = ph - pu, dl = pl - ph;
       float inT = smoothstep(-0.03, 0.05, t) * (1.0 - smoothstep(1.02, 1.12, t));
+      float inW = smoothstep(-0.03, 0.05, t) * (1.0 - smoothstep(1.10, 1.22, t));
       // 上まぶたの生えぎわ（濃い茶）: 目じりへ向かって太く、少しはね上げる
       float wing = smoothstep(0.55, 1.0, t);
-      float lw = mix(0.050, 0.085, wing);
-      float line = (1.0 - smoothstep(0.0, lw, du)) * step(-0.05, du) * inT * near;
-      alb = mix(alb, vec3(0.050, 0.026, 0.020), line * 0.96);
+      float lw = mix(0.080, 0.150, wing) * (1.0 - 0.45 * smoothstep(1.0, 1.2, t));
+      float duW = du - 0.10 * smoothstep(0.95, 1.2, t);     // 目じりで少しはね上げる
+      float line = (1.0 - smoothstep(lw * 0.55, lw, duW)) * step(-0.05, du) * inW * near;
+      alb = mix(alb, vec3(0.034, 0.018, 0.014), line * 0.97);
       // まぶたのふち（粘膜）はうすい桃色
       float rim = (1.0 - smoothstep(${f(EYE.r + 0.0002)}, ${f(EYE.r + 0.0017)}, rq)) * step(du, 0.02);
       alb = mix(alb, vec3(0.92, 0.55, 0.52), rim * 0.55 * (1.0 - line));

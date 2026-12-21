@@ -65,7 +65,8 @@ export class Life {
     this.p.eyes.setGaze(this.gaze.x, this.gaze.y, Math.min(0.033 / dist, 0.06));
     // まぶたは視線の上下についていく
     const lidFollow = Math.max(-0.25, Math.min(0.35, -this.gaze.y * 0.9));
-    RIG.uBlink.value.set(Math.min(1, bl + Math.max(lidFollow, 0) * 0.5 + this.mood.lo * 0.08), Math.min(1, bl + Math.max(lidFollow, 0) * 0.5 + this.mood.lo * 0.08));
+    const lb = 0.07 + Math.max(lidFollow, 0) * 0.5 + this.mood.lo * 0.08;   // ふだんから上まぶたを少し下ろす（やわらかい目もと）
+    RIG.uBlink.value.set(Math.min(1, bl + lb * (1 - bl)), Math.min(1, bl + lb * (1 - bl)));
     RIG.uLidLo.value.set(this.mood.lo * 0.30 + Math.max(-lidFollow, 0) * 0.2, this.mood.lo * 0.30 + Math.max(-lidFollow, 0) * 0.2);
     RIG.uSmile.value = this.mood.smile; RIG.uOh.value = this.mood.oh; RIG.uBrow.value = this.mood.brow + Math.sin(t * 0.5) * 0.04;
   }

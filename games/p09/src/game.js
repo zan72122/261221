@@ -189,10 +189,13 @@ export class Game {
       if (!F.lookBall && this.pt > 2.4) { F.lookBall = true; this.lookAt(L.ballCenter(this.tmp[5]), 2.5, 1.0); }
       if (F.tangled && this.pt > 6.0 && L.remaining() > 0.97) this.go('play');
     } else if (this.phase === 'play') {
+      this.motes.mat.uniforms.uAmt.value = damp(this.motes.mat.uniforms.uAmt.value, 0, 1.2, dt);
+      this.windAmt = damp(this.windAmt, 0, 1.5, dt);
       this.updatePlay(dt, fresh && !tappedPrincess);
     } else if (this.phase === 'flow') {
       this.updateFlow(dt);
     }
+    if (this.phase !== 'flow') this.post.fade = Math.max(0, this.post.fade - dt * 2.2);
     // ---- 姫 ----
     if (this.lookHold > 0) { this.lookHold -= dt; dampV(life.look, this.lookPt, 4, dt); }
     else {
@@ -224,8 +227,8 @@ export class Game {
     G.uSunDir.value.set(0.80 + 0.03 * Math.sin(t * 0.02), 0.48 + 0.02 * Math.sin(t * 0.027), -0.36).normalize();
     // 外は明るいので露出を下げ、窓の中の姫を照らす光を強める
     const outside = this.phase === 'flow' && this.flags.out && !this.flags.back;
-    this.post.exposure = outside ? 0.60 : 1.0;
-    G.uKeyCol.value.setRGB(0.62, 0.56, 0.50).multiplyScalar(outside ? 1.45 : 1.0);
+    this.post.exposure = outside ? 0.56 : 1.0;
+    G.uKeyCol.value.setRGB(0.62, 0.56, 0.50).multiplyScalar(outside ? 0.9 : 1.0);
     this.updateCamera(dt);
   }
   restPose(s) { if (this.phase === 'flow') return this.seat === 'window' ? 'sillFront' : s === 'L' ? 'sill' : 'lap'; if (this.phase === 'play' && this.auto && s === 'L') return 'reach'; return 'lap'; }
@@ -498,7 +501,7 @@ export class Game {
       const appear = smooth01(0, 0.5, this.t - k.born);
       let w = Math.min(k.prog, 0.95) * 0.5;
       if (k.pop >= 0) { w = Math.min(1, 0.5 + (this.t - k.pop) / 0.5); if (w >= 1) k.on = false; }
-      ki[i * 4] = p.x; ki[i * 4 + 1] = p.y; ki[i * 4 + 2] = p.z; ki[i * 4 + 3] = 0.062 * appear * (1 + 0.2 * Math.sin(appear * Math.PI));
+      ki[i * 4] = p.x; ki[i * 4 + 1] = p.y; ki[i * 4 + 2] = p.z; ki[i * 4 + 3] = 0.085 * appear * (1 + 0.2 * Math.sin(appear * Math.PI));
       kn[i * 4] = k.dir.x; kn[i * 4 + 1] = k.dir.y; kn[i * 4 + 2] = k.dir.z; kn[i * 4 + 3] = w;
     });
     this.knots.attrs[0].needsUpdate = this.knots.attrs[1].needsUpdate = true;

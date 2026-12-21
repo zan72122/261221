@@ -101,20 +101,20 @@ function sdEar(ax, y, z) {
 function sdNose(x, y, z) {
   const ax = Math.abs(x);
   // 鼻すじ（ゆるく反った線。目の間ではほとんど消える）
-  bezierDist(x, y, z, [0, 0.004, 0.0665], [0, -0.010, 0.0765], [0, -0.0205, 0.0900], tb, 10);
+  bezierDist(x, y, z, [0, 0.004, 0.0665], [0, -0.010, 0.0760], [0, -0.0205, 0.0890], tb, 10);
   const tt = tb[1];
   const rb = mix(0.0026, 0.0060, tt * tt);
   let d = tb[0] - rb;
   // 鼻先
-  d = smin(d, sdEllipsoid(x, y, z, 0, -0.0222, 0.0915, 0.0074, 0.0070, 0.0076), 0.006);
+  d = smin(d, sdEllipsoid(x, y, z, 0, -0.0214, 0.0902, 0.0068, 0.0066, 0.0071), 0.006);
   // 小鼻（左右をなめらかに）
-  const al = (sx) => sdEllipsoid(x, y, z, sx * 0.0084, -0.0262, 0.0832, 0.0052, 0.0050, 0.0064);
+  const al = (sx) => sdEllipsoid(x, y, z, sx * 0.0073, -0.0257, 0.0830, 0.0045, 0.0045, 0.0058);
   d = smin(d, smin(al(1), al(-1), 0.002), 0.0045);
   // 鼻柱
   d = smin(d, sdCapsule(x, y, z, 0, -0.0290, 0.0910, 0, -0.0312, 0.0815, 0.0032, 0.0036), 0.004);
   // 鼻のあな
-  const ns = sdEllipsoid(ax, y, z, 0.0048, -0.0318, 0.0850, 0.0021, 0.0024, 0.0040);
-  d = smax(d, -ns, 0.0024);
+  const ns = sdEllipsoid(ax, y, z, 0.0041, -0.0318, 0.0843, 0.0016, 0.0018, 0.0031);
+  d = smax(d, -ns, 0.0018);
   return d;
 }
 
@@ -124,7 +124,7 @@ export function sdFaceBase(x, y, z, M) {
   // 頭の鉢
   let d = sdEllipsoid(x, y, z, 0, 0.030, -0.012, 0.0775, 0.089, 0.0915);
   // 顔の面（下ほど細い）
-  const narrow = 1.0 - 0.34 * sstep(0.0, -0.085, y);
+  const narrow = 1.0 - 0.29 * sstep(0.0, -0.085, y);
   const face = sdEllipsoid(x / narrow, y, z, 0, -0.016, 0.010, 0.0660, 0.0700, 0.0720) * narrow;
   d = smin(d, face, 0.032);
   // 目の外側の骨〜ほお骨（顔の正面を広く平らに）
@@ -135,7 +135,10 @@ export function sdFaceBase(x, y, z, M) {
   const ck = (sx) => sdEllipsoid(x, y, z, sx * 0.0340, -0.0200 + cheekUp, 0.0470 + 0.0012 * M.smile, 0.0240, 0.0240, 0.0250);
   d = smin(d, smin(ck(1), ck(-1), 0.02), 0.026);
   // あご
-  d = smin(d, sdEllipsoid(x, y, z, 0, -0.0750 - 0.0025 * M.oh, 0.0565, 0.0160, 0.0130, 0.0145), 0.024);
+  d = smin(d, sdEllipsoid(x, y, z, 0, -0.0748 - 0.0025 * M.oh, 0.0560, 0.0195, 0.0135, 0.0145), 0.024);
+  // 下のほおのやわらかいふくらみ（あごを丸く）
+  const lc = (sx) => sdEllipsoid(x, y, z, sx * 0.0310, -0.0470, 0.0420, 0.0200, 0.0190, 0.0200);
+  d = smin(d, smin(lc(1), lc(-1), 0.02), 0.022);
   // あごの線
   const jw = (sx) => sdCapsule(x, y, z, sx * 0.012, -0.0790, 0.0440, sx * 0.0405, -0.0340, -0.0140, 0.0100, 0.0125);
   d = smin(d, smin(jw(1), jw(-1), 0.02), 0.022);
@@ -198,8 +201,8 @@ export function skinSDF(x, y, z, M = M0) {
     const mp = mouthParams(M);
     // 口角のくぼみ
     const cy = mouthLineY(mp.w, mp), cz = mouthZ(mp.w, mp);
-    const cn = sdSphere(ax, y, z, mp.w + 0.0024, cy + 0.0004, cz + 0.0034, 0.0018 + 0.0008 * M.smile);
-    d = smax(d, -cn, 0.0045);
+    const cn = sdSphere(ax, y, z, mp.w + 0.0020, cy + 0.0004, cz + 0.0031, 0.0012 + 0.0003 * M.smile);
+    d = smax(d, -cn, 0.0036);
     // 「お」の口のなか
     if (M.oh > 0) { const cav = sdEllipsoid(x, y, z, 0, MOUTH.y, mouthZ(0, mp) + 0.001, mp.w * 0.62, mp.open * 1.05 + 1e-4, 0.011); d = smax(d, -cav, 0.0016); }
   }
@@ -233,7 +236,7 @@ export function skinFields(x, y, z, out) {
   // 鼻先・耳のほんのりした赤み
   const nx = x / 0.011, ny = (y + 0.024) / 0.010, nz = (z - 0.094) / 0.012;
   const ear = (ax > 0.05 && z < 0.03) ? 1 - sstep(0.0, 0.0035, sdEar(ax, y, z)) : 0;
-  out.warm = Math.max(Math.exp(-(nx * nx + ny * ny + nz * nz)) * 0.8, ear * 0.75);
+  out.warm = Math.max(Math.exp(-(nx * nx + ny * ny + nz * nz)) * 0.45, ear * 0.75);
   // 薄さ（光が透ける所）: 耳・小鼻
   out.thin = Math.max(ear, Math.exp(-(nx * nx * 0.6 + ny * ny + nz * nz) * 1.3) * 0.5);
   return out;

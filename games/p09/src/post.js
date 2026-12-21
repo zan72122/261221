@@ -9,7 +9,7 @@ tri.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 2, 0, 0
 export class Post {
   constructor(renderer, { width, height, samples = 4, bloom = true }) {
     this.r = renderer; this.bloomOn = bloom;
-    this.exposure = 1.0; this.bloomGain = 0.55; this.vignette = 0.28; this.warmth = 0.0; this.fade = 0.0;
+    this.exposure = 1.0; this.bloomGain = 0.32; this.vignette = 0.28; this.warmth = 0.0; this.fade = 0.0;
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.quad = new THREE.Mesh(tri, null); this.quad.frustumCulled = false;
     this.scene = new THREE.Scene(); this.scene.add(this.quad);

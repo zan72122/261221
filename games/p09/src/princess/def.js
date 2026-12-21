@@ -6,16 +6,16 @@ export const EYE = {
   x: 0.0322, y: 0.0, z: 0.0525,   // 眼球の中心
   r: 0.0253,                      // 眼球の半径
   lid: 0.0020,                    // まぶたの厚み
-  irisR: 0.0138, pupilR: 0.0054,
+  irisR: 0.0149, pupilR: 0.0057,
   toe: 5 * DEG,                   // 目の軸の外向き
 };
 
 // まぶたのふち（目の軸まわりの角度 θ: 外側が＋、φ: 上が＋）
 export const LID = {
   thIn: -43 * DEG, thOut: 45 * DEG,
-  phIn: -7.5 * DEG, phOut: 4.5 * DEG,
+  phIn: -7.5 * DEG, phOut: 6.5 * DEG,
   upA: 27 * DEG, upP: 0.80, upQ: 0.56,
-  loA: 22.5 * DEG, loP: 1.12, loQ: 0.74,
+  loA: 20.5 * DEG, loP: 1.12, loQ: 0.62,
   closeA: 10 * DEG,
 };
 const lidT = (th) => (th - LID.thIn) / (LID.thOut - LID.thIn);

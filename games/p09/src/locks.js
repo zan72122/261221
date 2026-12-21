@@ -117,13 +117,14 @@ export class Locks {
     const M = root.matrixWorld;
     const W = (x, y, z) => headScale(new THREE.Vector3(x, y, z)).applyMatrix4(M).toArray();
     const Wd = (x, y, z) => new THREE.Vector3(x, y, z).transformDirection(M).toArray();
+    const Wf = (x, z) => { const v = new THREE.Vector3(x, 0, z).applyMatrix4(M); return [v.x, 0.010, v.z]; };   // 姫のうしろの床
     const B = this.B;
     // 姫 → 毛玉（毛束ごとに少しずつ横へずらす）
     this.inPaths = [];
     for (let i = 0; i < NL; i++) {
       const o = this.offs[i];
       const pts = [W(o * 0.10, -0.045, -0.085), W(o * 0.13, -0.16, -0.112), W(o * 0.17, -0.34, -0.128), W(o * 0.22, -0.56, -0.20), W(o * 0.30 + 0.04, -0.86, -0.30), W(o * 0.34 + 0.10, -1.068, -0.40),
-        [0.62 + o * 0.05, 0.010, -0.52 + o * 0.30], [0.86 + o * 0.12, 0.012, -0.12 + o * 0.08], [B.x + o * 0.10, 0.012, B.z - 0.28], [B.x + o * 0.04, 0.012, B.z]];
+        Wf(0.245 + o * 0.30, -0.465 - o * 0.05), Wf(0.566 + o * 0.08, -0.126 + o * 0.12), [B.x + o * 0.10, 0.012, B.z - 0.28], [B.x + o * 0.04, 0.012, B.z]];
       const ups = [Wd(0, 0.2, -1), Wd(0, 0.15, -1), Wd(0, 0.1, -1), Wd(0, 0.3, -1), Wd(0, 0.6, -0.8), [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0]];
       this.inPaths.push(new Path(pts, ups, 0.012));
     }

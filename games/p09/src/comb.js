@@ -117,7 +117,7 @@ function knotGeometry() {
     Nn.crossVectors(T, up).normalize(); if (Nn.lengthSq() < 0.1) Nn.set(1, 0, 0); Bn.crossVectors(T, Nn);
     const sx = (t - 0.5) * 0.06, sy = 0.012 + t * 0.10;
     for (let s = 0; s < S; s++) {
-      const a = (s / S) * Math.PI * 2, r = 0.17;
+      const a = (s / S) * Math.PI * 2, r = 0.13;
       const ox = Nn.x * Math.cos(a) * r + Bn.x * Math.sin(a) * r, oy = Nn.y * Math.cos(a) * r + Bn.y * Math.sin(a) * r, oz = Nn.z * Math.cos(a) * r + Bn.z * Math.sin(a) * r;
       pos.push(c.x + ox, c.y + oy, c.z + oz);
       straight.push(sx + ox * 0.3, sy * 10, oz * 0.3 + 0.2);
@@ -168,7 +168,7 @@ export function buildKnots(max = 10) {
         vec3 col = hairShade(T, N, V, vW, vH.x, vH.y, 3.0, 0.6, 0.0, 0.9, 0.3);
         // 光る結び目（ここをとかしてね、のしるし）
         float tw = 0.5 + 0.5 * sin(uTime * 4.0 + vH.y * 2.0);
-        col += vec3(1.0, 0.85, 0.5) * (0.05 + 0.08 * tw + 0.22 * vHi * (0.6 + 0.4 * tw));
+        col = col * 0.9 + vec3(1.0, 0.74, 0.32) * (0.10 + 0.10 * tw + 0.22 * vHi * (0.6 + 0.4 * tw));
         gl_FragColor = vec4(col, 1.0);
       }`,
   });

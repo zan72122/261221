@@ -73,12 +73,12 @@ export function buildEyes() {
           float r = length(uv), ang = atan(uv.y, uv.x);
           // --- 虹彩 ---
           float pr = ${f(EYE.pupilR / EYE.irisR)} * uPupil;
-          vec3 green1 = vec3(0.070, 0.30, 0.095), green2 = vec3(0.30, 0.62, 0.16), gold = vec3(0.78, 0.66, 0.20), ringc = vec3(0.012, 0.055, 0.028);
+          vec3 green1 = vec3(0.035, 0.22, 0.085), green2 = vec3(0.16, 0.52, 0.20), gold = vec3(0.62, 0.58, 0.18), ringc = vec3(0.010, 0.045, 0.026);
           float fib = vnoise2(vec2(ang * 9.0, r * 2.2)) * 0.55 + vnoise2(vec2(ang * 26.0, r * 5.0 + 3.0)) * 0.30 + vnoise2(vec2(ang * 61.0, r * 9.0)) * 0.15;
           float fib2 = vnoise2(vec2(ang * 14.0 + 20.0, r * 1.4));
           float k = smoothstep(pr, 1.0, r);
           vec3 iris = mix(green2, green1, smoothstep(0.25, 0.95, k + (fib - 0.5) * 0.35));
-          iris = mix(iris, gold, (1.0 - smoothstep(0.0, 0.42, k)) * (0.50 + 0.5 * fib2));       // 瞳孔のまわりの金色
+          iris = mix(iris, gold, (1.0 - smoothstep(0.0, 0.34, k)) * (0.38 + 0.4 * fib2));       // 瞳孔のまわりの金色
           iris *= 0.72 + 0.60 * fib;
           iris = mix(iris, ringc, smoothstep(0.80, 0.99, r));                                    // ふちの濃い輪
           float pupil = 1.0 - smoothstep(pr - 0.035, pr + 0.035, r);
@@ -87,14 +87,14 @@ export function buildEyes() {
           vec3 sunL = transpose(B) * uSunDir, keyL = transpose(B) * uKeyDir;
           float sh = sunShadow(vW, B * nS, 2.0);
           vec3 lightI = uSunCol * saturate(dot(nI, sunL)) * sh * 0.7 + uKeyCol * (0.35 + 0.95 * saturate(dot(nI, keyL))) + ambientLight(B * nS) * 1.15;
-          vec3 irisCol = iris * lightI * (1.0 - pupil) * 1.55;
+          vec3 irisCol = iris * lightI * (1.0 - pupil) * 1.45;
           // --- 白目 ---
-          vec3 scl = vec3(0.93, 0.915, 0.895);
+          vec3 scl = vec3(0.90, 0.878, 0.852);
           scl = mix(scl, vec3(0.80, 0.83, 0.90), smoothstep(1.35, 1.02, r) * 0.38);              // 虹彩のきわは少し青い
           scl = mix(scl, vec3(0.93, 0.70, 0.66), smoothstep(0.45, 0.95, abs(nS.x)) * 0.30);       // 目頭・目じりは赤み
           vec3 nw = B * nS;
           vec3 lightS = uSunCol * saturate(dot(nw, uSunDir) * 0.6 + 0.4) * sh * 0.55 + uKeyCol * saturate(dot(nw, uKeyDir) * 0.55 + 0.45) + ambientLight(nw) * 1.0;
-          vec3 sclCol = scl * lightS * 0.86;
+          vec3 sclCol = scl * lightS * 0.80;
           float irisMask = 1.0 - smoothstep(0.955, 1.035, r);
           irisMask *= step(0.0, pl.z);
           vec3 col = mix(sclCol, irisCol, irisMask);
@@ -109,7 +109,7 @@ export function buildEyes() {
           float bl = uSide < 0.0 ? uBlink.y : uBlink.x;
           pu = mix(pu, pc, bl);
           float du = pu - ph, dl = ph - plo;
-          float lidSh = mix(0.30, 1.0, smoothstep(-0.02, 0.34, du)) * mix(0.72, 1.0, smoothstep(0.0, 0.12, dl));
+          float lidSh = mix(0.22, 1.0, smoothstep(-0.02, 0.42, du)) * mix(0.72, 1.0, smoothstep(0.0, 0.12, dl));
           lidSh *= mix(0.62, 1.0, smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.86, 1.0, t)));
           col *= mix(1.0, lidSh, uLidShade);
           // --- 映りこみ ---
