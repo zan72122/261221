@@ -102,6 +102,12 @@ function earBasis() {
   return { n, u, v };
 }
 const EB = earBasis();
+// piercing point on the lobe (model space, her left ear) and the ear's outward normal
+export function earAnchor() {
+  const e = P.ear, sc = e.scale;
+  const a = 0.012 * sc, b = -0.262 * sc, c = 0.004 * sc;
+  return { p: [e.O[0] + EB.u[0] * a + EB.v[0] * b + EB.n[0] * c, e.O[1] + EB.u[1] * a + EB.v[1] * b + EB.n[1] * c, e.O[2] + EB.u[2] * a + EB.v[2] * b + EB.n[2] * c], n: EB.n, u: EB.u, v: EB.v };
+}
 function arc(cx, cy, rx, ry, t0, t1, n, fn) {
   const pts = [];
   for (let i = 0; i <= n; i++) { const t = (t0 + (t1 - t0) * i / n) * DEG; const q = fn(i / n, cx + rx * Math.cos(t), cy + ry * Math.sin(t)); pts.push(...q); }

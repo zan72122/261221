@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { makeAxis, surfaceNets, filterMesh, removeSmallComponents, packBin } from './mesher.mjs';
-import { skinSDF, P } from './head_sdf.mjs';
+import { skinSDF, P, earAnchor, eyeFrame, lidUpper, lidLower } from './head_sdf.mjs';
 import { smoothstep, clamp } from './sdf.mjs';
 import { computeSkinAttributes } from './head_attrs.mjs';
 import { buildLashes } from './lashes.mjs';
@@ -62,7 +62,7 @@ console.log('filtered verts', mesh.position.length / 3, 'tris', mesh.index.lengt
 
 const attrs = computeSkinAttributes(mesh, skinSDF);
 const buffers = { position: mesh.position, normal: mesh.normal, index: mesh.index, ...attrs.buffers, ...buildLashes() };
-const meta = { fine, P, ...attrs.meta };
+const meta = { fine, P, ear: earAnchor(), eyeL: eyeFrame(1), eyeR: eyeFrame(-1), lid: { up0: lidUpper(0), lo0: lidLower(0) }, ...attrs.meta };
 fs.mkdirSync(path.dirname(out), { recursive: true });
 const enc = { position: 'q16', normal: 'n8', index: 'vd', skinWeight: 'u8', lash_position: 'q16', lash_normal: 'n8', lash_dp: 'q16d', lash_index: 'vd' };
 for (const k of Object.keys(buffers)) { if (k.endsWith('_dp') && k.startsWith('m_')) enc[k] = 'q16d'; if (k.endsWith('_dn')) enc[k] = 'n8half'; if (k.endsWith('_idx')) enc[k] = 'vd'; }

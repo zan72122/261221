@@ -110,13 +110,13 @@ const NL = 120;
 for (let i = 0; i < NL; i++) {
   const lam = -LAM_MAX + 2 * LAM_MAX * (i + 0.5) / NL + (R() - 0.5) * 0.02;
   const m0 = hairlineMu(lam); if (m0 < 0) continue;
-  addLock(lam, m0 + 0.01, Math.PI - 0.10, 0.050 + 0.022 * R(), 0.012 + 0.022 * R(), 0.012 + 0.02 * R(), R() * 100);
+  addLock(lam, m0 + 0.07, Math.PI - 0.10, 0.056 + 0.024 * R(), 0.014 + 0.024 * R(), 0.012 + 0.02 * R(), R() * 100);
 }
 // second, shorter layer for irregularity
 for (let i = 0; i < 90; i++) {
   const lam = -LAM_MAX + 2 * LAM_MAX * R();
   const m0 = hairlineMu(lam); if (m0 < 0) continue;
-  const a = m0 + 0.05 + R() * 0.9;
+  const a = m0 + 0.12 + R() * 0.9;
   addLock(lam, a, Math.min(a + 0.9 + R() * 1.2, Math.PI - 0.12), 0.030 + 0.02 * R(), 0.022 + 0.022 * R(), 0.02 + 0.03 * R(), R() * 100);
 }
 console.log('lock verts', locks.pos.length / 3);
@@ -147,16 +147,6 @@ function addWisp(start, L, fwd, outw, curl, rad0, id) {
   tube(pts, rr, 5, [id, 2, 1], locks);
 }
 for (const sd of [1, -1]) {
-  const N = 2;
-  for (let i = 0; i < N; i++) {
-    // start on the hairline around the sideburn
-    const lam = sd * (1.74 + 0.22 * i + 0.06 * R());
-    const m0 = hairlineMu(lam); if (m0 < 0) continue;
-    const d = hairDir(lam, m0 + 0.03); const r = capRadius(d); if (r < 0) continue;
-    const st = [HC[0] + d[0] * r, HC[1] + d[1] * r, HC[2] + d[2] * r];
-    const L = (sd > 0 ? 0.30 : 0.50) + R() * 0.12;
-    addWisp(st, L, 0.03 + 0.03 * R(), 0.012 + 0.012 * R(), 0.5 + R(), 0.020 + 0.006 * R(), R() * 100);
-  }
   // nape tendrils
   for (let i = 0; i < 3; i++) {
     const lam = sd * (2.35 + 0.25 * R());
@@ -182,10 +172,10 @@ function addFringe(cps, w0, id, lift) {
   for (let i = 0; i <= SEG; i++) {
     const t = i / SEG;
     const p = catmullF(cps, t);
-    pushOutAll(p, lift * (0.6 + 0.4 * Math.sin(t * Math.PI)) + 0.006);
-    pts.push(p);
     const w = w0 * (0.45 + 0.55 * Math.sin(Math.PI * Math.pow(t, 0.7))) * (0.3 + 0.7 * smoothstep(1.0, 0.75, t));
-    rr.push([w, w * 0.42]);
+    pushOutAll(p, w * 0.30 - 0.012 + lift * (0.6 + 0.4 * Math.sin(t * Math.PI)));
+    pts.push(p);
+    rr.push([w, w * 0.34]);
     const f = (x, y, z) => Math.min(skinSDF(x, y, z), capSDF(x, y, z));
     ups.push(grad(f, p[0], p[1], p[2], 0.01));
   }
@@ -204,14 +194,14 @@ function catmullF(P_, t) {
   for (let i = 0; i < 9; i++) {
     const u = i / 8, j = () => (R() - 0.5) * 0.03;
     const cps = baseL.map((p, k) => [p[0] + (k < 2 ? -0.22 * u : -0.05 * u) + j(), p[1] + (k === 0 ? -0.03 * u : k < 4 ? 0.13 * u : 0.10 * u) + j(), p[2] + (k < 3 ? -0.10 * u : -0.02 * u) + j()]);
-    addFringe(cps, 0.058 + 0.02 * R(), R() * 100, 0.018 + 0.018 * R());
+    addFringe(cps, 0.082 + 0.025 * R(), R() * 100, 0.020 + 0.022 * R());
   }
   // shorter sweep to her right (-X)
   const baseR = [[-0.20, 0.86, 0.58], [-0.36, 0.68, 0.82], [-0.60, 0.42, 0.66], [-0.77, 0.14, 0.26], [-0.82, 0.0, -0.12], [-0.74, -0.12, -0.50]];
   for (let i = 0; i < 6; i++) {
     const u = i / 5, j = () => (R() - 0.5) * 0.03;
     const cps = baseR.map((p, k) => [p[0] + (k < 2 ? -0.10 * u : -0.02 * u) + j(), p[1] + (k < 3 ? 0.12 * u : 0.08 * u) + j(), p[2] + (k < 3 ? -0.14 * u : -0.04 * u) + j()]);
-    addFringe(cps, 0.055 + 0.02 * R(), R() * 100, 0.016 + 0.016 * R());
+    addFringe(cps, 0.078 + 0.025 * R(), R() * 100, 0.018 + 0.020 * R());
   }
 }
 console.log('lock+wisp verts', locks.pos.length / 3);
@@ -291,7 +281,17 @@ for (let i = 0; i < 7; i++) {
   flowers.push(p[0], p[1], p[2], g[0], g[1], g[2], -1, R());
 }
 
+// tiara arc across the top-front of the hair
+const tiara = [];
+for (let i = 0; i <= 28; i++) {
+  const lam = -1.30 + 2.60 * i / 28; const mu = 0.80 + 0.10 * Math.cos(lam * 1.2);
+  const d = hairDir(lam, mu); const r = capRadius(d);
+  const p = [HC[0] + d[0] * (r + 0.022), HC[1] + d[1] * (r + 0.022), HC[2] + d[2] * (r + 0.022)];
+  const g = grad(capSDF, p[0], p[1], p[2], 0.02);
+  tiara.push(p[0], p[1], p[2], g[0], g[1], g[2]);
+}
 const buffers = {
+  tiara: Float32Array.from(tiara),
   cap_position: cap.position, cap_normal: cap.normal, cap_tangent: cap.tangent, cap_hcoord: cap.hcoord, cap_index: cap.index,
   lock_position: Float32Array.from(locks.pos), lock_normal: Float32Array.from(locks.nrm), lock_tangent: Float32Array.from(locks.tan), lock_hcoord: Float32Array.from(locks.hc), lock_index: Uint32Array.from(locks.idx),
   braid_position: Float32Array.from(braid.pos), braid_normal: Float32Array.from(braid.nrm), braid_tangent: Float32Array.from(braid.tan), braid_hcoord: Float32Array.from(braid.hc), braid_index: Uint32Array.from(braid.idx),

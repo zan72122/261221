@@ -21,7 +21,7 @@ export function hairRegion(x, y, z) {
   return smin(smin(m1, mEar, 0.06), m3, 0.06);
 }
 export function hairThickness(x, y, z) {
-  return 0.10 + 0.085 * smoothstep(0.1, 0.8, y) * smoothstep(-1.0, 0.2, z) + 0.05 * smoothstep(-0.1, -0.9, z);
+  return 0.125 + 0.115 * smoothstep(0.1, 0.8, y) * smoothstep(-1.0, 0.2, z) + 0.06 * smoothstep(-0.1, -0.9, z);
 }
 export function capSDF(x, y, z) {
   const R = hairRegion(x, y, z);
