@@ -54,7 +54,7 @@ vec3 exprDeform(vec3 q){
 }
 `;
 
-const SKIN_BRDF = /* glsl */`
+export const SKIN_BRDF = /* glsl */`
 uniform vec3 uFillCol;
 // s.x: x = lip gloss, y = thin-part transmission, z = cavity/AO for spec, w = skin amount (0 = scalp)
 vec3 evalLight(Surf s, vec3 L, vec3 V, vec3 rad){
@@ -147,6 +147,9 @@ export function makeSkinMat(extra = {}) {
       #endif
     `,
     surface: /* glsl */`
+      #ifdef IS_HEAD
+      if (vRest.y < 1.3125) discard;
+      #endif
       float lip = vPaint.r, blush = vPaint.g, scalp = vPaint.b, thin = vPaint.a;
       float ao = vPaint2.r;
       vec3 base = vec3(0.905, 0.640, 0.520);              // fair warm skin (linear)
@@ -193,6 +196,7 @@ export function makeSkinMat(extra = {}) {
       s.x = vec4(lip, thin, mix(0.25, 1.0, ao) * (1.0 - scalp), 1.0 - scalp);
       s.sheen = vec3(0.10, 0.085, 0.075) * (1.0 - lip) * (1.0 - scalp);
     `,
+    depthTest: `if (vOP.y < 1.3125 && vOP.y > 1.25) discard;`,
     ...extra.mat,
   });
 }

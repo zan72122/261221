@@ -43,7 +43,7 @@ export class GB {
     if (!g.attributes.normal) g.computeVertexNormals();
     const P = g.attributes.position, N = g.attributes.normal;
     const m = o.m || null, nm = m ? new THREE.Matrix3().getNormalMatrix(m) : null;
-    const flip = (m && m.determinant() < 0) !== !!o.flip;
+    const flip = !!(m && m.determinant() < 0) !== !!o.flip;
     const base = this.n, v = new V3(), nn = new V3();
     const col = o.col || [1, 1, 1], par = o.par || [0, 0.5, 0, 1], loc = o.loc;
     const fc = typeof col === 'function', fp = typeof par === 'function', fl = typeof loc === 'function';
@@ -320,6 +320,8 @@ function starPoly(n, ro, ri) { const p = []; for (let i = 0; i < n * 2; i++) { c
 //   0 plain   1 polished metal   2 velvet   3 fur (ermine, black tail spots where aLoc.z > 0.5)   4 skin   5 white hair
 //   6 eye     7 striped cloth    8 glaze with dots   9 marble   10 robe (velvet with ermine where aLoc.z > 0)   11 pearl   12 leather
 // ---------------------------------------------------------------------------------------------
+export const GOLD_COL = [1.0, 0.69, 0.22];
+export const T_CARPET = 13;
 export const T_PLAIN = 0, T_METAL = 1, T_VELVET = 2, T_FUR = 3, T_SKIN = 4, T_HAIR = 5, T_EYE = 6, T_STRIPE = 7, T_GLAZE = 8, T_MARBLE = 9, T_ROBE = 10, T_PEARL = 11, T_LEATHER = 12;
 const MULTI_VERT = {
   vertPars: /* glsl */`attribute vec3 aCol; attribute vec4 aPar; attribute vec3 aLoc; varying vec3 vCol; varying vec4 vPar; varying vec3 vLoc;`,
@@ -373,27 +375,27 @@ const MULTI_SURF = /* glsl */`
     vec3 q = vLoc * vec3(300.0, 26.0, 300.0);
     float st = vnoise3(q) * 0.6 + vnoise3(q * vec3(2.3, 1.0, 2.3) + 11.0) * 0.4;
     vec3 dn = vec3(vnoise3(q + 5.0), 0.5, vnoise3(q + 23.0)) - 0.5;
-    s.N = normalize(s.N + dn * 0.55);
-    s.albedo = vCol * (0.70 + 0.36 * st);
+    s.N = normalize(s.N + dn * 0.32);
+    s.albedo = vCol * (0.80 + 0.26 * st);
     s.rough = 0.62; s.wrap = 0.5; s.spec = 0.5; s.sheen = vec3(0.16);
     s.trans = vCol * 0.12;
   } else if (ty == 6) {
     // eye: vLoc = unit direction in eye space (+Z = gaze). vCol = iris colour
     vec3 d = normalize(vLoc);
     float a = acos(clamp(d.z, -1.0, 1.0));
-    float irisR = 0.60, pupR = 0.27;
+    float irisR = 0.53, pupR = 0.23;
     float ang = atan(d.y, d.x);
     float fib = vnoise2(vec2(ang * 9.0, a * 12.0)) * 0.6 + vnoise2(vec2(ang * 23.0, a * 5.0)) * 0.4;
     vec3 iris = vCol * (0.55 + 0.75 * fib) * mix(1.25, 0.55, smoothstep(pupR, irisR, a));
     iris = mix(iris, vCol * 0.12, smoothstep(irisR - 0.10, irisR, a));          // limbal ring
-    vec3 scl = vec3(0.86, 0.83, 0.80) * (1.0 - 0.25 * smoothstep(0.9, 1.6, a));
+    vec3 scl = vec3(0.95, 0.93, 0.90) * (1.0 - 0.2 * smoothstep(1.0, 1.6, a));
     vec3 c = mix(iris, scl, smoothstep(irisR - 0.02, irisR + 0.02, a));
     c = mix(vec3(0.012, 0.008, 0.008), c, smoothstep(pupR - 0.02, pupR + 0.02, a));
     s.albedo = c; s.rough = 0.07; s.spec = 1.4; s.metal = 0.0; s.wrap = 0.25;
     // painted catch light so the eyes always look alive (fixed relative to the viewer)
     vec3 hd = normalize(V + vec3(-0.28, 0.55, 0.10));
     float hl = smoothstep(0.985, 0.994, dot(s.N, hd));
-    s.emissive = vec3(1.0, 0.97, 0.9) * hl * 0.9;
+    s.emissive = vec3(1.0, 0.97, 0.9) * hl * 0.7;
   } else if (ty == 7) {
     float st = step(0.5, fract(vLoc.x));
     vec3 base = mix(vCol, vec3(0.9, 0.88, 0.84), st);
@@ -421,6 +423,16 @@ const MULTI_SURF = /* glsl */`
   } else if (ty == 12) {
     float g = vnoise3(vOP * 160.0);
     s.albedo = vCol * (0.85 + 0.25 * g); s.rough = 0.38 + 0.15 * g; s.spec = 0.8;
+  } else if (ty == 13) {
+    // carpet runner: vLoc.x = across (m), vLoc.y = along (m). gold borders + a row of diamonds
+    float ax_ = abs(vLoc.x);
+    float band = smoothstep(0.215, 0.22, ax_) * (1.0 - smoothstep(0.25, 0.255, ax_)) + smoothstep(0.268, 0.272, ax_) * (1.0 - smoothstep(0.282, 0.286, ax_));
+    vec2 dq = vec2(vLoc.x / 0.075, fract(vLoc.y / 0.15) * 2.0 - 1.0);
+    float dia = 1.0 - smoothstep(0.62, 0.68, abs(dq.x) + abs(dq.y));
+    dia *= smoothstep(0.34, 0.4, abs(dq.x) + abs(dq.y));
+    vec3 base = mix(vCol, vec3(0.85, 0.52, 0.13), clamp(band + dia, 0.0, 1.0));
+    velvetSurf(s, vOP, base);
+    s.sheen *= 0.5;
   }
 `;
 const GEM_SURF = /* glsl */`
@@ -456,7 +468,7 @@ let _mats = null;
 function mats() { return _mats || (_mats = { solid: multiMat({ name: 'p06headwear', side: THREE.DoubleSide }), gem: gemMat() }); }
 
 // colour / look presets -----------------------------------------------------------------------------
-const GOLD = [1.0, 0.74, 0.30], SILVER = [0.93, 0.94, 0.97], ROSEGOLD = [1.0, 0.58, 0.47], LEMON = [1.0, 0.88, 0.52], CHAMP = [1.0, 0.86, 0.66];
+const GOLD = [1.0, 0.69, 0.22], SILVER = [0.76, 0.85, 1.0], ROSEGOLD = [1.0, 0.58, 0.47], LEMON = [1.0, 0.88, 0.52], CHAMP = [1.0, 0.86, 0.66];
 const P_METAL = [T_METAL, 0.2, 1, 1], P_VELVET = [T_VELVET, 0.9, 0, 1], P_FUR = [T_FUR, 0.95, 0, 1], P_PEARL = [T_PEARL, 0.22, 0, 1];
 const PEARL = [0.9, 0.86, 0.8];
 const RUBY = C(0xff1432), SAPPH = C(0x1f5cff), EMER = C(0x0fd060), AMETH = C(0xa63cff), PINK = C(0xff4f9e), DIAM = [0.82, 0.9, 1.0], TOPAZ = C(0xffb020);
@@ -517,7 +529,7 @@ function k0_grandGold() {
     const prof = [[Rat(yb + 0.1) - 0.004, yb + 0.094], [0.146, 0.212], [0.118, 0.236], [0.07, 0.246], [0.028, 0.238], [0.004, 0.231]];
     const p2 = spl2(prof, 22);
     const pts = p2.map((p) => new V3(sn * p[0], p[1], cs * p[0]));
-    gb.add(tubeGeo(pts, [0.0034, 0.0095], 8, { binormal: new V3(cs, 0, -sn) }), { col: GOLD, par: P_METAL });
+    gb.add(tubeGeo(pts, [0.0055, 0.0095], 8, { binormal: new V3(cs, 0, -sn) }), { col: GOLD, par: P_METAL });
     for (let k = 3; k < 21; k += 3) {
       const p = p2[k], pn = p2[k + 1], dx = pn[0] - p[0], dy = pn[1] - p[1], dl = Math.hypot(dx, dy);
       const ox = -dy / dl, oy = dx / dl; // outward normal in the (r, y) half plane (flip if pointing inward/down)
@@ -690,7 +702,7 @@ function k5_nightcap() {
   const tg = tubeGeo(spine, rad, 22, { cap: true });
   // stripe coordinate = normalised arc length; recover it from the ring index (22 verts per ring)
   let vi = 0;
-  gb.add(tg, { col: C(0x2f6fe0), par: [T_STRIPE, 0.9, 0, 1], loc: () => { const ring = Math.min(44, Math.floor(vi / 22)); vi++; return [ring / 44 * 7.5 + 0.25, 0, 0]; } });
+  gb.add(tg, { col: C(0x3f86ee), par: [T_STRIPE, 0.9, 0, 1], loc: () => { const ring = Math.min(44, Math.floor(vi / 22)); vi++; return [ring / 44 * 7.5 + 0.25, 0, 0]; } });
   // pom-pom
   gb.add(lumpySphere(0.043, 18, 12, 0.16, 5.0, 2.0), { m: TRS(0.193, 0.118, 0.02), col: [0.94, 0.92, 0.9], par: P_FUR, loc: [0, 0, 0] });
   return { gb, gg, height: 0.3, radius: 0.24, stack: 0.1 };
@@ -698,7 +710,7 @@ function k5_nightcap() {
 
 function k6_teapot() {
   const gb = new GB(), gg = null;
-  const MINT = C(0x33c9b8), par = [T_GLAZE, 0.1, 0, 1];
+  const MINT = C(0x74ddd0), par = [T_GLAZE, 0.1, 0, 1];
   // dots: spherical-ish coordinates
   const dotLoc = (x, y, z) => [Math.atan2(x, z) / TAU * 10, (y - 0.02) / 0.052, 1];
   // foot ring + body
