@@ -275,8 +275,11 @@ void clothEval(vec2 uv, out vec3 P, out vec3 N, out vec4 amp, out float loose, o
   vec2 nn = uPleat.xy, lam = w / nn;
   vec2 lg = log(lam / uPleat.w); vec2 wt = exp(-lg * lg * 1.6); wt /= (wt.x + wt.y + 1e-4);
   vec2 aa = min(lam / 3.1416 * sq * .5, lam * .3) * wt;
+  // 腰のように強く絞られた所では、じっさいの周長に入るぶんだけの深さにする（とがらせない）
+  aa = min(aa, lu * uGrid.x / nn * .7);
   float lamV = row.y * (uGrid.y - 1.) / uPleat2.x;
   float b1 = min(lamV / 3.1416 * sqrt(exV) * .45, lamV * .28);
+  b1 = min(b1, lu * uGrid.x * .02);     // 細く絞られた所（半径の 1/8 まで）では横じわも浅く
   float hm = smoothstep(1. - uHem, 1., uv.y) * step(1.5, loose);
   float ha = hm * hm * w / uPleat2.y * .3;
   amp = vec4(aa, b1, ha);
