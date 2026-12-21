@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>&#8203;</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{display:block;width:100%;height:100%}</style></head>
+<body><canvas id="game"></canvas>
+<script type="module">
+// post.js / fx.js の開発用最小ページ（env.js・game.js に依存しない）
+import { THREE, G, atmo, LAYOUT, surf, patchStd, clamp } from '../js/core.js';
+import { createPost } from '../js/post.js';
+import { createFx } from '../js/fx.js';
+const Q = new URLSearchParams(location.search);
+if (Q.has('tod')) G.tod = parseFloat(Q.get('tod'));
+G.dayLength = Q.has('day') ? parseFloat(Q.get('day')) : 1e9;       // 既定では時刻を止める
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: true });
+renderer.toneMapping = THREE.NoToneMapping;
+G.renderer = renderer; G.canvas = canvas;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(LAYOUT.buildCam.fov, 4 / 3, 0.08, 4000);
+camera.position.copy(LAYOUT.buildCam.pos); camera.lookAt(LAYOUT.buildCam.target.x, LAYOUT.buildCam.target.y, -1);
+scene.add(camera); G.scene = scene; G.camera = camera;
+const sun = new THREE.DirectionalLight(0xffffff, 1); scene.add(sun); scene.add(sun.target);
+const hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1); scene.add(hemi);
+atmo.update(G.tod, 0);
+// 簡単な空（太陽と月の円盤つき）
+const sky = new THREE.Mesh(new THREE.SphereGeometry(3000, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, uniforms: { ...atmo.u },
+  vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  fragmentShader: `uniform vec3 uSkyZenith, uSkyHorizon, uSkySunDir, uSkyMoonDir, uSunCol; varying vec3 vDir;
+    void main(){ vec3 d = normalize(vDir); float h = pow(1.0-max(d.y,0.0), 2.5);
+      vec3 c = mix(uSkyZenith, uSkyHorizon, h);
+      float s = max(dot(d,uSkySunDir),0.0);
+      c += uSunCol*(0.25*pow(s, 24.0) + 6.0*smoothstep(0.9993, 0.9997, s));
+      float m = max(dot(d,uSkyMoonDir),0.0); c += vec3(0.8,0.9,1.2)*3.0*smoothstep(0.9993, 0.9996, m);
+      gl_FragColor = vec4(c, 1.0); }`,
+}));
+sky.frustumCulled = false; sky.renderOrder = -10;
+sky.onBeforeRender = (r, s, cam) => { sky.position.copy(cam.position); sky.updateMatrixWorld(); };
+scene.add(sky);
+// ダミー: 雲海の床, 塔, 姫の代わりの柱, Σ上の球
+const cloud = new THREE.Mesh(new THREE.CircleGeometry(2500, 48), patchStd(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 })));
+cloud.rotation.x = -Math.PI / 2; cloud.position.y = LAYOUT.cloudTop; scene.add(cloud);
+const tower = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 12, 32), patchStd(new THREE.MeshStandardMaterial({ color: 0xb9a48f, roughness: 0.9 })));
+tower.position.set(LAYOUT.terraceCenter.x, -6, LAYOUT.terraceCenter.z); scene.add(tower);
+const dummy = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1.1, 8, 16), patchStd(new THREE.MeshStandardMaterial({ color: 0xf0b8c8, roughness: 0.6 })));
+dummy.position.set(0, 0.75, 0); scene.add(dummy);
+const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 24, 16), patchStd(new THREE.MeshStandardMaterial({ color: 0xf6d2c0, roughness: 0.5 })));
+head.position.set(0, 1.44, 0); scene.add(head);
+for (let i = 0; i < 6; i++) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.6, 20, 14), patchStd(new THREE.MeshStandardMaterial({ color: 0x7a5a48, roughness: 0.8 })));
+  m.position.copy(surf.point(3 + i * 7, -3 + (i % 3) * 3)); scene.add(m);
+}
+G.post = createPost(G);
+G.mods.fx = createFx(G);
+function resize() {
+  const w = innerWidth, h = innerHeight, pr = Q.has('pr') ? parseFloat(Q.get('pr')) : 1;
+  G.w = w; G.h = h; G.pr = pr; renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix(); G.post.setSize(w, h, pr);
+}
+resize(); addEventListener('resize', resize);
+const hooks = [];
+function tick(dt) {
+  G.dt = dt; G.time += dt; G.frame++;
+  G.tod = (G.tod + dt / G.dayLength) % 1;
+  atmo.update(G.tod, G.time);
+  const u = atmo.u;
+  sun.color.copy(u.uSunCol.value); sun.position.copy(u.uSunDir.value).multiplyScalar(12);
+  hemi.color.copy(u.uAmbSky.value); hemi.groundColor.copy(u.uAmbGround.value);
+  for (const h of hooks) h(dt);
+  G.mods.fx.update(dt);
+}
+function render() { G.post.params.exposure = atmo.exposure; G.post.render(scene, camera); }
+window.__p02 = {
+  G, THREE, atmo, surf, LAYOUT, hooks, dummy,
+  step(sec, h = 1 / 60) { let n = Math.max(1, Math.round(sec / h)); while (n--) tick(h); },
+  render, frame(sec = 0) { if (sec > 0) this.step(sec); render(); },
+  tris() { renderer.info.autoReset = false; renderer.info.reset(); render(); const t = renderer.info.render.triangles, c = renderer.info.render.calls; renderer.info.autoReset = true; return { tris: t, calls: c }; },
+  ready: true,
+};
+if (!Q.has('still')) { let last = performance.now(); (function loop(now) { requestAnimationFrame(loop); const dt = clamp((now - last) / 1000, 1 / 240, 1 / 20); last = now; tick(dt); render(); })(last); }
+</script></body></html>

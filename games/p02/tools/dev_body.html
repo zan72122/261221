@@ -1,0 +1,68 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#888;overflow:hidden}canvas{display:block}</style></head><body><canvas id="c"></canvas>
+<script type="module">
+// 体の確認用: ?pose=stand|conduct|wave|sit|sitLean|sitCheer|sitReach &views=front,q,side,back,low,hi,qr,sideR &zoom=1 &cy= &cx= &cz= &tod= &wind= &speed= &head=0 &mat=clay &aim=x,y,z &aimSide=L|R &from=姿勢&dur=秒 &live
+import { THREE, G, atmo } from '../js/core.js';
+import { loadBin } from '../js/assets.js';
+import { createBody } from '../js/body.js';
+const Q = new URLSearchParams(location.search);
+const canvas = document.getElementById('c');
+const r = new THREE.WebGLRenderer({ canvas, antialias: true }); r.setPixelRatio(1); r.setSize(innerWidth, innerHeight, false);
+r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9fb6d8);
+G.renderer = r; G.scene = scene;
+atmo.update(parseFloat(Q.get('tod') || '0.1'), 0); atmo.u.uFogParams.value.set(0, 0, 0.6, 0);
+const sun = new THREE.DirectionalLight(0xffffff, 1); sun.color.copy(atmo.u.uSunCol.value); sun.position.copy(atmo.u.uSunDir.value).multiplyScalar(5).add(new THREE.Vector3(0, 0.7, 0)); sun.target.position.set(0, 0.7, 0); scene.add(sun, sun.target);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -1.2, right: 1.2, top: 1.2, bottom: -1.2, near: 0.5, far: 12 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.004;
+const hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1); hemi.color.copy(atmo.u.uAmbSky.value); hemi.groundColor.copy(atmo.u.uAmbGround.value); scene.add(hemi);
+G.wind.set(parseFloat(Q.get('wind') || '0'), 0, 0);
+const pose = Q.get('pose') || 'stand', sitting = pose.startsWith('sit');
+const shared = {};
+let head = null;
+if (Q.get('head') !== '0') {
+  const bin = await loadBin('../assets/' + (Q.get('bin') || 'princess.bin'));
+  const H = await import('../js/head.js'); head = H.createHead(bin, shared);
+}
+const from = Q.get('from');      // ?from=stand&dur=1.2 : その姿勢から始めて、0.3秒後に pose へ移る（つなぎの確認）
+const FOOT = (Q.get('foot') || '-0.12,0.30').split(',').map(Number);   // ?foot=y,z : 足置きの位置を変えて試す
+const body = await createBody(G, shared, { pose: from || pose, foot: [0, FOOT[0], FOOT[1]] });
+scene.add(body.root);
+if (head) { body.chest.add(head.root); const hs = body.P.headScale || 1, ho = body.P.headOffset || [0, 0, 0]; head.root.scale.setScalar(hs); head.root.position.set(ho[0], ho[1], ho[2]); }   // 本編(princess.js)と同じ頭の拡大
+if (Q.get('mat') === 'clay') { const m = new THREE.MeshStandardMaterial({ color: 0xd9c2b4, roughness: 0.6 }); for (const k in body.meshes) body.meshes[k].material = m; }
+window.__body = body; window.__head = head;
+// 床 / そりの代わりの台（座面・足置き・取っ手）
+const propMat = new THREE.MeshStandardMaterial({ color: 0xb9c4d2, roughness: 0.8 });
+const colliders = [];
+if (sitting) {
+  const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.05, 40), propMat); seat.position.set(0, -0.025, 0.0); seat.receiveShadow = true; scene.add(seat);
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.03, 0.10), propMat); foot.position.set(0, FOOT[0] - 0.015, FOOT[1]); scene.add(foot);
+  for (const s of [1, -1]) { const h = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.09, 12), propMat); h.rotation.z = Math.PI / 2; h.position.set(s * 0.14, 0.16, 0.30); scene.add(h); }
+  colliders.push({ type: 'disc', c: new THREE.Vector3(0, 0, 0), n: new THREE.Vector3(0, 1, 0), r: 0.26 });
+} else {
+  const fl = new THREE.Mesh(new THREE.CircleGeometry(1.4, 48), propMat); fl.rotation.x = -Math.PI / 2; fl.receiveShadow = true; scene.add(fl);
+  colliders.push({ type: 'plane', p: new THREE.Vector3(0, 0, 0), n: new THREE.Vector3(0, 1, 0) });
+}
+const speed = parseFloat(Q.get('speed') || '0');
+const ctx = { wind: G.wind, vel: speed ? new THREE.Vector3(0, 0, speed) : null, colliders };
+if (Q.get('aim')) { const a = Q.get('aim').split(',').map(Number); body.aimArm(Q.get('aimSide') || 'L', new THREE.Vector3(a[0], a[1], a[2]), 1); }
+const views = { front: [0, 0.05, 1], q: [0.62, 0.12, 0.78], side: [1, 0.05, 0.02], back: [-0.45, 0.15, -0.88], low: [0.4, -0.3, 0.85], hi: [0.4, 0.6, 0.7], qr: [-0.62, 0.12, 0.78], sideR: [-1, 0.05, 0.02] };
+const list = (Q.get('views') || 'front,q,side,back').split(',');
+const zoom = parseFloat(Q.get('zoom') || '1'), cy = parseFloat(Q.get('cy') || (sitting ? '0.33' : '0.68')), cx = parseFloat(Q.get('cx') || '0'), cz = parseFloat(Q.get('cz') || (sitting ? '0.08' : '0'));
+const cam = new THREE.PerspectiveCamera(24, 1, 0.05, 50);
+const fill = new THREE.DirectionalLight(0xffffff, atmo.fill); cam.add(fill); fill.position.set(-0.6, 0.5, 1); scene.add(cam);
+function render() {
+  const W = innerWidth, H = innerHeight, n = list.length, w = Math.floor(W / n);
+  r.setScissorTest(true);
+  list.forEach((name, i) => {
+    const d = new THREE.Vector3(...views[name]).normalize();
+    cam.aspect = w / H; cam.updateProjectionMatrix();
+    cam.position.set(cx, cy, cz).addScaledVector(d, (sitting ? 2.6 : 3.75) / zoom); cam.lookAt(cx, cy, cz);
+    r.setViewport(i * w, 0, w, H); r.setScissor(i * w, 0, w, H); r.render(scene, cam);
+  });
+}
+let switched = !from;
+function step(dt) { if (!switched && G.time > 0.3) { switched = true; body.setPose(pose, parseFloat(Q.get('dur') || '1.2')); }
+  G.time += dt; G.dt = dt; atmo.u.uTime.value = G.time; body.update(dt, ctx); if (head) head.update(dt); }
+window.__p02 = { G, THREE, ready: true, step(sec, h = 1 / 60) { let n = Math.max(1, Math.round(sec / h)); while (n--) step(h); }, frame(sec) { this.step(sec || 0); render(); }, render, ctx };
+step(1 / 60); render();
+if (Q.has('live')) { let last = performance.now(); const loop = (now) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; step(dt); render(); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+</script></body></html>

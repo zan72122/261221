@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{display:block;width:100%;height:100%}</style></head>
+<body><canvas id="game"></canvas>
+<script type="module">
+// 環境モジュール単体の開発ページ（post/fx/game なし。ACES だけ掛けて出す）
+import { THREE, G, atmo, LAYOUT, clamp } from '../js/core.js';
+import { createEnv } from '../js/env.js';
+const Q = new URLSearchParams(location.search);
+if (Q.has('tod')) G.tod = parseFloat(Q.get('tod'));
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false });
+renderer.toneMapping = THREE.NoToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+G.renderer = renderer; G.canvas = canvas;
+const scene = new THREE.Scene(); const camera = new THREE.PerspectiveCamera(LAYOUT.buildCam.fov, 4 / 3, 0.08, 4000);
+camera.position.copy(LAYOUT.buildCam.pos); camera.lookAt(LAYOUT.buildCam.target); scene.add(camera);
+G.scene = scene; G.camera = camera;
+const sun = new THREE.DirectionalLight(0xffffff, 1); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.012; sun.shadow.radius = 3.5;
+const sc = sun.shadow.camera; sc.left = -3.2; sc.right = 3.2; sc.top = 3.2; sc.bottom = -3.2; sc.near = 0.5; sc.far = 30;
+scene.add(sun); scene.add(sun.target);
+const hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1); scene.add(hemi);
+const fill = new THREE.DirectionalLight(0xffffff, 0.2); camera.add(fill); fill.position.set(-0.6, 0.5, 1.0); camera.add(fill.target); fill.target.position.set(0, 0, -3);
+G.sun = sun; G.hemi = hemi; G.fillLight = fill; G.shadowFocus = new THREE.Vector3(0, 1, 0);
+atmo.update(G.tod, 0);
+const env = createEnv(G); G.mods.env = env;
+// 構図確認用の身代わり（姫とそり）
+if (!Q.has('nodummy')) {
+  const m = new THREE.MeshStandardMaterial({ color: 0xd98aa8, roughness: 0.7 });
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1.0, 6, 16), m); body.position.set(0, 0.7, 0); body.castShadow = true; scene.add(body);
+  const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.95, 20), m); skirt.position.set(0, 0.48, 0); skirt.castShadow = true; scene.add(skirt);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 20, 14), new THREE.MeshStandardMaterial({ color: 0xffd9c0 })); head.position.set(0, 1.44, 0); head.castShadow = true; scene.add(head);
+  const sled = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.16, 1.1), new THREE.MeshStandardMaterial({ color: 0xf4eee8, roughness: 0.2 }));
+  const d = LAYOUT.rampDir; sled.position.copy(LAYOUT.ramp).addScaledVector(new THREE.Vector3(0, 1, 0), 0.1);
+  sled.lookAt(sled.position.clone().add(d)); sled.castShadow = true; scene.add(sled);
+}
+const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: Q.has('nomsaa') ? 0 : 4, depthBuffer: true });
+const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  uniforms: { tScene: { value: rt.texture }, uExposure: { value: 1 } }, depthTest: false, depthWrite: false,
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `uniform sampler2D tScene; uniform float uExposure; varying vec2 vUv;
+    vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
+    void main(){ vec3 c = aces(texture2D(tScene, vUv).rgb*uExposure); gl_FragColor = vec4(pow(c, vec3(1.0/2.2)), 1.0); }` }));
+quad.frustumCulled = false; const qs = new THREE.Scene(); qs.add(quad); const qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+function resize() { const w = innerWidth, h = innerHeight, pr = Q.has('pr') ? parseFloat(Q.get('pr')) : 1; G.w = w; G.h = h; G.pr = pr;
+  renderer.setPixelRatio(pr); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); rt.setSize(Math.round(w * pr), Math.round(h * pr)); }
+resize(); addEventListener('resize', resize);
+function tick(dt) { G.dt = dt; G.time += dt; G.frame++; if (!Q.has('fixtod')) G.tod = (G.tod + dt / G.dayLength) % 1; atmo.update(G.tod, G.time);
+  const u = atmo.u; sun.color.copy(u.uSunCol.value); sun.target.position.copy(G.shadowFocus); sun.position.copy(G.shadowFocus).addScaledVector(u.uSunDir.value, 12);
+  hemi.color.copy(u.uAmbSky.value); hemi.groundColor.copy(u.uAmbGround.value); fill.color.copy(u.uAmbSky.value).lerp(u.uSunCol.value, 0.25); fill.intensity = atmo.fill;
+  env.update(dt); }
+let info = {};
+function render() { renderer.setRenderTarget(rt); renderer.render(scene, camera); info = { tris: renderer.info.render.triangles, calls: renderer.info.render.calls };
+  quad.material.uniforms.uExposure.value = atmo.exposure; renderer.setRenderTarget(null); renderer.render(qs, qc); }
+window.__p02 = { G, THREE, env,
+  step(sec, h = 1 / 30) { let n = Math.max(1, Math.round(sec / h)); while (n--) tick(h); },
+  frame(sec = 0) { if (sec > 0) this.step(sec); render(); return info; },
+  cam(px, py, pz, tx, ty, tz, fov) { camera.position.set(px, py, pz); camera.lookAt(tx, ty, tz); if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); } },
+  info() { return info; },
+};
+if (!Q.has('still')) { let last = performance.now(); (function loop(now) { requestAnimationFrame(loop); const dt = clamp((now - last) / 1000, 1 / 240, 1 / 20); last = now; tick(dt); render(); })(last); }
+else { tick(1 / 30); render(); }
+window.__p02.ready = true;
+</script></body></html>
