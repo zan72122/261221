@@ -14,8 +14,10 @@ const KEY = 'p08_kintsugi_v1';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const L_MOON = V(0.07, 0.914, -0.40).normalize();
 // 朝日の向き（面 → 光源）: 床 → ドレス → 壁へと光の模様が動いていく
-const L_DAWN = [L_MOON, V(0.34, 0.70, -0.62).normalize(), V(0.62, 0.52, -0.58).normalize(), V(0.88, 0.18, -0.43).normalize(), V(0.84, 0.30, -0.45).normalize()];
-const C_NIGHT = new THREE.Color(0.56, 0.72, 1.10).multiplyScalar(2.7), C_DAWN = new THREE.Color(1.50, 1.04, 0.66).multiplyScalar(1.75);
+// 最後の向きは毎フレーム、姫の顔に三日月（金色）の光が落ちるように決める（applyLight）
+const L_DAWN = [L_MOON, V(0.34, 0.70, -0.62).normalize(), V(0.62, 0.52, -0.58).normalize(), V(0.88, 0.18, -0.43).normalize(), V(0.76, 0.03, -0.65).normalize()];
+const MOON_SPOT = [-0.209, -0.048];   // 三日月のいちばん太いところ（窓の中心から, m）
+const C_NIGHT = new THREE.Color(0.56, 0.72, 1.10).multiplyScalar(2.7), C_DAWN = new THREE.Color(1.46, 1.08, 0.78).multiplyScalar(2.25);
 const SHOTS = {
   work: { pos: V(-0.22, 1.96, 2.84), tgt: V(-0.30, 0.90, 0.15), fov: 51 },
   crack: { pos: V(-0.18, 1.72, 2.30), tgt: V(-0.26, 1.22, 0.10), fov: 48 },
@@ -333,7 +335,14 @@ export class Game {
       case 'piecesDone': toCam(); break;
       case 'cracks': if (this.idle < 3 || this.autoTrace) o.p.copy(tip); else if (Math.sin(t * 0.45) > 0.1) toCam(); else o.p.copy(tip); break;
       case 'cracksDone': toCam(); break;
-      case 'dawn': if (this.pt < 4.5) o.p.set(WIN.C.x, WIN.C.y, 0); else if (this.pt < 9.5) o.p.set(-0.55, 0.30, 0.95); else if (this.pt < 14.5 || Math.sin((this.pt - 14.5) * 0.55) < -0.35) o.p.set(WIN.C.x + 0.3, WIN.C.y + 0.1, 0); else toCam(); break;
+      case 'dawn':
+        // 明るくなる窓 → ドレスに落ちた光 → 壁の光 → こちらを見てほほえむ（ときどき、手もとの光に目を落とす）
+        if (this.pt < 4.5) o.p.set(WIN.C.x, WIN.C.y, 0);
+        else if (this.pt < 10.5) o.p.set(-0.55, 0.30, 0.95);
+        else if (this.pt < 15.5) o.p.set(-2.2, 0.9, 1.4);
+        else if (this.pt > 21 && Math.sin((this.pt - 21) * 1.05) > 0.72) o.p.set(-0.62, 0.55, 0.98);
+        else toCam();
+        break;
       default: toCam();
     }
     return o;
@@ -343,21 +352,27 @@ export class Game {
     const d = this.dawn, dd = this.dawnDir;
     // 光の向き（夜は月、朝は日の出の方角へ）
     const n = L_DAWN.length - 1, x = dd * n, i = Math.min(n - 1, Math.floor(x)), f = x - i;
+    if (this.princess) {
+      const fw = this.princess.faceWorld(this._v), lf = this._v2.set(WIN.C.x + MOON_SPOT[0] - fw.x, WIN.C.y + MOON_SPOT[1] - fw.y, -fw.z).normalize();
+      lf.y = Math.max(lf.y, 0.02); lf.normalize();
+      L_DAWN[n].lerp(lf, dt > 0 ? 1 - Math.exp(-dt * 2.5) : 1).normalize();
+    }
     this.L.copy(L_DAWN[i]).lerp(L_DAWN[i + 1], smooth(0, 1, f)).normalize();
     U.uWinDir.value.copy(this.L);
     const fl = this.flash;
     U.uWinCol.value.copy(C_NIGHT).lerp(C_DAWN, d).multiplyScalar(1 + fl * 1.5 + 0.03 * Math.sin(this.time * 0.9));
     this.win.mat.uniforms.uSkyGlow.value.setRGB(lerp(0.12, 1.75, d) + fl * 0.6, lerp(0.18, 1.12, d) + fl * 0.7, lerp(0.40, 0.66, d) + fl * 1.0);
-    U.uAmbTop.value.setRGB(lerp(0.050, 0.34, d), lerp(0.060, 0.29, d), lerp(0.110, 0.30, d));
-    U.uAmbBot.value.setRGB(lerp(0.046, 0.22, d), lerp(0.033, 0.155, d), lerp(0.028, 0.12, d));
+    // 朝も環境光は控えめにして、窓からの色の光と、その照り返しで部屋を明るくする
+    U.uAmbTop.value.setRGB(lerp(0.050, 0.215, d), lerp(0.060, 0.185, d), lerp(0.110, 0.200, d));
+    U.uAmbBot.value.setRGB(lerp(0.046, 0.150, d), lerp(0.033, 0.105, d), lerp(0.028, 0.080, d));
     this.sky.SU.uDawn.value = d;
     this.sky.SU.uSunDir.value.set(this.L.x, Math.max(0.03, this.L.y * 0.25), this.L.z).normalize();
     // 床の光だまりからの照り返し
     const tt = Math.min(2.6, WIN.C.y / Math.max(0.1, this.L.y));
     U.uBouncePos.value.set(WIN.C.x - this.L.x * tt, 0.05, -this.L.z * tt);
-    U.uBounceCol.value.copy(U.uWinCol.value).multiplyScalar(0.10 + 0.05 * d);
+    U.uBounceCol.value.copy(U.uWinCol.value).multiplyScalar(0.10 + 0.09 * d);
     U.uWobble.value = 1;
-    this.post.exposure = lerp(1.30, 0.94, d) * (1 + fl * 0.25);
+    this.post.exposure = lerp(1.30, 0.90, d) * (1 + fl * 0.25);
     this.post.bloomGain = lerp(0.55, 0.50, d);
     if (this.post.shafts) { /* 朝は光の筋が濃い */ }
     void dt;

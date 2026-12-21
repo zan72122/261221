@@ -105,6 +105,8 @@ vec3 winTint(vec3 P){
   vec4 tc = texture2D(uWinTint, q.xy);
   return q.z > tc.a + 0.004 ? tc.rgb : vec3(1.0);
 }
+// 肌用: 色ガラスの光を少し暖色に寄せ（gSkinWarm）、光のむらをやわらげる（gWinSoft）。顔に強いまだらや青紫が出ないように
+float gSkinWarm = 0.0, gWinSoft = 0.0;
 // 窓を通ってきた光の色（影つき）。P: 世界座標
 vec3 winLight(vec3 P){
   if (uWinUse < 0.5) return uWinCol;
@@ -120,12 +122,13 @@ vec3 winLight(vec3 P){
   float tt = min(t, 5.0);
   // ゆらぎ（空気と光のゆらめき）
   vec2 wob = vec2(sin(q.y * 9.0 + uTime * 0.9) + sin(q.x * 13.0 - uTime * 0.63 + 1.7), cos(q.x * 8.0 + uTime * 0.71) + sin(q.y * 15.0 + uTime * 0.52)) * 0.0011 * uWobble;
-  vec2 uv2 = uv - defl * 0.0105 * tt - wob * (0.4 + tt);
+  float tb = min(tt, 2.1);   // 遠い壁でも模様がくずれすぎないように、ゆがみとぼけは頭打ちにする
+  vec2 uv2 = uv - defl * 0.0105 * tb - wob * (0.4 + tb);
   if (uv2.x < 0.0 || uv2.x > 1.0 || uv2.y < 0.0 || uv2.y > 1.0) return vec3(0.0);
-  float lod = log2(1.0 + tt * 1.3);
+  float lod = log2(1.0 + tb * 1.3) + 2.2 * gWinSoft;
   vec3 c = texture2DLodEXT_(uWinGobo, uv2, lod);
   float curv = (texture2D(uWinAux, uv2).b - 0.5) * 2.0;
-  float focus = 1.0 / clamp(1.0 + curv * 0.36 * tt, 0.6, 2.0);
+  float focus = mix(1.0 / clamp(1.0 + curv * 0.36 * tb, 0.6, 2.0), 1.0, 0.85 * gWinSoft) * (1.0 - 0.38 * gWinSoft);
   float shimmer = 1.0 + 0.05 * uWobble * sin(uTime * 1.7 + q.x * 21.0 + q.y * 17.0);
   // 壁の厚み（窓の穴のふち）にさえぎられる分
   float rev = 1.0;
@@ -175,7 +178,9 @@ vec3 ambient(Surf s){
 // まとめ: 窓の光 + 点光源 + 環境
 vec3 shade(Surf s){
   vec3 c = vec3(0.0);
-  c += litBy(s, uWinDir, winLight(s.P) * 3.14159);
+  vec3 wl = winLight(s.P);
+  if (gSkinWarm > 0.0) wl = mix(wl, dot(wl, vec3(0.32, 0.52, 0.16)) * vec3(1.24, 1.0, 0.76), gSkinWarm);
+  c += litBy(s, uWinDir, wl * 3.14159);
   for (int i = 0; i < NPL; i++) {
     vec3 d = uPLPos[i] - s.P; float d2 = dot(d, d);
     float r = uPLCol[i].a;

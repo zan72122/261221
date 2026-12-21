@@ -172,6 +172,7 @@ export function buildBody(FU) {
       fragHead: `varying float vKind; varying float vLen;` + GLSL_BUMP + SATIN,
       surf: /* glsl */`
         if (vKind > 1.5) { // 手（肌）
+          gSkinWarm = 0.5;
           albedo = vec3(0.900, 0.640, 0.530) * (0.96 + 0.06 * vnoise3(vOP * 90.0));
           albedo = mix(albedo, vec3(0.93, 0.56, 0.52), smoothstep(0.55, 1.0, vUv.x) * 0.35);   // 指先はほんのり赤い
           rough = 0.48; wrap = 0.36; specK = 0.8;

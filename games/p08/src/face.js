@@ -125,6 +125,7 @@ export function buildFace(q = 1) {
       alb = mix(alb, vec3(0.640, 0.400, 0.130), scalp);
       alb *= 1.0 - 0.72 * aoP;
       float nv = max(dot(N, V), 0.0);
+      gSkinWarm = 0.5; gWinSoft = 1.0 - scalp;
       Surf s; s.P = vWP; s.N = N; s.V = V; s.albedo = alb;
       s.rough = mix(mix(0.56, 0.26, lip), 0.2, pink);
       s.metal = 0.0; s.wrap = vec3(0.40, 0.24, 0.16) * (1.0 - scalp); s.ao = 1.0 - 0.6 * aoP; s.specK = 0.55 + 0.9 * lip;

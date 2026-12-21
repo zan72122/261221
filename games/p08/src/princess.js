@@ -40,6 +40,7 @@ export async function buildPrincess(scene, q = 0.85) {
     group, bodyG, face, FU, lock, st,
     extraCasters: [lock.mesh],
     headWorld(out) { return bodyG.localToWorld(out.set(0, -0.01, 0.02)); },
+    faceWorld(out) { return out.set(0, -0.014, 0.078).applyMatrix4(face.headGroup.matrix).applyMatrix4(bodyG.matrixWorld); },   // 顔のまんなか（頭の向きこみ）
     update(time, dt, c) {
       // --- 呼吸
       FU.uBreath.value = 0.5 + 0.5 * Math.sin(time * 1.35) + 0.15 * Math.sin(time * 0.31);
