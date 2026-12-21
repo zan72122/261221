@@ -1,0 +1,74 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>princess dev</title>
+<style>html,body{margin:0;height:100%;background:#222;overflow:hidden}canvas{display:block;width:100%;height:100%}</style>
+<script type="importmap">{"imports":{"three":"../../lib/three.module.js"}}</script>
+</head><body><canvas id="c"></canvas>
+<script type="module">
+// Dev stage for the princess module.
+//   ?view=front|q|side|close|knee|full|back   ?light=hall|forest|studio   ?live=1 (animate)   ?bg=hex
+// window.__dev: { princess, camera, setView(name), step(dt, n), render(), light(name) }
+import * as THREE from 'three';
+import { createPrincess } from '../../js/princess/princess.js';
+const Q = new URLSearchParams(location.search);
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(+(Q.get('dpr') || 1)); renderer.setSize(innerWidth, innerHeight, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 60);
+const hemi = new THREE.HemisphereLight(0xcfdcff, 0x8a6a50, 0.9); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffe2b8, 3.0); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.camera.left = -1.6; sun.shadow.camera.right = 1.6; sun.shadow.camera.top = 2.4; sun.shadow.camera.bottom = -0.6;
+sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 14; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.004; sun.shadow.radius = 3;
+scene.add(sun); scene.add(sun.target);
+const fill = new THREE.PointLight(0xfff0e0, 5.0, 0, 2); scene.add(fill);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshStandardMaterial({ color: 0x6d5a4a, roughness: 0.9 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(30, 12), new THREE.MeshStandardMaterial({ color: 0x8b7a6c, roughness: 1 }));
+wall.position.set(0, 6, -4); scene.add(wall);
+
+const princess = await createPrincess();
+scene.add(princess.root);
+princess.setCamera(camera);
+
+const LIGHTS = {
+  studio: () => { scene.background = new THREE.Color(Q.get('bg') ? '#' + Q.get('bg') : 0x9fb0c8); hemi.intensity = 1.0; hemi.color.set(0xdfe8ff); hemi.groundColor.set(0x8a7460); sun.intensity = 2.6; sun.color.set(0xfff0dd); sun.position.set(-1.6, 3.4, 2.6); fill.intensity = 3.0; },
+  hall: () => { scene.background = new THREE.Color(0x2a1f18); hemi.intensity = 0.42; hemi.color.set(0xffe9cf); hemi.groundColor.set(0x5a3c28); sun.intensity = 3.2; sun.color.set(0xffd9a6); sun.position.set(-2.8, 4.2, -1.6); fill.intensity = 4.0; },
+  forest: () => { scene.background = new THREE.Color(0xa9c79a); hemi.intensity = 1.25; hemi.color.set(0xe6f4dc); hemi.groundColor.set(0x7f9a5c); sun.intensity = 3.4; sun.color.set(0xfff4d6); sun.position.set(-2.2, 5.0, 1.2); fill.intensity = 2.0; },
+};
+function light(name) { (LIGHTS[name] || LIGHTS.studio)(); wall.visible = name === 'hall'; }
+light(Q.get('light') || 'studio');
+
+const VIEWS = {
+  // [camera offset from head (in princess-facing frame: x right-of-screen, y up, z toward camera), fov, look offset y]
+  front: { d: 0.95, yaw: 0, pitch: 0, fov: 22, ly: -0.01 },
+  q: { d: 0.95, yaw: 38, pitch: 3, fov: 22, ly: -0.01 },
+  side: { d: 0.95, yaw: 88, pitch: 0, fov: 22, ly: -0.01 },
+  back: { d: 1.3, yaw: 180, pitch: 5, fov: 28, ly: -0.1 },
+  close: { d: 0.9, yaw: 8, pitch: 2, fov: 14, ly: -0.02 },
+  eye: { d: 0.5, yaw: 12, pitch: 0, fov: 9, ly: -0.012, lx: 0.03 },
+  knee: { d: 2.6, yaw: 12, pitch: 4, fov: 30, ly: -0.42 },
+  full: { d: 4.2, yaw: 18, pitch: 6, fov: 30, ly: -0.72 },
+  low: { d: 1.0, yaw: 20, pitch: -25, fov: 24, ly: -0.02 },
+  high: { d: 1.0, yaw: 20, pitch: 28, fov: 24, ly: -0.02 },
+};
+const head = new THREE.Vector3();
+function setView(name, over = {}) {
+  const v = { ...(VIEWS[name] || VIEWS.front), ...over };
+  head.set(0, 1.44, 0.03);
+  const a = v.yaw * Math.PI / 180, p = v.pitch * Math.PI / 180;
+  const look = new THREE.Vector3(head.x + (v.lx || 0), head.y + v.ly, head.z);
+  camera.position.set(look.x + Math.sin(a) * Math.cos(p) * v.d, look.y + Math.sin(p) * v.d, look.z + Math.cos(a) * Math.cos(p) * v.d);
+  camera.fov = v.fov; camera.updateProjectionMatrix(); camera.lookAt(look);
+  fill.position.copy(camera.position).add(new THREE.Vector3(0.5, 0.5, 0.2));
+}
+let T = 0;
+function step(dt = 1 / 30, n = 1) { for (let i = 0; i < n; i++) { T += dt; princess.update(dt, T); } render(); }
+function render() { sun.target.position.set(0, 1.0, 0); renderer.render(scene, camera); }
+setView(Q.get('view') || 'front');
+step(1 / 30, 3);
+window.__dev = { princess, scene, camera, renderer, setView, step, render, light, THREE, sun, hemi, fill, get T() { return T; } };
+if (Q.has('live')) { let last = performance.now(); const loop = (now) => { const dt = Math.min((now - last) / 1000, 0.05); last = now; T += dt; princess.update(dt, T); render(); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+window.__ready = true;
+</script></body></html>

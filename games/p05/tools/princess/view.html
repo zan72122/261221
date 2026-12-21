@@ -1,0 +1,68 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>clay viewer</title>
+<style>html,body{margin:0;height:100%;background:#8fa3bd;overflow:hidden}canvas{display:block;width:100%;height:100%}</style>
+<script type="importmap">{"imports":{"three":"../../lib/three.module.js"}}</script>
+</head><body><canvas id="c"></canvas>
+<script type="module">
+// Clay viewer for baked sections.  ?bin=princess_skin.bin&sec=skin&views=front,q,side&mask=A1&y=1.45&d=0.6
+import * as THREE from 'three';
+import { loadBin, octDecode } from '../../js/princess/binload.js';
+const Q = new URLSearchParams(location.search);
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x8fa3bd);
+scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x6b5a4a, 1.0));
+const sun = new THREE.DirectionalLight(0xfff0dd, 2.6); sun.position.set(-1.5, 2.2, 2.5); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xbfd0ff, 0.6); fill.position.set(2, 0.5, 1.5); scene.add(fill);
+const bins = (Q.get('bin') || 'princess_skin.bin').split(',');
+const group = new THREE.Group(); scene.add(group);
+for (const b of bins) {
+  const data = await loadBin('../../assets/' + b);
+  for (const [name, s] of Object.entries(data.sections)) {
+    if (Q.get('sec') && !Q.get('sec').split(',').includes(name)) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(s.attrs.position.data, 3));
+    if (s.attrs.normalOct) g.setAttribute('normal', new THREE.BufferAttribute(octDecode(s.attrs.normalOct.data), 3));
+    else if (s.attrs.normal) g.setAttribute('normal', new THREE.BufferAttribute(s.attrs.normal.data, 3));
+    if (s.index) g.setIndex(new THREE.BufferAttribute(s.index, 1));
+    if (!g.attributes.normal) g.computeVertexNormals();
+    let mat;
+    const mask = Q.get('mask');
+    if (mask && s.attrs['mask' + mask[0]]) {
+      const src = s.attrs['mask' + mask[0]].data, ch = +mask[1]; const n = src.length / 4; const col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { const v = src[i * 4 + ch] / 255; col[i * 3] = v; col[i * 3 + 1] = v; col[i * 3 + 2] = v; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      mat = new THREE.MeshBasicMaterial({ vertexColors: true });
+    } else if (mask && s.attrs['morph' + mask[0]]) {
+      const a = s.attrs['morph' + mask[0]]; const src = a.data, ch = +mask[1]; const n = src.length / 4; const col = new Float32Array(n * 3);
+      const sc = a.data instanceof Int16Array ? 32767 : 255;
+      for (let i = 0; i < n; i++) { const v = src[i * 4 + ch] / sc; col[i * 3] = Math.max(v, 0) * 3; col[i * 3 + 1] = Math.abs(v); col[i * 3 + 2] = Math.max(-v, 0) * 8; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      mat = new THREE.MeshBasicMaterial({ vertexColors: true });
+    } else mat = new THREE.MeshStandardMaterial({ color: name === 'hair' ? 0xd9b25a : 0xe9c3ad, roughness: 0.55, metalness: 0, wireframe: Q.has('wire') });
+    group.add(new THREE.Mesh(g, mat));
+  }
+}
+const cy = +(Q.get('y') || 1.445), dist = +(Q.get('d') || 0.62);
+const VIEWS = { front: [0, 0], q: [38, 4], side: [90, 0], back: [180, 0], up: [20, -28], down: [15, 30], q2: [-38, 4], low: [0, -40] };
+const views = (Q.get('views') || 'front,q,side').split(',');
+const W = innerWidth, Hh = innerHeight; const cols = views.length > 3 ? Math.ceil(views.length / 2) : views.length; const rows = Math.ceil(views.length / cols);
+renderer.setScissorTest(true);
+const cam = new THREE.PerspectiveCamera(+(Q.get('fov') || 22), (W / cols) / (Hh / rows), 0.05, 20);
+function draw() {
+  views.forEach((v, i) => {
+    const [yaw, pitch] = VIEWS[v] || v.split('_').map(Number);
+    const c = i % cols, r = Math.floor(i / cols);
+    renderer.setViewport(c * W / cols, (rows - 1 - r) * Hh / rows, W / cols, Hh / rows); renderer.setScissor(c * W / cols, (rows - 1 - r) * Hh / rows, W / cols, Hh / rows);
+    const a = yaw * Math.PI / 180, p = pitch * Math.PI / 180;
+    cam.position.set(Math.sin(a) * Math.cos(p) * dist, cy + Math.sin(p) * dist, Math.cos(a) * Math.cos(p) * dist + 0.03);
+    cam.lookAt(0, cy, 0.03);
+    sun.position.set(-1.5, 2.2, 2.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), a * 0.6);
+    renderer.render(scene, cam);
+  });
+}
+draw();
+window.__ready = true;
+</script></body></html>

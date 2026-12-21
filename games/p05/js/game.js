@@ -14,7 +14,7 @@ const PRINCESS_POS = new V3(-0.42, 0, 2.3);
 const CAM = {
   work: { p: new V3(0.16, 1.3, 5.05), q: new V3(0.1, 0.86, 2.2), fov: 34 },
   table: { p: new V3(0.5, 1.42, 5.5), q: new V3(0.05, 0.9, 0.0), fov: 38 },
-  tree: { p: new V3(0.6, 1.1, 5.6), q: new V3(0.0, 2.75, -3.5), fov: 42 },
+  tree: { p: new V3(0.36, 1.1, 5.8), q: new V3(0.0, 2.75, -3.5), fov: 42 },
 };
 
 async function loadPrincess(qs) {
@@ -44,15 +44,16 @@ export async function createGame({ renderer, scene, camera, canvas, post, qs }) 
   const petals = buildPetals(scene, flora);
   const motes = buildMotes(scene);
   const butterflies = buildButterflies(scene, [
-    { x: 0.6, y: 1.35, z: 2.1, r: 0.7 }, { x: -0.3, y: 1.7, z: 1.6, r: 1.1 }, { x: 1.5, y: 1.5, z: 1.1, r: 0.8 }, { x: -1.6, y: 1.4, z: 0.8, r: 0.8 },
-    { x: 0.0, y: 1.6, z: -2.5, r: 1.3 }, { x: 0.9, y: 2.1, z: 0.2, r: 1.6 }, { x: -1.0, y: 2.3, z: -1.0, r: 1.8 }, { x: 0.2, y: 1.2, z: 3.0, r: 0.9 },
+    // (their loops keep clear of the space between the camera and her face)
+    { x: 0.95, y: 1.35, z: 2.0, r: 0.55 }, { x: 0.9, y: 1.9, z: 0.6, r: 1.0 }, { x: 1.5, y: 1.5, z: 1.1, r: 0.8 }, { x: -1.6, y: 1.4, z: 0.8, r: 0.8 },
+    { x: 0.0, y: 1.6, z: -2.5, r: 1.3 }, { x: 0.9, y: 2.1, z: 0.2, r: 1.6 }, { x: -1.0, y: 2.3, z: -1.0, r: 1.8 }, { x: 1.7, y: 1.2, z: 2.7, r: 0.55 },
     { x: 1.8, y: 1.9, z: -3.5, r: 1.5 }, { x: -1.9, y: 1.8, z: -4.5, r: 1.5 }, { x: 0.0, y: 3.0, z: -5.0, r: 2.2 }, { x: 0.3, y: 2.6, z: 1.0, r: 2.0 },
   ]);
   const princess = await loadPrincess(qs);
   if (princess) { scene.add(princess.root); princess.root.position.copy(PRINCESS_POS); princess.root.rotation.y = 0.2; }
   const heroes = furn.chairs.filter((o) => o.hero);
   // her key light: the hall's own fill light is moved in front of her face so the skin never sits in murk
-  hall.fill.intensity = 4.4; hall.fill.distance = 6; hall.fill.color.setRGB(1.0, 0.93, 0.84);
+  hall.fill.intensity = 3.6; hall.fill.distance = 6; hall.fill.color.setRGB(1.0, 0.93, 0.84);
 
   renderer.shadowMap.autoUpdate = false;
   let t = 0, frame = 0, shadowEvery = 2;
@@ -244,12 +245,13 @@ export async function createGame({ renderer, scene, camera, canvas, post, qs }) 
       const dx = focus.p.x - PRINCESS_POS.x, dz = focus.p.z - PRINCESS_POS.z; yawT = clamp(Math.atan2(dx, dz) * 0.7, -0.4, 0.8);
       if (dz < -0.3) yawT = dx > 0 ? 0.8 : -0.4;
     } else if (ck > 1 && ck < 9.5) { lookP.set(0.3, 2.0 + ck * 0.45, -7); yawT = 0.85; awe = 1; smile = 0.2; }
-    else if (ck >= 9.5 && ck < 40) { lookP.set(0.4 + Math.sin(t * 0.4) * 1.2, 5.2, 2.0 + Math.cos(t * 0.31) * 1.5); yawT = 0.25; awe = 0.7; smile = 0.7; }
+    // (later she looks up into the branches, but on our side of her: chin raised, face still in view)
+    else if (ck >= 9.5 && ck < 40) { lookP.set(0.5 + Math.sin(t * 0.4) * 1.3, 2.75 + Math.sin(t * 0.23) * 0.4, 4.6); yawT = 0.25; awe = 0.7; smile = 0.7; }
     else {
       lookT -= dt; if (lookT <= 0) { lookMode = (lookMode + 1) % 4; lookT = 2.6 + Math.random() * 2.4; }
       if (lookMode === 0 || lookMode === 2) lookP.copy(camera.position);
       else if (lookMode === 1) lookP.copy(heroes[0].center).setY(0.9);
-      else if (ck > 20) { lookP.set(0.5, 5.0, 2.5); awe = 0.4; } else lookP.set(0, 1.0, -2.2);
+      else if (ck > 20) { lookP.set(0.7, 3.0, 4.4); awe = 0.4; } else lookP.set(0, 1.0, -2.2);
       smile = lookMode % 2 === 0 ? 0.55 : 0.4; yawT = lookMode === 3 ? 0.15 : 0.45;
     }
     headPos();
@@ -323,7 +325,7 @@ export async function createGame({ renderer, scene, camera, canvas, post, qs }) 
     preRender() {
       const asp = camera.aspect; camera.fov = fov * (asp > 1.25 ? 1 : asp > 0.9 ? 1.2 : 1.55);
       camera.position.copy(camPos); camera.lookAt(camTgt); camera.updateProjectionMatrix();
-      headPos(); tmp.copy(camera.position).sub(head).normalize(); hall.fill.position.copy(head).addScaledVector(tmp, 1.15).add(tmp2.set(-0.4, 0.38, 0.1));
+      headPos(); tmp.copy(camera.position).sub(head).normalize(); hall.fill.position.copy(head).addScaledVector(tmp, 1.15).add(tmp2.set(-0.4, 0.2, 0.1));
       if (frame % shadowEvery === 0 || game.forceShadow) renderer.shadowMap.needsUpdate = true;
     },
     onPerf(ms, scale) { if (scale <= 0.72 && ms > 26) shadowEvery = 3; if (scale <= 0.62 && ms > 30) shadowEvery = 4; },
