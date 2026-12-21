@@ -1,0 +1,3486 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title></title>
+<style>
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: none;
+    background: #9eafc6;
+    position: fixed;
+    inset: 0;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    touch-action: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  // ============================================================================
+  // 論理キャンバス仕様 (iPad Pro 2020 横画面 1366 x 1024)
+  // ============================================================================
+  const LOGICAL_W = 1366;
+  const LOGICAL_H = 1024;
+  const CENTER_X = 683;
+  const TANGLE_CENTER_Y = 540;
+
+  const BASE_HAIR_COUNT = 180;
+  const NORMAL_HAIR_W = 640;
+  const FINALE_HAIR_W = 960;
+  const SHOULDER_W = 960;
+
+  const TUFT_COUNT = 18;
+  const SUBLOCKS_PER_TUFT = 3; // 先細りの繊維サブ束（管やC字フックではなく編み重なる毛束）
+  const FIBERS_PER_TUFT = 12;  // 可動毛筋合計 216本
+  const KNOTS_PER_TUFT = 5;    // 結び目ノード合計 90個
+
+  const COMB_W = 220;
+  const COMB_H = 82;
+  const COMB_SPINE_H = 24;
+  const COMB_TOOTH_LEN = 58;
+  const COMB_TEETH_COUNT = 32;
+  const MAX_BROKEN_TEETH = 18; // 両端と主要部を含む最低14本は最後まで残る
+
+  const STAR_DIAMETER = 34;
+  const STAR_RADIUS = STAR_DIAMETER * 0.5;
+  const MAX_LIGHT_PARTICLES = 160;
+
+  const SPEED_SLOW_MAX = 280;
+  const SPEED_FAST_MIN = 420;
+
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  let viewScale = 1;
+  let viewOffsetX = 0;
+  let viewOffsetY = 0;
+  let dpr = 1;
+
+  function resizeCanvas() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    canvas.width = Math.round(vw * dpr);
+    canvas.height = Math.round(vh * dpr);
+    viewScale = Math.min(vw / LOGICAL_W, vh / LOGICAL_H);
+    viewOffsetX = (vw - LOGICAL_W * viewScale) * 0.5;
+    viewOffsetY = (vh - LOGICAL_H * viewScale) * 0.5;
+  }
+  window.addEventListener('resize', resizeCanvas, { passive: true });
+  resizeCanvas();
+
+  ['touchmove', 'gesturestart', 'gesturechange', 'gestureend', 'contextmenu'].forEach(evt => {
+    window.addEventListener(evt, e => e.preventDefault(), { passive: false });
+  });
+
+  // 絵本のような柔らかい微細紙目テクスチャ（外部リソース不使用）
+  const grainCanvas = document.createElement('canvas');
+  grainCanvas.width = 144;
+  grainCanvas.height = 144;
+  (function buildPaperGrain() {
+    const gctx = grainCanvas.getContext('2d');
+    const img = gctx.createImageData(144, 144);
+    const d = img.data;
+    let s = 918273;
+    for (let i = 0; i < d.length; i += 4) {
+      s = (s * 16807) % 2147483647;
+      const v = 124 + (s % 24);
+      d[i] = v;
+      d[i + 1] = v - 2;
+      d[i + 2] = v - 5;
+      d[i + 3] = 8;
+    }
+    gctx.putImageData(img, 0, 0);
+  })();
+  let grainPattern = null;
+
+  // ============================================================================
+  // 数学・曲線・テーパー（先細り）毛束レンダリング補助関数
+  // ============================================================================
+  const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (e0, e1, x) => {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  function lerpColor(c1, c2, t) {
+    return [
+      lerp(c1[0], c2[0], t),
+      lerp(c1[1], c2[1], t),
+      lerp(c1[2], c2[2], t)
+    ];
+  }
+  function rgbStr(c, a = 1) {
+    const r = Math.round(clamp(c[0], 0, 255));
+    const g = Math.round(clamp(c[1], 0, 255));
+    const b = Math.round(clamp(c[2], 0, 255));
+    return a >= 0.999 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${clamp(a, 0, 1).toFixed(3)})`;
+  }
+
+  let rngSeed = 20261366;
+  function seededRandom() {
+    rngSeed = (rngSeed * 48271) % 2147483647;
+    return (rngSeed - 1) / 2147483646;
+  }
+
+  // 制御点列から滑らかな2次Bスプライン曲線サンプル点列を生成（再利用バッファでGC負荷を軽減）
+  function sampleSmoothCurve(ctrlPts, segSteps = 3) {
+    const n = ctrlPts.length;
+    if (n < 2) return ctrlPts;
+    const out = [];
+    out.push({ x: ctrlPts[0].x, y: ctrlPts[0].y });
+
+    if (n === 2) {
+      out.push({ x: ctrlPts[1].x, y: ctrlPts[1].y });
+      return out;
+    }
+
+    let p0x = ctrlPts[0].x;
+    let p0y = ctrlPts[0].y;
+    for (let i = 1; i < n - 1; i++) {
+      const cx = ctrlPts[i].x;
+      const cy = ctrlPts[i].y;
+      const p2x = (i === n - 2) ? ctrlPts[n - 1].x : (cx + ctrlPts[i + 1].x) * 0.5;
+      const p2y = (i === n - 2) ? ctrlPts[n - 1].y : (cy + ctrlPts[i + 1].y) * 0.5;
+
+      for (let s = 1; s <= segSteps; s++) {
+        const t = s / segSteps;
+        const inv = 1 - t;
+        out.push({
+          x: inv * inv * p0x + 2 * inv * t * cx + t * t * p2x,
+          y: inv * inv * p0y + 2 * inv * t * cy + t * t * p2y
+        });
+      }
+      p0x = p2x;
+      p0y = p2y;
+    }
+    return out;
+  }
+
+  // 根元から中腹・毛先へ太さが自然に細くなる（テーパーする）閉じた毛束シェイプを描画
+  function fillTaperedHairLock(sampledPts, wRoot, wMid, wTip, offsetX = 0, offsetY = 0) {
+    const len = sampledPts.length;
+    if (len < 2) return;
+
+    const leftX = new Float32Array(len);
+    const leftY = new Float32Array(len);
+    const rightX = new Float32Array(len);
+    const rightY = new Float32Array(len);
+
+    for (let i = 0; i < len; i++) {
+      const t = i / (len - 1);
+      // 根元から中腹にかけて少しふっくらし、毛先に向かって滑らかに0近くへ細くなる繊維束プロファイル
+      let halfW;
+      if (t < 0.32) {
+        halfW = lerp(wRoot, wMid, smoothstep(0, 0.32, t)) * 0.5;
+      } else {
+        const u = (t - 0.32) / 0.68;
+        halfW = lerp(wMid, wTip, Math.pow(u, 1.25)) * 0.5;
+      }
+
+      const pPrev = sampledPts[Math.max(0, i - 1)];
+      const pNext = sampledPts[Math.min(len - 1, i + 1)];
+      let tx = pNext.x - pPrev.x;
+      let ty = pNext.y - pPrev.y;
+      const mag = Math.hypot(tx, ty) || 1;
+      tx /= mag;
+      ty /= mag;
+
+      const nx = -ty;
+      const ny = tx;
+      const px = sampledPts[i].x + offsetX;
+      const py = sampledPts[i].y + offsetY;
+
+      leftX[i] = px + nx * halfW;
+      leftY[i] = py + ny * halfW;
+      rightX[i] = px - nx * halfW;
+      rightY[i] = py - ny * halfW;
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(leftX[0], leftY[0]);
+    for (let i = 1; i < len; i++) {
+      ctx.lineTo(leftX[i], leftY[i]);
+    }
+    for (let i = len - 1; i >= 0; i--) {
+      ctx.lineTo(rightX[i], rightY[i]);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function traceSmoothSpline(pts) {
+    if (pts.length < 2) return;
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let p = 1; p < pts.length - 1; p++) {
+      const xc = (pts[p].x + pts[p + 1].x) * 0.5;
+      const yc = (pts[p].y + pts[p + 1].y) * 0.5;
+      ctx.quadraticCurveTo(pts[p].x, pts[p].y, xc, yc);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last.x, last.y);
+  }
+
+  // ============================================================================
+  // Web Audio API プロシージャル音響合成（外部音源不使用）
+  // ============================================================================
+  const Sound = {
+    ctx: null,
+    noiseBuffer: null,
+    saraGain: null,
+    saraFilter1: null,
+    saraFilter2: null,
+    warmGain: null,
+    warmOsc: null,
+    ready: false,
+
+    init() {
+      if (this.ready) {
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+        return;
+      }
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      this.ctx = new AudioCtx();
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+
+      const sr = this.ctx.sampleRate;
+      const len = sr * 2;
+      this.noiseBuffer = this.ctx.createBuffer(1, len, sr);
+      const out = this.noiseBuffer.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99765 * b0 + white * 0.099046;
+        b1 = 0.96300 * b1 + white * 0.2965164;
+        b2 = 0.57000 * b2 + white * 1.0526913;
+        out[i] = (b0 + b1 + b2 + white * 0.22) * 0.14;
+      }
+
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      src.loop = true;
+
+      this.saraFilter1 = this.ctx.createBiquadFilter();
+      this.saraFilter1.type = 'bandpass';
+      this.saraFilter1.frequency.value = 3200;
+      this.saraFilter1.Q.value = 1.05;
+
+      this.saraFilter2 = this.ctx.createBiquadFilter();
+      this.saraFilter2.type = 'highshelf';
+      this.saraFilter2.frequency.value = 4800;
+      this.saraFilter2.gain.value = 5.5;
+
+      this.saraGain = this.ctx.createGain();
+      this.saraGain.gain.value = 0.0;
+
+      src.connect(this.saraFilter1);
+      this.saraFilter1.connect(this.saraFilter2);
+      this.saraFilter2.connect(this.saraGain);
+      this.saraGain.connect(this.ctx.destination);
+      src.start();
+
+      this.warmOsc = this.ctx.createOscillator();
+      this.warmOsc.type = 'sine';
+      this.warmOsc.frequency.value = 392;
+      this.warmGain = this.ctx.createGain();
+      this.warmGain.gain.value = 0.0;
+      this.warmOsc.connect(this.warmGain);
+      this.warmGain.connect(this.ctx.destination);
+      this.warmOsc.start();
+
+      this.ready = true;
+    },
+
+    updateCombing(intensity, pitchRatio, warmRelaxAmount) {
+      if (!this.ready) return;
+      const now = this.ctx.currentTime;
+      this.saraGain.gain.setTargetAtTime(clamp(intensity * 0.17, 0, 0.18), now, 0.03);
+      this.saraFilter1.frequency.setTargetAtTime(lerp(2350, 4600, clamp(pitchRatio, 0, 1)), now, 0.04);
+      this.warmGain.gain.setTargetAtTime(clamp(warmRelaxAmount * 0.028, 0, 0.03), now, 0.07);
+      this.warmOsc.frequency.setTargetAtTime(lerp(370, 456, clamp(warmRelaxAmount, 0, 1)), now, 0.07);
+    },
+
+    playSlipOut(liberated = false) {
+      if (!this.ready) return;
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2500, now);
+      bp.frequency.exponentialRampToValueAtTime(liberated ? 6400 : 5200, now + (liberated ? 0.26 : 0.16));
+      bp.Q.value = 1.35;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(liberated ? 0.13 : 0.09, now + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + (liberated ? 0.28 : 0.18));
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.ctx.destination);
+      src.start(now);
+      src.stop(now + (liberated ? 0.30 : 0.20));
+    },
+
+    playWoodDeflect(isSoft = false) {
+      if (!this.ready) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(isSoft ? 540 : 395, now);
+      osc.frequency.exponentialRampToValueAtTime(isSoft ? 350 : 195, now + 0.06);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(isSoft ? 0.032 : 0.072, now);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.065);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.07);
+    },
+
+    playSnagAndRustle(withCloth = true) {
+      if (!this.ready) return;
+      const now = this.ctx.currentTime;
+
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(205, now);
+      osc.frequency.linearRampToValueAtTime(132, now + 0.09);
+      osc.frequency.linearRampToValueAtTime(168, now + 0.18);
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'bandpass';
+      lp.frequency.value = 490;
+      lp.Q.value = 3.0;
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.085, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
+
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.21);
+
+      if (withCloth) {
+        const nsrc = this.ctx.createBufferSource();
+        nsrc.buffer = this.noiseBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(920, now + 0.015);
+        bp.frequency.exponentialRampToValueAtTime(1750, now + 0.13);
+        bp.frequency.exponentialRampToValueAtTime(760, now + 0.34);
+        bp.Q.value = 1.25;
+
+        const ng = this.ctx.createGain();
+        ng.gain.setValueAtTime(0.001, now + 0.01);
+        ng.gain.linearRampToValueAtTime(0.11, now + 0.065);
+        ng.gain.exponentialRampToValueAtTime(0.0008, now + 0.36);
+
+        nsrc.connect(bp);
+        bp.connect(ng);
+        ng.connect(this.ctx.destination);
+        nsrc.start(now + 0.01);
+        nsrc.stop(now + 0.38);
+      }
+    },
+
+    playFiberTighten() {
+      if (!this.ready) return;
+      const now = this.ctx.currentTime;
+
+      const nsrc = this.ctx.createBufferSource();
+      nsrc.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1200, now);
+      bp.frequency.exponentialRampToValueAtTime(2750, now + 0.19);
+      bp.frequency.exponentialRampToValueAtTime(1820, now + 0.28);
+      bp.Q.value = 3.9;
+
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.001, now);
+      ng.gain.linearRampToValueAtTime(0.095, now + 0.09);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.29);
+
+      nsrc.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.ctx.destination);
+      nsrc.start(now);
+      nsrc.stop(now + 0.3);
+
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(235, now);
+      osc.frequency.exponentialRampToValueAtTime(425, now + 0.21);
+      const og = this.ctx.createGain();
+      og.gain.setValueAtTime(0.001, now);
+      og.gain.linearRampToValueAtTime(0.038, now + 0.08);
+      og.gain.exponentialRampToValueAtTime(0.0008, now + 0.27);
+      osc.connect(og);
+      og.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.28);
+    },
+
+    playToothSnap() {
+      if (!this.ready) return;
+      const now = this.ctx.currentTime;
+      const freqs = [1120, 1980, 3180];
+      freqs.forEach((f, idx) => {
+        const osc = this.ctx.createOscillator();
+        osc.type = idx === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(f, now);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.7, now + 0.042);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.095 / (idx + 1), now);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.048);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.052);
+      });
+    },
+
+    playToothBounce(strength = 1) {
+      if (!this.ready) return;
+      const s = clamp(strength, 0.20, 1);
+      const now = this.ctx.currentTime;
+      const jitter = 0.92 + Math.random() * 0.16;
+      const modes = [1210 * jitter, 1920 * jitter, 2790 * jitter];
+      modes.forEach((f, i) => {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime((0.062 * s) / (1 + i * 0.75), now);
+        g.gain.exponentialRampToValueAtTime(0.0006, now + 0.042 + i * 0.008);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.062);
+      });
+    },
+
+    playLightDrop() {
+      if (!this.ready) return;
+      const now = this.ctx.currentTime;
+      const notes = [1318.5, 1568.0, 1760.0, 2093.0, 2349.3];
+      const f = notes[Math.floor(Math.random() * notes.length)];
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.019, now + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + 0.30);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.32);
+    },
+
+    playFinalReleaseBreeze() {
+      if (!this.ready) return;
+      const now = this.ctx.currentTime;
+      const nsrc = this.ctx.createBufferSource();
+      nsrc.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1550, now);
+      bp.frequency.exponentialRampToValueAtTime(3900, now + 0.75);
+      bp.Q.value = 0.85;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.088, now + 0.25);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 1.4);
+      nsrc.connect(bp);
+      bp.connect(g);
+      g.connect(this.ctx.destination);
+      nsrc.start(now);
+      nsrc.stop(now + 1.45);
+    },
+
+    playStarLandingChime() {
+      if (!this.ready) return;
+      const now = this.ctx.currentTime;
+      const partials = [
+        { f: 1567.98, a: 0.074, d: 1.9 },
+        { f: 2349.32, a: 0.054, d: 1.6 },
+        { f: 3135.96, a: 0.040, d: 1.35 },
+        { f: 3951.07, a: 0.025, d: 1.0 }
+      ];
+      partials.forEach((p, idx) => {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        const t0 = now + idx * 0.018;
+        osc.frequency.setValueAtTime(p.f, t0);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0008, t0);
+        g.gain.linearRampToValueAtTime(p.a, t0 + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0004, t0 + p.d);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + p.d + 0.05);
+      });
+    }
+  };
+
+  // ============================================================================
+  // ワールド状態管理
+  // ============================================================================
+  const World = {
+    elapsed: 0,
+    completed: false,
+    completeTime: 0,
+    breezePhase: 0,
+    hasInteracted: false,
+
+    breathPhase: 0,
+    breathOffset: 0,
+    hairBreathLag: 0,      // 放置中も呼吸にわずかに遅れて上下する髪の生命感オフセット
+    shrugOffset: 0,        // 負の値で肩を上へすくめる (-20 〜 -28px)
+    shrugTarget: 0,
+    stiffTimer: 0,         // 約0.45秒間背中を硬くする
+    calmWaitTimer: 1.5,    // 指のドラッグを緩めて1.5秒待つと元へ降りる
+    isPainShrugged: false,
+    headTilt: 0,
+    postureRelax: 0,
+
+    pendingPull: null,     // { timer: 0.18, untangledAmount, sourceTuftId }
+    activePullWave: null,  // { elapsed: 0, duration: 0.28, targets: [...] }
+    globalPullFactor: 0,
+
+    moundProgress: 0,      // 不可逆成長する毛先の山の進行度 0..1
+    peakUntangleProgress: 0,
+    liberatedCount: 0,
+    liberatedOrder: []
+  };
+
+  // ============================================================================
+  // 背景の地毛 180本（単調な縦柵ではなく、自然な束の粗密と重力うねり・先細り毛先を持つ繊維）
+  // うなじ中央と首の両サイドの肌が美しく見えるよう、後頭部の自然な2つの流れから背中で合流する
+  // ============================================================================
+  const baseClusters = [-0.88, -0.66, -0.46, -0.27, -0.10, 0.11, 0.29, 0.48, 0.68, 0.89];
+  const baseStrands = [];
+  for (let i = 0; i < BASE_HAIR_COUNT; i++) {
+    const u = i / (BASE_HAIR_COUNT - 1);
+    const rawSym = (u - 0.5) * 2;
+    const clusterIdx = Math.min(baseClusters.length - 1, Math.floor(u * baseClusters.length));
+    const clusterCenter = baseClusters[clusterIdx];
+    // 束ごとの自然な寄り合い（等間隔の鳥かご状にならない）
+    const sym = lerp(rawSym, clusterCenter, 0.44) + (seededRandom() - 0.5) * 0.05;
+    const side = sym >= 0 ? 1 : -1;
+
+    // 首の高さ(Y=158..245)ではうなじ中央の肌(X=CENTER_X±26)と首外側の肌が空くよう左右の耳後ろ〜後頭部から降り、背中で合流
+    const neckLaneX = CENTER_X + side * lerp(28, 92, Math.abs(sym)) + (seededRandom() - 0.5) * 8;
+
+    baseStrands.push({
+      u,
+      sym,
+      clusterIdx,
+      rootX: CENTER_X + side * lerp(18, 108, Math.abs(sym)) + (seededRandom() - 0.5) * 7,
+      rootY: 146 + Math.abs(sym) * 18 + seededRandom() * 10,
+      neckX: neckLaneX,
+      upperBackX: CENTER_X + sym * (NORMAL_HAIR_W * 0.44) + Math.sin(clusterIdx * 2.1) * 9,
+      waistX: CENTER_X + sym * (NORMAL_HAIR_W * 0.49) + (seededRandom() - 0.5) * 14,
+      normalBotX: CENTER_X + sym * (NORMAL_HAIR_W * 0.51) + (seededRandom() - 0.5) * 18,
+      finaleBotX: CENTER_X + sym * (FINALE_HAIR_W * 0.50) + (seededRandom() - 0.5) * 22,
+      rootWidth: 2.2 + seededRandom() * 1.8,
+      tipWidth: 0.55 + seededRandom() * 0.65,
+      shade: (seededRandom() - 0.48) * 2,
+      waveSeed: seededRandom() * Math.PI * 2,
+      waveAmp: 4.5 + seededRandom() * 7.5,
+      floorSweepDir: -side * (0.6 + seededRandom() * 0.6)
+    });
+  }
+
+  // 地毛の柔らかな先細りベース束（10束のしなやかなテーパーリボンで髪の厚みを作る）
+  const baseLocks = baseClusters.map((cSym, idx) => {
+    const side = cSym >= 0 ? 1 : -1;
+    return {
+      sym: cSym,
+      side,
+      rootX: CENTER_X + side * lerp(22, 102, Math.abs(cSym)),
+      rootY: 150 + Math.abs(cSym) * 15,
+      neckX: CENTER_X + side * lerp(30, 88, Math.abs(cSym)),
+      midX: CENTER_X + cSym * (NORMAL_HAIR_W * 0.45),
+      botX: CENTER_X + cSym * (NORMAL_HAIR_W * 0.49),
+      finaleBotX: CENTER_X + cSym * (FINALE_HAIR_W * 0.48),
+      wRoot: 26 + (idx % 3) * 6,
+      wMid: 56 + (idx % 2) * 12,
+      wTip: 18 + (idx % 3) * 5,
+      waveSeed: idx * 1.37,
+      shade: ((idx % 3) - 1) * 0.45
+    };
+  });
+
+  const crownStrands = [];
+  for (let i = 0; i < 46; i++) {
+    const u = i / 45;
+    const sym = (u - 0.5) * 2;
+    crownStrands.push({
+      sym,
+      width: 1.2 + seededRandom() * 1.5,
+      shade: (seededRandom() - 0.45) * 2
+    });
+  }
+
+  // うなじ中央と耳後ろにそよぐ清潔で繊細な細い後れ毛
+  const napeWisps = [
+    { ox: -88, oy: 168, cx: -102, cy: 198, ex: -94, ey: 226 },
+    { ox: -14, oy: 164, cx: -19,  cy: 194, ex: -12, ey: 222 },
+    { ox:  12, oy: 164, cx:  18,  cy: 192, ex:  10, ey: 220 },
+    { ox:  88, oy: 168, cx:  102, cy: 198, ex:  94, ey: 226 }
+  ];
+
+  // ============================================================================
+  // 巨大なもつれ: 全18房・4層構造・計90個の結び目ノード・計216本の可動毛筋
+  // 「C字フック付きの管」を廃止し、重力に沿ってうねり交差する先細り繊維サブ束で構成
+  // ============================================================================
+  const tufts = [];
+  const layerConfigs = [
+    { layer: 1, count: 5, spanX: 278, yTop: 344, yBot: 734, meanderAmp: 82, baseW: 24, parents: [[], [], [], [], []] },
+    { layer: 2, count: 5, spanX: 230, yTop: 358, yBot: 714, meanderAmp: 90, baseW: 25, parents: [[0], [1], [2], [3], [4]] },
+    { layer: 3, count: 4, spanX: 168, yTop: 376, yBot: 692, meanderAmp: 84, baseW: 26, parents: [[5, 6], [6, 7], [7, 8], [8, 9]] },
+    { layer: 4, count: 4, spanX: 106, yTop: 398, yBot: 664, meanderAmp: 70, baseW: 26, parents: [[10], [11], [12], [13]] }
+  ];
+
+  // ほどけた髪が等間隔の縦パイプに見えないよう、自然な粗密・束の寄り添いを持つ有機的スロット配置
+  const organicDrapeSlots = [
+    -0.97, -0.58,  0.07,  0.54,  0.95,
+    -0.84, -0.47, -0.19,  0.39,  0.81,
+    -0.71, -0.31,  0.26,  0.69,
+    -0.52, -0.08,  0.16,  0.46
+  ];
+
+  let tuftIdSeq = 0;
+  layerConfigs.forEach(cfg => {
+    for (let i = 0; i < cfg.count; i++) {
+      const id = tuftIdSeq++;
+      const normX = cfg.count === 1 ? 0 : (i / (cfg.count - 1)) * 2 - 1;
+      const anchorX = CENTER_X + normX * cfg.spanX;
+      const drapeSlot = organicDrapeSlots[id];
+      const dirSign = (id % 2 === 0 ? 1 : -1);
+
+      // k=0 が毛先側(下側), k=4 が根元側(上側)
+      const knots = [];
+      for (let k = 0; k < KNOTS_PER_TUFT; k++) {
+        const fracFromTip = k / (KNOTS_PER_TUFT - 1);
+        const baseKy = lerp(cfg.yBot, cfg.yTop, fracFromTip) + (seededRandom() - 0.5) * 14;
+        const swing = Math.sin(k * 1.72 + id * 1.18) * cfg.meanderAmp * dirSign;
+        const baseKx = clamp(anchorX + swing, CENTER_X - 320, CENTER_X + 320);
+
+        knots.push({
+          index: k,
+          baseX: baseKx,
+          baseY: baseKy,
+          x: baseKx,
+          y: baseKy,
+          braidSign: ((k + id) % 2 === 0 ? 1 : -1),
+          braidSpread: 22 + (4 - cfg.layer) * 3 + seededRandom() * 9,
+          tangle: 1.0,
+          sparkleMidGiven: false,
+          sparkleClearGiven: false,
+          holdTimer: 0,
+          softenedGlow: 0,
+          retanglePulse: 0
+        });
+      }
+
+      // 1房を構成する3本の先細りサブ毛束（互いに位相差を持って編み重なる）
+      const sublocks = [];
+      for (let s = 0; s < SUBLOCKS_PER_TUFT; s++) {
+        const su = (s / (SUBLOCKS_PER_TUFT - 1)) * 2 - 1; // -1, 0, 1
+        sublocks.push({
+          su,
+          phaseOffset: (s * Math.PI * 2) / 3 + seededRandom() * 0.35,
+          widthScale: s === 1 ? 1.05 : 0.78,
+          shadeOffset: (s - 1) * 0.28
+        });
+      }
+
+      // 1房につき12本の繊細な毛筋ファイバー
+      const fibers = [];
+      for (let f = 0; f < FIBERS_PER_TUFT; f++) {
+        const fu = (f / (FIBERS_PER_TUFT - 1)) * 2 - 1;
+        // 画面下へ流れ着いたとき中央方向・左右方向へ自然に重なり合う毛先スイープ方向
+        const sweepDir = drapeSlot > 0.22 ? -1 : (drapeSlot < -0.22 ? 1 : (f % 2 === 0 ? 1 : -1));
+        fibers.push({
+          fu,
+          rootStroke: 1.45 + seededRandom() * 1.15,
+          tipStroke: 0.55 + seededRandom() * 0.55,
+          brightness: (seededRandom() - 0.42) * 2.0,
+          phase: seededRandom() * Math.PI * 2,
+          twistFreq: 1.55 + (f % 4) * 0.38,
+          moundSweepDir: sweepDir,
+          moundSweepLen: 155 + seededRandom() * 195,
+          moundLayerBias: 0.12 + (f / FIBERS_PER_TUFT) * 0.84
+        });
+      }
+
+      const side = drapeSlot >= 0 ? 1 : -1;
+      tufts.push({
+        id,
+        layer: cfg.layer,
+        baseW: cfg.baseW,
+        normX,
+        drapeSlot,
+        parents: cfg.parents[i],
+        neighbors: [],
+        rootX: CENTER_X + side * lerp(24, 96, Math.abs(clamp(drapeSlot, -1, 1))) + (seededRandom() - 0.5) * 6,
+        rootY: 156 + Math.abs(clamp(drapeSlot, -1, 1)) * 16,
+        // 解放後の毛束に自然なS字の揺らぎと内巻き/外ハネの個性を持たせる
+        naturalWavePhase: seededRandom() * Math.PI * 2,
+        naturalWaveAmp: 6 + seededRandom() * 11,
+        naturalCurveBias: -drapeSlot * (12 + seededRandom() * 14),
+        tangledTailLen: 52 + seededRandom() * 32,
+        tangledTailCurl: (seededRandom() - 0.5) * 34,
+        coreX: anchorX,
+        knots,
+        sublocks,
+        fibers,
+        tangle: 1.0,
+        liberated: false,
+        everLiberated: false,
+        liberationOrderIdx: -1,
+        drapeProgress: 0,
+        tipRecoil: 0,
+        stretchPulse: 0,
+        swayOffset: 0,
+        swayVel: 0,
+        stiffBounce: 0,
+        coverHintPulse: 0,
+        jamHighlightKnot: -1,
+        jamHighlightTimer: 0
+      });
+    }
+  });
+
+  // 隣接グラフ構築
+  (function buildAdjacencyGraph() {
+    let start = 0;
+    layerConfigs.forEach(cfg => {
+      for (let i = 0; i < cfg.count; i++) {
+        const u = start + i;
+        if (i > 0) tufts[u].neighbors.push(u - 1);
+        if (i < cfg.count - 1) tufts[u].neighbors.push(u + 1);
+        tufts[u].parents.forEach(p => {
+          if (!tufts[u].neighbors.includes(p)) tufts[u].neighbors.push(p);
+          if (!tufts[p].neighbors.includes(u)) tufts[p].neighbors.push(u);
+        });
+      }
+      start += cfg.count;
+    });
+  })();
+
+  function isTuftOccluded(tuft) {
+    for (let i = 0; i < tuft.parents.length; i++) {
+      const p = tufts[tuft.parents[i]];
+      if (!p.liberated && p.tangle > 0.20) return true;
+    }
+    return false;
+  }
+
+  function recomputeTuftTangle(tuft) {
+    let sum = 0;
+    for (let k = 0; k < KNOTS_PER_TUFT; k++) {
+      sum += clamp(tuft.knots[k].tangle, 0, 1.15);
+    }
+    tuft.tangle = sum / KNOTS_PER_TUFT;
+    return tuft.tangle;
+  }
+
+  // ============================================================================
+  // クシ (横220px・高さ82px: 峰24px + 歯58px, 32本の歯, 最大18本抜け・最低14本残存)
+  // ★開始時の入り口：毛先側（画面下寄り）の手前の房(第1層 id=3)のすぐそばに配置！
+  // ============================================================================
+  const PROTECTED_TOOTH_INDICES = new Set([0, 1, 4, 7, 9, 12, 15, 16, 19, 22, 24, 27, 30, 31]);
+
+  const entryTuft = tufts[3]; // 第1層（最前面）・右側手前の房
+  const entryKnot = entryTuft.knots[1]; // 毛先側(k=1 -> k=0)をそのまま下へ引ける絶好の入り口位置
+  const INIT_COMB_X = clamp(entryKnot.baseX + 14, CENTER_X + 70, CENTER_X + 260);
+  const INIT_COMB_Y = clamp(entryKnot.baseY - 46, 615, 675);
+
+  const Comb = {
+    x: INIT_COMB_X,
+    y: INIT_COMB_Y,
+    targetX: INIT_COMB_X,
+    targetY: INIT_COMB_Y,
+    vx: 0,
+    vy: 0,
+    angle: -0.04,
+    targetAngle: -0.04,
+    deflectY: 0,
+    deflectVel: 0,
+    brokenCount: 0,
+    engagedTuftId: -1,
+    engagedKnotIdx: -1,
+    strokeUntangledSum: 0,
+    strokeToothBroken: false,
+    lastCombedTuftId: -1,
+    prevCombedTuftId: -1,
+    snagTimer: 0,
+    snagY: 0,
+    jamCooldown: 0,
+    teeth: []
+  };
+
+  (function initCombTeeth() {
+    const innerSpan = COMB_W - 18;
+    const breakableSlots = [];
+    for (let i = 0; i < COMB_TEETH_COUNT; i++) {
+      if (!PROTECTED_TOOTH_INDICES.has(i)) breakableSlots.push(i);
+    }
+    for (let i = breakableSlots.length - 1; i > 0; i--) {
+      const j = Math.floor(seededRandom() * (i + 1));
+      const tmp = breakableSlots[i];
+      breakableSlots[i] = breakableSlots[j];
+      breakableSlots[j] = tmp;
+    }
+
+    for (let i = 0; i < COMB_TEETH_COUNT; i++) {
+      const localX = -innerSpan * 0.5 + (i / (COMB_TEETH_COUNT - 1)) * innerSpan;
+      const isProtected = PROTECTED_TOOTH_INDICES.has(i);
+      const breakRank = breakableSlots.indexOf(i);
+      const maxDurability = isProtected ? Infinity : (0.18 + breakRank * 0.34 + seededRandom() * 0.12);
+      Comb.teeth.push({
+        index: i,
+        localX,
+        protected: isProtected,
+        broken: false,
+        fatigue: 0,
+        maxDurability,
+        bendX: 0,
+        bendY: 0
+      });
+    }
+  })();
+
+  // ============================================================================
+  // 画面下の蓄積要素: 1.垂れた毛先のたわみの山  2.抜けたクシの歯  3.陽だまりの光の粒  + 星の髪飾り
+  // ============================================================================
+  const fallenTeeth = [];
+  const lightParticles = [];
+
+  const StarHairpin = {
+    x: CENTER_X + 10,
+    y: TANGLE_CENTER_Y - 16,
+    angle: 0.20,
+    falling: false,
+    landed: false,
+    fallElapsed: 0,
+    fallDuration: 1.4,
+    startX: CENTER_X,
+    startY: TANGLE_CENTER_Y,
+    targetX: CENTER_X + 22,
+    twinklePhase: 0,
+    peekAlpha: 0
+  };
+
+  // 垂れた毛先が流れ着いて重なる山の表面高さ（初期0px -> 完了時 高さ約136px・横幅約884px）
+  function getMoundHeightAt(x) {
+    const p = World.moundProgress;
+    if (p <= 0.002) return 0;
+    const halfW = lerp(240, 444, Math.pow(p, 0.50));
+    const dx = (x - CENTER_X) / halfW;
+    if (Math.abs(dx) >= 1) return 0;
+    // 硬い半円ではなく、裾野がなだらかに広がる柔らかいシルクの堆積カーブ
+    const bell = Math.pow(1 - dx * dx, 1.45);
+    const softRipple = 1 + 0.055 * Math.sin((x - CENTER_X) * 0.019) + 0.032 * Math.cos((x - CENTER_X) * 0.041);
+    return 136 * Math.pow(p, 0.65) * bell * softRipple;
+  }
+
+  function getMoundSurfaceY(x) {
+    return LOGICAL_H - 3 - getMoundHeightAt(x);
+  }
+
+  function breakOneCombTooth(preferLocalX = 0, forceMinimumFatigue = false) {
+    if (Comb.brokenCount >= MAX_BROKEN_TEETH) return false;
+    let bestTooth = null;
+    let bestScore = -Infinity;
+
+    for (let i = 0; i < COMB_TEETH_COUNT; i++) {
+      const t = Comb.teeth[i];
+      if (t.broken || t.protected) continue;
+      const ratio = t.fatigue / t.maxDurability;
+      if (ratio >= 1.0 || (forceMinimumFatigue && ratio >= 0.60)) {
+        const distScore = 1 - Math.abs(t.localX - preferLocalX) / COMB_W;
+        const score = ratio * 2.2 + distScore * 1.4;
+        if (score > bestScore) {
+          bestScore = score;
+          bestTooth = t;
+        }
+      }
+    }
+    if (!bestTooth) return false;
+
+    bestTooth.broken = true;
+    Comb.brokenCount++;
+    Comb.strokeToothBroken = true;
+    Sound.playToothSnap();
+
+    const cosA = Math.cos(Comb.angle);
+    const sinA = Math.sin(Comb.angle);
+    const wx = Comb.x + bestTooth.localX * cosA;
+    const wy = Comb.y + bestTooth.localX * sinA + COMB_SPINE_H * 0.45;
+
+    const spreadSlot = ((Comb.brokenCount * 0.6180339) % 1) * 2 - 1;
+    const targetRestX = clamp(
+      lerp(wx, CENTER_X + spreadSlot * 380, 0.55) + (seededRandom() - 0.5) * 56,
+      CENTER_X - 420,
+      CENTER_X + 420
+    );
+    const driftVx = (targetRestX - wx) / 0.62;
+    const skirtFactor = 0.22 + (Comb.brokenCount % 4) * 0.16;
+    const restFloorY = 992 + seededRandom() * 20;
+
+    fallenTeeth.push({
+      x: wx,
+      y: wy,
+      prevX: wx,
+      prevY: wy,
+      vx: driftVx,
+      vy: -50 + seededRandom() * 35,
+      angle: Comb.angle + Math.PI * 0.5 + (seededRandom() - 0.5) * 0.50,
+      vAngle: (seededRandom() > 0.5 ? 1 : -1) * (6.0 + seededRandom() * 5.5),
+      length: COMB_TOOTH_LEN,
+      restFloorY,
+      skirtFactor,
+      bounces: 0,
+      settled: false
+    });
+    return true;
+  }
+
+  function spawnSunlightParticles(x, y, countOverride = 0) {
+    const remainingCap = MAX_LIGHT_PARTICLES - lightParticles.length;
+    if (remainingCap <= 0) return;
+    const baseCount = countOverride > 0 ? countOverride : (4 + Math.floor(Math.random() * 3));
+    const count = Math.min(remainingCap, baseCount);
+    Sound.playLightDrop();
+
+    for (let i = 0; i < count; i++) {
+      const destX = clamp(x + (Math.random() - 0.5) * 340, CENTER_X - 415, CENTER_X + 415);
+      lightParticles.push({
+        x: x + (Math.random() - 0.5) * 26,
+        y: y + (Math.random() - 0.5) * 16,
+        prevX: x,
+        prevY: y,
+        destX,
+        vy: 90 + Math.random() * 85,
+        radius: 3.1 + Math.random() * 2.5,
+        settled: false,
+        moundRideRatio: 0.65 + Math.random() * 0.36,
+        surfaceOffsetY: (Math.random() - 0.35) * 11,
+        phase: Math.random() * Math.PI * 2,
+        twinkleSpeed: 1.7 + Math.random() * 2.3, // 放置中も個別のリズムでキラキラ瞬く
+        flareBias: Math.random()
+      });
+    }
+  }
+
+  // ============================================================================
+  // ポインタ入力
+  // ============================================================================
+  const Pointer = {
+    active: false,
+    id: null,
+    x: 0,
+    y: 0,
+    downX: 0,
+    downY: 0,
+    downTime: 0,
+    movedDist: 0,
+    grabOffsetX: 0,
+    grabOffsetY: 0,
+    startedOnComb: false,
+    combArrived: false,
+    history: [],
+    downwardSpeed: 0,
+    smoothedDownSpeed: 0,
+    vx: 0,
+    vy: 0
+  };
+
+  function clientToLogical(clientX, clientY) {
+    return {
+      x: (clientX - viewOffsetX) / viewScale,
+      y: (clientY - viewOffsetY) / viewScale
+    };
+  }
+
+  function isPointOnComb(px, py) {
+    const dx = px - Comb.x;
+    const dy = py - (Comb.y + COMB_H * 0.35);
+    return Math.abs(dx) <= COMB_W * 0.64 && Math.abs(dy) <= COMB_H * 0.85;
+  }
+
+  function findTuftAtPoint(px, py) {
+    let bestFront = null;
+    let bestFrontScore = 84;
+    let bestOcc = null;
+    let bestOccDist = 84;
+
+    for (let i = 0; i < TUFT_COUNT; i++) {
+      const tuft = tufts[i];
+      if (tuft.liberated) continue;
+      const occluded = isTuftOccluded(tuft);
+
+      let minDist = Infinity;
+      for (let k = 0; k < KNOTS_PER_TUFT; k++) {
+        const kn = tuft.knots[k];
+        const d = Math.hypot(px - kn.x, py - kn.y);
+        if (d < minDist) minDist = d;
+      }
+      for (let k = 0; k < KNOTS_PER_TUFT - 1; k++) {
+        const mx = (tuft.knots[k].x + tuft.knots[k + 1].x) * 0.5;
+        const my = (tuft.knots[k].y + tuft.knots[k + 1].y) * 0.5;
+        const d = Math.hypot(px - mx, py - my);
+        if (d < minDist) minDist = d;
+      }
+
+      if (!occluded) {
+        const score = minDist + (tuft.layer - 1) * 5;
+        if (score < bestFrontScore) {
+          bestFrontScore = score;
+          bestFront = tuft;
+        }
+      } else if (minDist < bestOccDist) {
+        bestOccDist = minDist;
+        bestOcc = tuft;
+      }
+    }
+    return { accessible: bestFront, occluded: bestOcc };
+  }
+
+  function getCombTeethY() {
+    return Comb.y + COMB_SPINE_H * 0.5 + COMB_TOOTH_LEN * 0.66 + Comb.deflectY;
+  }
+
+  function handlePointerDown(e) {
+    Sound.init();
+    if (Pointer.active) return;
+
+    World.hasInteracted = true;
+    const pt = clientToLogical(e.clientX, e.clientY);
+    Pointer.active = true;
+    Pointer.id = e.pointerId;
+    Pointer.x = pt.x;
+    Pointer.y = pt.y;
+    Pointer.downX = pt.x;
+    Pointer.downY = pt.y;
+    Pointer.downTime = performance.now();
+    Pointer.movedDist = 0;
+    Pointer.downwardSpeed = 0;
+    Pointer.smoothedDownSpeed = 0;
+    Pointer.vx = 0;
+    Pointer.vy = 0;
+    Pointer.history = [{ x: pt.x, y: pt.y, t: Pointer.downTime }];
+
+    Comb.snagTimer = 0;
+    Comb.engagedTuftId = -1;
+    Comb.engagedKnotIdx = -1;
+    Comb.strokeUntangledSum = 0;
+    Comb.strokeToothBroken = false;
+
+    if (isPointOnComb(pt.x, pt.y)) {
+      Pointer.startedOnComb = true;
+      Pointer.combArrived = true;
+      Pointer.grabOffsetX = Comb.x - pt.x;
+      Pointer.grabOffsetY = Comb.y - pt.y;
+    } else {
+      Pointer.startedOnComb = false;
+      Pointer.combArrived = false;
+      Pointer.grabOffsetX = 0;
+      Pointer.grabOffsetY = -COMB_H * 0.44;
+      Comb.targetX = clamp(pt.x, 115, LOGICAL_W - 115);
+      Comb.targetY = clamp(pt.y + Pointer.grabOffsetY, 40, LOGICAL_H - 52);
+    }
+  }
+
+  function handlePointerMove(e) {
+    if (!Pointer.active || e.pointerId !== Pointer.id) return;
+    const now = performance.now();
+    const pt = clientToLogical(e.clientX, e.clientY);
+
+    Pointer.movedDist += Math.hypot(pt.x - Pointer.x, pt.y - Pointer.y);
+    Pointer.x = pt.x;
+    Pointer.y = pt.y;
+
+    Pointer.history.push({ x: pt.x, y: pt.y, t: now });
+    while (Pointer.history.length > 2 && now - Pointer.history[0].t > 105) {
+      Pointer.history.shift();
+    }
+    const oldest = Pointer.history[0];
+    const dt = Math.max((now - oldest.t) / 1000, 0.012);
+    Pointer.vx = (pt.x - oldest.x) / dt;
+    Pointer.vy = (pt.y - oldest.y) / dt;
+    Pointer.downwardSpeed = Math.max(0, Pointer.vy);
+
+    if (Pointer.startedOnComb || Pointer.movedDist > 6) {
+      const desiredX = clamp(pt.x + Pointer.grabOffsetX, 115, LOGICAL_W - 115);
+      const desiredY = clamp(pt.y + Pointer.grabOffsetY, 40, LOGICAL_H - 52);
+      Comb.targetX = desiredX;
+
+      if (Comb.snagTimer > 0) {
+        if (desiredY < Comb.snagY - 6) {
+          Comb.snagTimer = 0;
+          Comb.targetY = desiredY;
+        } else {
+          Comb.targetY = Comb.snagY;
+        }
+      } else {
+        Comb.targetY = desiredY;
+      }
+    }
+  }
+
+  function handlePointerUp(e) {
+    if (!Pointer.active || e.pointerId !== Pointer.id) return;
+    const elapsedMs = performance.now() - Pointer.downTime;
+
+    if (Pointer.movedDist <= 12 && elapsedMs < 290) {
+      if (!Pointer.startedOnComb) {
+        Comb.targetX = clamp(Pointer.downX, 120, LOGICAL_W - 120);
+        Comb.targetY = clamp(Pointer.downY - COMB_H * 0.38, 45, LOGICAL_H - 70);
+      }
+      const hit = findTuftAtPoint(Pointer.downX, Pointer.downY);
+      if (hit.accessible) {
+        hit.accessible.swayVel += (Pointer.downX < hit.accessible.coreX ? 1 : -1) * 220;
+        Sound.playWoodDeflect(true);
+      } else if (hit.occluded) {
+        hit.occluded.stiffBounce = 1.0;
+        hit.occluded.parents.forEach(pid => {
+          if (!tufts[pid].liberated) tufts[pid].coverHintPulse = 1.0;
+        });
+        Sound.playWoodDeflect(false);
+      }
+    } else if (Comb.engagedTuftId !== -1 && !World.completed) {
+      const et = tufts[Comb.engagedTuftId];
+      if (et && (Comb.strokeUntangledSum > 0.10 || et.tangle <= 0.24)) {
+        onCombExitedTuftTip(et, Comb.strokeUntangledSum);
+      }
+    }
+
+    Comb.snagTimer = 0;
+    Comb.engagedTuftId = -1;
+    Comb.engagedKnotIdx = -1;
+    Comb.strokeUntangledSum = 0;
+    Pointer.active = false;
+    Pointer.id = null;
+    Pointer.downwardSpeed = 0;
+    Pointer.smoothedDownSpeed = 0;
+    Pointer.vx = 0;
+    Pointer.vy = 0;
+  }
+
+  canvas.addEventListener('pointerdown', handlePointerDown, { passive: false });
+  window.addEventListener('pointermove', handlePointerMove, { passive: false });
+  window.addEventListener('pointerup', handlePointerUp, { passive: false });
+  window.addEventListener('pointercancel', handlePointerUp, { passive: false });
+
+  // ============================================================================
+  // 連鎖システム（核）:
+  // 1房解放 & 垂れ下がり -> クシ抜け一拍(0.18s) -> 引き合い(0.28s) & 隣の房再絡み(35%〜55%)
+  // ============================================================================
+  function recountLiberatedTufts() {
+    let c = 0;
+    for (let i = 0; i < TUFT_COUNT; i++) {
+      if (tufts[i].liberated) c++;
+    }
+    World.liberatedCount = c;
+  }
+
+  function checkAndLiberateTuft(tuft) {
+    recomputeTuftTangle(tuft);
+    if (!tuft.liberated && tuft.tangle <= 0.22) {
+      tuft.liberated = true;
+      if (!tuft.everLiberated) {
+        tuft.everLiberated = true;
+        tuft.liberationOrderIdx = World.liberatedOrder.length;
+        World.liberatedOrder.push(tuft.id);
+      }
+      tuft.swayVel += (tuft.drapeSlot >= 0 ? 1 : -1) * 185;
+
+      for (let k = 0; k < KNOTS_PER_TUFT; k++) {
+        if (!tuft.knots[k].sparkleClearGiven) {
+          tuft.knots[k].sparkleClearGiven = true;
+          spawnSunlightParticles(tuft.knots[k].x, tuft.knots[k].y, 3);
+        }
+        tuft.knots[k].tangle = 0;
+      }
+      tuft.tangle = 0;
+      recountLiberatedTufts();
+      return true;
+    }
+    return false;
+  }
+
+  function triggerGrandFinale() {
+    if (World.completed) return;
+    World.completed = true;
+    World.completeTime = World.elapsed;
+    World.pendingPull = null;
+    World.activePullWave = null;
+    World.globalPullFactor = 0;
+
+    for (let i = 0; i < TUFT_COUNT; i++) {
+      if (!tufts[i].everLiberated) {
+        tufts[i].everLiberated = true;
+        tufts[i].liberationOrderIdx = World.liberatedOrder.length;
+        World.liberatedOrder.push(i);
+      }
+      tufts[i].liberated = true;
+      tufts[i].tipRecoil = 0;
+      for (let k = 0; k < KNOTS_PER_TUFT; k++) {
+        tufts[i].knots[k].tangle = 0;
+      }
+      tufts[i].tangle = 0;
+      tufts[i].swayVel += tufts[i].drapeSlot * 165;
+    }
+    World.liberatedCount = TUFT_COUNT;
+    Sound.playFinalReleaseBreeze();
+
+    StarHairpin.falling = true;
+    StarHairpin.landed = false;
+    StarHairpin.fallElapsed = 0;
+    StarHairpin.startX = StarHairpin.x;
+    StarHairpin.startY = StarHairpin.y;
+    StarHairpin.targetX = CENTER_X + 22;
+  }
+
+  function onCombExitedTuftTip(tuft, untangledKnotUnits) {
+    const justLiberated = checkAndLiberateTuft(tuft);
+    Sound.playSlipOut(justLiberated);
+    tuft.stretchPulse = 1.0;
+
+    if (Comb.lastCombedTuftId !== -1 && Comb.lastCombedTuftId !== tuft.id) {
+      Comb.prevCombedTuftId = Comb.lastCombedTuftId;
+    }
+    Comb.lastCombedTuftId = tuft.id;
+
+    if (!Comb.strokeToothBroken) {
+      breakOneCombTooth(tuft.coreX - Comb.x, justLiberated && Comb.brokenCount < 14);
+    }
+
+    recountLiberatedTufts();
+    if (World.liberatedCount >= TUFT_COUNT) {
+      // 最後の18房目だけは引き合いも絡み直しも一切起きない（無反動解放）
+      triggerGrandFinale();
+      return;
+    }
+
+    if (untangledKnotUnits > 0.04 && !World.completed) {
+      World.pendingPull = {
+        timer: 0.18,
+        untangledAmount: untangledKnotUnits,
+        sourceTuftId: tuft.id
+      };
+    }
+  }
+
+  function startTensionPullWave(sourceTuftId, untangledKnotUnits) {
+    if (World.completed) return;
+    Sound.playFiberTighten();
+
+    // 絡み直す合計量をほどけた量の 35%〜55% の範囲に厳密に制限（必ずほどけた量より少ない）
+    const retangleRatio = 0.37 + Math.random() * 0.15;
+    const totalRetangleUnits = untangledKnotUnits * retangleRatio;
+
+    const src = tufts[sourceTuftId];
+
+    if (Comb.prevCombedTuftId !== -1 && Comb.prevCombedTuftId !== sourceTuftId) {
+      const prevT = tufts[Comb.prevCombedTuftId];
+      if (prevT.liberated) {
+        prevT.tipRecoil = 1.0;
+        prevT.swayVel += (CENTER_X - prevT.coreX) * 0.80;
+      }
+    }
+
+    const candidates = [];
+    if (Comb.prevCombedTuftId !== -1 && Comb.prevCombedTuftId !== sourceTuftId) {
+      const prevT = tufts[Comb.prevCombedTuftId];
+      if (!prevT.liberated) {
+        candidates.push({ tuft: prevT, score: 120 });
+      }
+    }
+
+    src.neighbors.forEach(nid => {
+      if (nid === sourceTuftId) return;
+      const nt = tufts[nid];
+      if (candidates.some(c => c.tuft.id === nid)) return;
+      if (!nt.liberated) {
+        const loosenedBonus = nt.tangle < 0.96 ? 65 : 28;
+        const frontBonus = !isTuftOccluded(nt) ? 30 : 0;
+        candidates.push({ tuft: nt, score: loosenedBonus + frontBonus + Math.random() * 5 });
+      }
+    });
+
+    if (candidates.length === 0) {
+      for (let i = 0; i < TUFT_COUNT; i++) {
+        if (i === sourceTuftId) continue;
+        const nt = tufts[i];
+        if (!nt.liberated) {
+          const score = (nt.tangle < 0.96 ? 45 : 15) + (!isTuftOccluded(nt) ? 20 : 0);
+          candidates.push({ tuft: nt, score });
+        }
+      }
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+    const chosen = candidates.slice(0, Math.min(2, candidates.length));
+
+    const targets = [];
+    if (chosen.length > 0) {
+      const weights = chosen.length === 1 ? [1.0] : [0.64, 0.36];
+      chosen.forEach((item, idx) => {
+        targets.push({
+          tuft: item.tuft,
+          totalAdd: totalRetangleUnits * weights[idx],
+          applied: 0
+        });
+      });
+    }
+
+    World.activePullWave = {
+      elapsed: 0,
+      duration: 0.28,
+      sourceTuftId,
+      targets
+    };
+  }
+
+  // ============================================================================
+  // 毎フレーム物理・放置時の生命感・インタラクション更新
+  // ============================================================================
+  function updateSimulation(dt) {
+    World.elapsed += dt;
+    World.breezePhase += dt;
+
+    let totalKnotTangle = 0;
+    for (let i = 0; i < TUFT_COUNT; i++) {
+      totalKnotTangle += clamp(recomputeTuftTangle(tufts[i]), 0, 1);
+    }
+    const untangleRatio = clamp(1 - totalKnotTangle / TUFT_COUNT, 0, 1);
+    if (untangleRatio > World.peakUntangleProgress) {
+      World.peakUntangleProgress = untangleRatio;
+    }
+
+    const libRatio = World.liberatedCount / TUFT_COUNT;
+    const desiredMound = World.completed
+      ? 1.0
+      : clamp(Math.max(libRatio, World.peakUntangleProgress * 0.82), 0, 1);
+    if (desiredMound > World.moundProgress) {
+      World.moundProgress = lerp(World.moundProgress, desiredMound, 1 - Math.exp(-dt * 4.6));
+    }
+
+    // --------------------------------------------------------------------------
+    // 時間経過4段階と呼吸・放置時の生命感（肩・頭・髪が呼吸でかすかに上下し毛先が揺れる）
+    // --------------------------------------------------------------------------
+    const tSec = World.elapsed;
+    const stage2Mix = World.completed ? 1 : smoothstep(28, 46, tSec + untangleRatio * 14);
+    const stage3Mix = World.completed ? 1 : smoothstep(68, 92, tSec + untangleRatio * 20);
+
+    const breathPeriod = lerp(2.2, lerp(3.2, 4.4, stage3Mix), stage2Mix);
+    // 放置中でも一目で静かな呼吸が感じられる自然な振幅
+    const breathAmp = lerp(3.6, lerp(4.4, 5.4, stage3Mix), stage2Mix);
+
+    if (World.stiffTimer > 0) {
+      World.stiffTimer = Math.max(0, World.stiffTimer - dt);
+    } else {
+      World.breathPhase += (dt / breathPeriod) * Math.PI * 2;
+    }
+    World.breathOffset = Math.sin(World.breathPhase) * breathAmp;
+    // 髪全体が肩の呼吸からわずかに遅れて柔らかく上下する位相差
+    World.hairBreathLag = Math.sin(World.breathPhase - 0.36) * (breathAmp * 0.78);
+
+    World.postureRelax = lerp(World.postureRelax, stage2Mix, 1 - Math.exp(-dt * 1.5));
+    const targetTilt = stage3Mix * 0.046;
+    World.headTilt = lerp(World.headTilt, World.stiffTimer > 0 ? 0 : targetTilt, 1 - Math.exp(-dt * 2.0));
+
+    // 未操作時の開始入り口ガイド：手前・毛先側の房(id=3)のそばでクシも呼吸に合わせて優しく佇む
+    if (!World.hasInteracted && !Pointer.active) {
+      Comb.targetX = INIT_COMB_X + Math.sin(World.breezePhase * 1.15) * 3.0;
+      Comb.targetY = INIT_COMB_Y + World.hairBreathLag * 0.85 + Math.sin(World.breezePhase * 1.9) * 2.8;
+    }
+
+    if (World.isPainShrugged) {
+      const stillPullingFast = Pointer.active && (Pointer.smoothedDownSpeed > 260 || Comb.snagTimer > 0);
+      if (stillPullingFast) {
+        World.calmWaitTimer = 0;
+      } else {
+        World.calmWaitTimer += dt;
+      }
+
+      if (World.calmWaitTimer >= 1.5 && World.stiffTimer <= 0) {
+        World.shrugTarget = 0;
+        World.shrugOffset = lerp(World.shrugOffset, 0, 1 - Math.exp(-dt * 2.8));
+        if (Math.abs(World.shrugOffset) < 0.35) {
+          World.shrugOffset = 0;
+          World.isPainShrugged = false;
+        }
+      } else {
+        World.shrugOffset = lerp(World.shrugOffset, World.shrugTarget, 1 - Math.exp(-dt * 26));
+      }
+    }
+
+    // --------------------------------------------------------------------------
+    // 一拍後(0.18s)の引き合いと隣接再絡み(0.28s)
+    // --------------------------------------------------------------------------
+    if (World.pendingPull && !World.completed) {
+      World.pendingPull.timer -= dt;
+      if (World.pendingPull.timer <= 0) {
+        const p = World.pendingPull;
+        World.pendingPull = null;
+        startTensionPullWave(p.sourceTuftId, p.untangledAmount);
+      }
+    }
+
+    if (World.activePullWave && !World.completed) {
+      const wave = World.activePullWave;
+      wave.elapsed += dt;
+      const prog = clamp(wave.elapsed / wave.duration, 0, 1);
+      World.globalPullFactor = Math.sin(prog * Math.PI);
+
+      wave.targets.forEach(tgt => {
+        const desiredApplied = tgt.totalAdd * smoothstep(0, 1, prog);
+        const deltaAdd = desiredApplied - tgt.applied;
+        if (deltaAdd > 0) {
+          tgt.applied = desiredApplied;
+          const dist = [0.46, 0.34, 0.20];
+          for (let k = 0; k < 3; k++) {
+            const kn = tgt.tuft.knots[k];
+            kn.tangle = Math.min(1.02, kn.tangle + deltaAdd * dist[k]);
+            kn.retanglePulse = Math.max(kn.retanglePulse, Math.sin(prog * Math.PI));
+          }
+          tgt.tuft.swayVel += (CENTER_X - tgt.tuft.coreX) * 0.55 * dt * 20;
+          recomputeTuftTangle(tgt.tuft);
+        }
+      });
+
+      if (prog >= 1) {
+        World.activePullWave = null;
+        World.globalPullFactor = 0;
+      }
+    } else {
+      World.globalPullFactor = lerp(World.globalPullFactor, 0, 1 - Math.exp(-dt * 10));
+    }
+
+    // --------------------------------------------------------------------------
+    // もつれ塊の動的縮小と全18房のノード更新（放置時の呼吸上下＆毛先の微風ゆらぎ込み）
+    // --------------------------------------------------------------------------
+    const unliberatedRatio = clamp((TUFT_COUNT - World.liberatedCount) / TUFT_COUNT, 0, 1);
+    const remainingTangleMass = clamp((1 - untangleRatio) * 0.55 + unliberatedRatio * 0.45, 0, 1);
+    const coreShrinkX = lerp(0.20, 1.0, Math.pow(remainingTangleMass, 0.92));
+    const coreShrinkY = lerp(0.24, 1.0, Math.pow(remainingTangleMass, 0.88));
+    const pullInward = 1 - World.globalPullFactor * 0.22;
+    const verticalBodyMotion = World.shrugOffset * 0.65 + World.hairBreathLag;
+
+    for (let i = 0; i < TUFT_COUNT; i++) {
+      const tuft = tufts[i];
+      if (tuft.liberated) {
+        tuft.drapeProgress = Math.min(1, tuft.drapeProgress + dt * 2.4);
+      }
+      if (tuft.tipRecoil > 0) tuft.tipRecoil = Math.max(0, tuft.tipRecoil - dt * 2.4);
+      if (tuft.stretchPulse > 0) tuft.stretchPulse = Math.max(0, tuft.stretchPulse - dt * 3.8);
+      if (tuft.stiffBounce > 0) tuft.stiffBounce = Math.max(0, tuft.stiffBounce - dt * 5.0);
+      if (tuft.coverHintPulse > 0) tuft.coverHintPulse = Math.max(0, tuft.coverHintPulse - dt * 3.2);
+      if (tuft.jamHighlightTimer > 0) tuft.jamHighlightTimer = Math.max(0, tuft.jamHighlightTimer - dt);
+
+      const acc = -40 * tuft.swayOffset - 5.4 * tuft.swayVel;
+      tuft.swayVel += acc * dt;
+      tuft.swayOffset += tuft.swayVel * dt;
+
+      const stiffJolt = tuft.stiffBounce > 0 ? Math.sin(tuft.stiffBounce * Math.PI * 6) * 6.5 * tuft.stiffBounce : 0;
+      const hintWave = tuft.coverHintPulse > 0 ? Math.sin(tuft.coverHintPulse * Math.PI * 4) * 7 * tuft.coverHintPulse : 0;
+
+      const baseColX = World.completed
+        ? CENTER_X + clamp(tuft.drapeSlot, -1, 1) * (FINALE_HAIR_W * 0.47)
+        : CENTER_X + tuft.drapeSlot * (NORMAL_HAIR_W * 0.52);
+
+      const pullOnDraped = tuft.liberated ? -tuft.drapeSlot * 25 * World.globalPullFactor : 0;
+      const localUntangledMix = smoothstep(0.02, 0.96, 1 - clamp(tuft.tangle, 0, 1));
+      const dMix = clamp(Math.max(localUntangledMix * 0.78, smoothstep(0, 1, tuft.drapeProgress)), 0, 1);
+
+      let cxSum = 0;
+      for (let k = 0; k < KNOTS_PER_TUFT; k++) {
+        const kn = tuft.knots[k];
+        if (kn.softenedGlow > 0) kn.softenedGlow = Math.max(0, kn.softenedGlow - dt * 1.6);
+        if (kn.retanglePulse > 0) kn.retanglePulse = Math.max(0, kn.retanglePulse - dt * 2.4);
+
+        const fracFromRoot = 1 - k / (KNOTS_PER_TUFT - 1); // 0(根元側) .. 1(毛先側)
+        // 放置中ももつれの毛先側ほど微風でかすかに揺れる
+        const idleTipSway = Math.sin(World.breezePhase * 1.35 + tuft.naturalWavePhase + fracFromRoot * 1.7)
+          * (2.2 + fracFromRoot * 4.8);
+
+        const knotRelax = smoothstep(0, 1, 1 - clamp(kn.tangle, 0, 1));
+        const dxCore = (kn.baseX - CENTER_X) * coreShrinkX * pullInward;
+        const dyCore = (kn.baseY - TANGLE_CENTER_Y) * coreShrinkY * pullInward;
+
+        const tangledX = CENTER_X + dxCore + idleTipSway * 0.65 + tuft.swayOffset * (0.4 + fracFromRoot * 0.6) + stiffJolt + hintWave;
+        const tangledY = TANGLE_CENTER_Y + dyCore + verticalBodyMotion + tuft.stretchPulse * (24 - k * 3.5);
+
+        // 解放後の毛束は直線棒ではなく、自然なS字うねり＋緩やかな内巻きカーブ＋微風の揺らぎを持つ！
+        const organicCurveX = Math.sin(fracFromRoot * Math.PI * 1.35 + tuft.naturalWavePhase) * tuft.naturalWaveAmp
+          + Math.pow(fracFromRoot, 1.8) * tuft.naturalCurveBias;
+        const freeBreezeX = World.completed
+          ? Math.sin(World.breezePhase * 1.45 + tuft.drapeSlot * 2.1 + fracFromRoot * 1.5) * (9 + fracFromRoot * 17)
+          : idleTipSway * 1.25;
+
+        const freeY = lerp(305, 800, fracFromRoot) + verticalBodyMotion * 0.75;
+        const recoilCurl = tuft.tipRecoil > 0 && k <= 2
+          ? Math.sin(tuft.tipRecoil * Math.PI * 3 + k) * (14 * (1 - k * 0.3) * tuft.tipRecoil)
+          : 0;
+
+        const nodeBlend = clamp(Math.max(dMix, knotRelax * 0.86), 0, 1);
+        kn.x = lerp(tangledX, baseColX + organicCurveX + freeBreezeX + pullOnDraped + recoilCurl + tuft.swayOffset * 0.55, nodeBlend);
+        kn.y = lerp(tangledY, freeY, nodeBlend);
+        cxSum += kn.x;
+      }
+      tuft.coreX = cxSum / KNOTS_PER_TUFT;
+    }
+
+    // --------------------------------------------------------------------------
+    // 星の髪飾りの追従と1.4秒落下
+    // --------------------------------------------------------------------------
+    if (!StarHairpin.falling && !StarHairpin.landed) {
+      let ax = 0, ay = 0, cnt = 0;
+      for (let i = 14; i < 18; i++) {
+        if (!tufts[i].liberated) {
+          let topK = tufts[i].knots[KNOTS_PER_TUFT - 1];
+          for (let k = KNOTS_PER_TUFT - 1; k >= 0; k--) {
+            if (tufts[i].knots[k].tangle > 0.18) {
+              topK = tufts[i].knots[k];
+              break;
+            }
+          }
+          ax += topK.x;
+          ay += topK.y + 6;
+          cnt++;
+        }
+      }
+      if (cnt > 0) {
+        StarHairpin.x = lerp(StarHairpin.x, ax / cnt, 1 - Math.exp(-dt * 8));
+        StarHairpin.y = lerp(StarHairpin.y, ay / cnt, 1 - Math.exp(-dt * 8));
+      }
+
+      let frontRemaining = 0;
+      for (let i = 0; i < 14; i++) {
+        if (!tufts[i].liberated) frontRemaining++;
+      }
+      const revealTarget = frontRemaining <= 4 ? smoothstep(5, 0, frontRemaining) : 0;
+      StarHairpin.peekAlpha = lerp(StarHairpin.peekAlpha, revealTarget, 1 - Math.exp(-dt * 2.5));
+    } else if (StarHairpin.falling) {
+      StarHairpin.fallElapsed += dt;
+      const u = clamp(StarHairpin.fallElapsed / StarHairpin.fallDuration, 0, 1);
+      const easeY = u * u * (2.2 - 1.2 * u);
+      const landY = getMoundSurfaceY(StarHairpin.targetX) - 8;
+      const sway = Math.sin(u * Math.PI * 3.5) * 28 * (1 - u * 0.72);
+      StarHairpin.x = lerp(StarHairpin.startX, StarHairpin.targetX, u) + sway;
+      StarHairpin.y = lerp(StarHairpin.startY, landY, easeY);
+      StarHairpin.angle = 0.20 + Math.sin(u * Math.PI * 3.5) * 0.36 * (1 - u * 0.5) + u * 0.2;
+      StarHairpin.peekAlpha = 1;
+
+      if (u >= 1) {
+        StarHairpin.falling = false;
+        StarHairpin.landed = true;
+        StarHairpin.x = StarHairpin.targetX;
+        StarHairpin.y = landY;
+        Sound.playStarLandingChime();
+      }
+    } else if (StarHairpin.landed) {
+      StarHairpin.y = lerp(StarHairpin.y, getMoundSurfaceY(StarHairpin.x) - 7, 1 - Math.exp(-dt * 6));
+      StarHairpin.twinklePhase += dt;
+    }
+
+    // --------------------------------------------------------------------------
+    // クシの移動・速度分岐・コーミング処理
+    // --------------------------------------------------------------------------
+    if (Comb.jamCooldown > 0) Comb.jamCooldown = Math.max(0, Comb.jamCooldown - dt);
+    if (Comb.snagTimer > 0) Comb.snagTimer = Math.max(0, Comb.snagTimer - dt);
+
+    Pointer.smoothedDownSpeed = lerp(Pointer.smoothedDownSpeed, Pointer.active ? Pointer.downwardSpeed : 0, 1 - Math.exp(-dt * 16));
+
+    const prevCombX = Comb.x;
+    const prevCombY = Comb.y;
+    const prevTeethY = getCombTeethY();
+
+    if (Pointer.active && !Pointer.combArrived) {
+      if (Math.hypot(Comb.targetX - Comb.x, Comb.targetY - Comb.y) < 34) {
+        Pointer.combArrived = true;
+      }
+    }
+
+    const followRate = Pointer.active ? 26 : 11;
+    let resistanceDrag = 1.0;
+    if (Comb.engagedTuftId !== -1 && Comb.engagedKnotIdx !== -1 && Comb.snagTimer <= 0) {
+      const eKnot = tufts[Comb.engagedTuftId].knots[Comb.engagedKnotIdx];
+      if (eKnot && eKnot.tangle > 0.16) {
+        resistanceDrag = lerp(0.94, 0.56, clamp(eKnot.tangle, 0, 1));
+      }
+    }
+
+    Comb.x = lerp(Comb.x, Comb.targetX, 1 - Math.exp(-dt * followRate));
+    if (Comb.snagTimer > 0) {
+      Comb.y = lerp(Comb.y, Comb.snagY, 1 - Math.exp(-dt * 30));
+    } else {
+      const yRate = followRate * (Comb.targetY > Comb.y ? resistanceDrag : 1.0);
+      Comb.y = lerp(Comb.y, Comb.targetY, 1 - Math.exp(-dt * yRate));
+    }
+
+    Comb.vx = (Comb.x - prevCombX) / Math.max(dt, 0.001);
+    Comb.vy = (Comb.y - prevCombY) / Math.max(dt, 0.001);
+
+    Comb.deflectVel += (-145 * Comb.deflectY - 14 * Comb.deflectVel) * dt;
+    Comb.deflectY += Comb.deflectVel * dt;
+
+    Comb.targetAngle = Pointer.active
+      ? clamp(Comb.vx * 0.00025, -0.14, 0.14)
+      : -0.04 + Math.sin(World.breezePhase * 1.15) * 0.015;
+    Comb.angle = lerp(Comb.angle, Comb.targetAngle, 1 - Math.exp(-dt * 12));
+
+    let combingAudioIntensity = 0;
+    let combingPitchRatio = 0.35;
+    let warmRelaxAudio = 0;
+    let toothBendTargetX = 0;
+    let toothBendTargetY = 0;
+
+    const teethY = getCombTeethY();
+    const stepDownY = Math.max(0, teethY - prevTeethY);
+    const downSpeed = (Pointer.active && Pointer.combArrived) ? Pointer.smoothedDownSpeed : 0;
+
+    if (Pointer.active && (downSpeed > 4 || stepDownY > 0.25) && Comb.snagTimer <= 0) {
+      if (World.completed) {
+        if (Math.abs(Comb.x - CENTER_X) < FINALE_HAIR_W * 0.48 && teethY > 140 && teethY < 970) {
+          combingAudioIntensity = clamp(downSpeed / 300, 0.12, 0.85);
+          combingPitchRatio = 0.88;
+          toothBendTargetY = -clamp(downSpeed * 0.008, 0, 3.5);
+          for (let i = 0; i < TUFT_COUNT; i++) {
+            if (Math.abs(tufts[i].coreX - Comb.x) < COMB_W * 0.48) {
+              tufts[i].swayVel += (Comb.vx * 0.08 + (tufts[i].coreX > Comb.x ? 12 : -12)) * dt * 18;
+            }
+          }
+        }
+      } else {
+        let targetTuft = Comb.engagedTuftId !== -1 ? tufts[Comb.engagedTuftId] : null;
+        if (targetTuft && targetTuft.liberated) {
+          targetTuft = null;
+          Comb.engagedTuftId = -1;
+          Comb.engagedKnotIdx = -1;
+        }
+        if (targetTuft) {
+          let anyNodeNearX = false;
+          for (let k = 0; k < KNOTS_PER_TUFT; k++) {
+            if (Math.abs(Comb.x - targetTuft.knots[k].x) <= COMB_W * 0.68) {
+              anyNodeNearX = true;
+              break;
+            }
+          }
+          if (!anyNodeNearX) {
+            targetTuft = null;
+            Comb.engagedTuftId = -1;
+            Comb.engagedKnotIdx = -1;
+          }
+        }
+
+        if (!targetTuft) {
+          let bestFront = null;
+          let bestFrontScore = Infinity;
+          let hitOccluded = null;
+
+          for (let i = 0; i < TUFT_COUNT; i++) {
+            const t = tufts[i];
+            if (t.liberated) continue;
+            const topY = t.knots[KNOTS_PER_TUFT - 1].y - 84;
+            const botY = t.knots[0].y + 84;
+            if (teethY < topY || teethY > botY) continue;
+
+            let minKnotDX = Infinity;
+            for (let k = 0; k < KNOTS_PER_TUFT; k++) {
+              if (Math.abs(teethY - t.knots[k].y) < 96) {
+                const dxk = Math.abs(Comb.x - t.knots[k].x);
+                if (dxk < minKnotDX) minKnotDX = dxk;
+              }
+            }
+            if (minKnotDX > COMB_W * 0.56) continue;
+
+            if (!isTuftOccluded(t)) {
+              const score = minKnotDX + (t.layer - 1) * 24;
+              if (score < bestFrontScore) {
+                bestFrontScore = score;
+                bestFront = t;
+              }
+            } else if (!hitOccluded) {
+              hitOccluded = t;
+            }
+          }
+
+          if (bestFront) {
+            targetTuft = bestFront;
+            Comb.engagedTuftId = bestFront.id;
+            Comb.strokeUntangledSum = 0;
+            Comb.strokeToothBroken = false;
+          } else if (hitOccluded && Comb.jamCooldown <= 0) {
+            Comb.deflectVel = -205;
+            hitOccluded.stiffBounce = 0.9;
+            hitOccluded.parents.forEach(pid => {
+              if (!tufts[pid].liberated) tufts[pid].coverHintPulse = 1.0;
+            });
+            Comb.jamCooldown = 0.24;
+            Sound.playWoodDeflect(false);
+          }
+        }
+
+        if (targetTuft) {
+          let intactCount = 0, overlapCount = 0;
+          for (let ti = 0; ti < COMB_TEETH_COUNT; ti++) {
+            const tooth = Comb.teeth[ti];
+            if (Math.abs((Comb.x + tooth.localX) - targetTuft.coreX) < 85) {
+              overlapCount++;
+              if (!tooth.broken) intactCount++;
+            }
+          }
+          const combEff = overlapCount > 0 ? (0.76 + 0.24 * (intactCount / overlapCount)) : 0.90;
+
+          let contactKnotIdx = -1;
+          let bestContactDist = 82;
+          for (let k = 0; k < KNOTS_PER_TUFT; k++) {
+            const kn = targetTuft.knots[k];
+            const dy = Math.abs(teethY - kn.y);
+            const dx = Math.abs(Comb.x - kn.x);
+            if (dy < bestContactDist && dx < COMB_W * 0.62 && kn.tangle > 0.01) {
+              bestContactDist = dy;
+              contactKnotIdx = k;
+            }
+          }
+
+          if (contactKnotIdx !== -1) {
+            const knot = targetTuft.knots[contactKnotIdx];
+
+            let lowerSolidSum = 0;
+            for (let j = 0; j < contactKnotIdx; j++) {
+              lowerSolidSum += Math.max(0, targetTuft.knots[j].tangle - 0.35);
+            }
+
+            if (contactKnotIdx === KNOTS_PER_TUFT - 1 && lowerSolidSum > 2.2 && downSpeed > 250 && Comb.jamCooldown <= 0) {
+              Comb.snagTimer = 0.22;
+              Comb.snagY = Comb.y;
+              Comb.jamCooldown = 0.65;
+              targetTuft.jamHighlightKnot = 0;
+              targetTuft.jamHighlightTimer = 0.95;
+              toothBendTargetY = -7.5;
+              Sound.playSnagAndRustle(false);
+
+            } else if (downSpeed >= SPEED_FAST_MIN && knot.tangle > 0.22 && Pointer.combArrived) {
+              knot.tangle = Math.min(1.05, knot.tangle + 0.06);
+              knot.holdTimer = 0;
+              recomputeTuftTangle(targetTuft);
+
+              Comb.snagTimer = 0.36;
+              Comb.snagY = Comb.y;
+              toothBendTargetY = -12;
+
+              World.isPainShrugged = true;
+              World.shrugTarget = -(22 + Math.random() * 6);
+              World.stiffTimer = 0.45;
+              World.calmWaitTimer = 0;
+
+              Sound.playSnagAndRustle(true);
+
+              for (let ti = 0; ti < COMB_TEETH_COUNT; ti++) {
+                const tooth = Comb.teeth[ti];
+                if (tooth.broken || tooth.protected) continue;
+                const dist = Math.abs((Comb.x + tooth.localX) - knot.x);
+                if (dist < 64) {
+                  tooth.fatigue += (0.85 + (1 - dist / 64) * 1.25);
+                }
+              }
+              breakOneCombTooth(knot.x - Comb.x, true);
+
+            } else {
+              const isSlow = downSpeed <= SPEED_SLOW_MAX;
+              Comb.engagedKnotIdx = contactKnotIdx;
+
+              if (isSlow) {
+                knot.holdTimer += dt;
+                if (knot.holdTimer >= 0.8) {
+                  knot.softenedGlow = Math.min(1, knot.softenedGlow + dt * 3.8);
+                  warmRelaxAudio = knot.softenedGlow;
+                }
+              } else {
+                knot.holdTimer = Math.max(0, knot.holdTimer - dt * 0.5);
+              }
+
+              const deepRelaxBonus = knot.holdTimer >= 0.8 ? 1.85 : 1.0;
+              const speedEfficiency = isSlow ? 1.0 : 0.72;
+
+              for (let k = 0; k < KNOTS_PER_TUFT; k++) {
+                const kn = targetTuft.knots[k];
+                if (kn.tangle <= 0.001) continue;
+
+                const distY = teethY - kn.y;
+                let influence = 0;
+                if (k === contactKnotIdx) {
+                  influence = 1.0;
+                } else if (distY >= -18 && distY < 160) {
+                  influence = 0.92;
+                } else if (distY < -18 && distY > -135) {
+                  influence = 0.52;
+                } else if (k > contactKnotIdx) {
+                  influence = 0.34;
+                }
+
+                if (influence > 0) {
+                  const prevT = kn.tangle;
+                  const moveUntangle = (stepDownY / 38) * 1.05 * influence;
+                  const timeUntangle = dt * (isSlow ? 2.55 : 1.65) * influence;
+                  const delta = Math.min(kn.tangle, (moveUntangle + timeUntangle) * deepRelaxBonus * speedEfficiency * combEff);
+                  kn.tangle -= delta;
+                  Comb.strokeUntangledSum += delta;
+
+                  if (isSlow) {
+                    if (!kn.sparkleMidGiven && prevT > 0.55 && kn.tangle <= 0.55) {
+                      kn.sparkleMidGiven = true;
+                      spawnSunlightParticles(kn.x, kn.y, 4);
+                    }
+                    if (!kn.sparkleClearGiven && prevT > 0.16 && kn.tangle <= 0.16) {
+                      kn.sparkleClearGiven = true;
+                      spawnSunlightParticles(kn.x, kn.y, 5);
+                    }
+                  }
+                }
+              }
+
+              recomputeTuftTangle(targetTuft);
+              targetTuft.swayVel += (clamp(Comb.vx * 0.14, -30, 30) + Math.sin(World.elapsed * 9) * 8) * dt * 13;
+
+              if (isSlow) {
+                toothBendTargetY = -lerp(1.2, 3.4, downSpeed / SPEED_SLOW_MAX) * knot.tangle;
+                toothBendTargetX = -clamp(Comb.vx * 0.008, -2, 2);
+                combingAudioIntensity = lerp(0.30, 0.70, downSpeed / SPEED_SLOW_MAX);
+                combingPitchRatio = lerp(0.62, 0.95, 1 - targetTuft.tangle);
+              } else {
+                toothBendTargetY = -lerp(4.5, 8.8, (downSpeed - SPEED_SLOW_MAX) / (SPEED_FAST_MIN - SPEED_SLOW_MAX));
+                toothBendTargetX = -clamp(Comb.vx * 0.012, -3.5, 3.5);
+                combingAudioIntensity = 0.80;
+                combingPitchRatio = 0.45;
+              }
+
+              const fatigueRate = isSlow ? 0.85 : 2.15;
+              for (let ti = 0; ti < COMB_TEETH_COUNT; ti++) {
+                const tooth = Comb.teeth[ti];
+                if (tooth.broken || tooth.protected) continue;
+                const dist = Math.abs((Comb.x + tooth.localX) - knot.x);
+                if (dist < 56) {
+                  tooth.fatigue += dt * fatigueRate * (0.5 + knot.tangle) * (1 - dist / 60);
+                }
+              }
+              if (!isSlow && !Comb.strokeToothBroken && Math.random() < dt * 2.6) {
+                breakOneCombTooth(knot.x - Comb.x, false);
+              }
+            }
+          } else {
+            combingAudioIntensity = clamp(downSpeed / 340, 0.14, 0.48);
+            combingPitchRatio = 0.84;
+            toothBendTargetY = -1.3;
+          }
+
+          const tipExitY = targetTuft.knots[0].y + 32;
+          if (teethY >= tipExitY || (targetTuft.tangle <= 0.18 && teethY >= targetTuft.knots[0].y - 16)) {
+            const untangledThisPass = Comb.strokeUntangledSum;
+            Comb.strokeUntangledSum = 0;
+            Comb.engagedTuftId = -1;
+            Comb.engagedKnotIdx = -1;
+            if (untangledThisPass > 0.02 || targetTuft.tangle <= 0.22) {
+              onCombExitedTuftTip(targetTuft, Math.max(untangledThisPass, 0.8));
+            }
+          }
+        }
+      }
+    } else if (Pointer.active && Comb.engagedTuftId !== -1 && Comb.snagTimer <= 0 && !World.completed) {
+      const pressDeltaY = (Pointer.y + Pointer.grabOffsetY) - Comb.y;
+      if (pressDeltaY > 1.0) {
+        const t = tufts[Comb.engagedTuftId];
+        if (t && !t.liberated && Comb.engagedKnotIdx !== -1) {
+          const kn = t.knots[Comb.engagedKnotIdx];
+          if (kn && kn.tangle > 0.03) {
+            const prevT = kn.tangle;
+            kn.holdTimer += dt;
+            if (kn.holdTimer >= 0.8) {
+              kn.softenedGlow = Math.min(1, kn.softenedGlow + dt * 3.8);
+              warmRelaxAudio = kn.softenedGlow;
+              const dU = Math.min(kn.tangle, dt * 1.9);
+              kn.tangle -= dU;
+              Comb.strokeUntangledSum += dU;
+              recomputeTuftTangle(t);
+              if (!kn.sparkleClearGiven && prevT > 0.16 && kn.tangle <= 0.16) {
+                kn.sparkleClearGiven = true;
+                spawnSunlightParticles(kn.x, kn.y, 5);
+              }
+            }
+            toothBendTargetY = -2.5;
+            combingAudioIntensity = 0.22;
+          }
+        }
+      }
+    }
+
+    Sound.updateCombing(combingAudioIntensity, combingPitchRatio, warmRelaxAudio);
+
+    for (let i = 0; i < COMB_TEETH_COUNT; i++) {
+      const tooth = Comb.teeth[i];
+      if (tooth.broken) continue;
+      const centerW = 1 - Math.abs(tooth.localX) / (COMB_W * 0.65);
+      tooth.bendX = lerp(tooth.bendX, toothBendTargetX * centerW, 1 - Math.exp(-dt * 18));
+      tooth.bendY = lerp(tooth.bendY, toothBendTargetY * centerW, 1 - Math.exp(-dt * 18));
+    }
+
+    // --------------------------------------------------------------------------
+    // 抜けたクシの歯の落下と跳ね返り堆積
+    // --------------------------------------------------------------------------
+    const GRAVITY = 1380;
+    for (let i = 0; i < fallenTeeth.length; i++) {
+      const ft = fallenTeeth[i];
+      ft.prevX = ft.x;
+      ft.prevY = ft.y;
+
+      const moundH = getMoundHeightAt(ft.x);
+      const skirtSurfaceY = Math.min(ft.restFloorY, LOGICAL_H - 12 - moundH * ft.skirtFactor);
+
+      if (ft.settled) {
+        if (skirtSurfaceY < ft.y) {
+          ft.y = lerp(ft.y, skirtSurfaceY, 1 - Math.exp(-dt * 5));
+        }
+        continue;
+      }
+
+      ft.vy += GRAVITY * dt;
+      ft.x = clamp(ft.x + ft.vx * dt, 90, LOGICAL_W - 90);
+      ft.y += ft.vy * dt;
+      ft.angle += ft.vAngle * dt;
+
+      if (ft.y >= skirtSurfaceY) {
+        ft.y = skirtSurfaceY;
+        if (Math.abs(ft.vy) > 85 && ft.bounces < 3) {
+          ft.bounces++;
+          Sound.playToothBounce(Math.abs(ft.vy) / 480);
+          ft.vy = -ft.vy * (0.36 - ft.bounces * 0.06);
+          ft.vx *= 0.55;
+          ft.vAngle = (Math.random() - 0.5) * 5.2;
+        } else {
+          ft.vy = 0;
+          ft.vx = 0;
+          ft.vAngle = 0;
+          ft.settled = true;
+        }
+      }
+    }
+
+    // --------------------------------------------------------------------------
+    // 陽だまりの光の粒の滑り降りと常時瞬き更新（放置中も生き生きと明滅する）
+    // --------------------------------------------------------------------------
+    for (let i = 0; i < lightParticles.length; i++) {
+      const lp = lightParticles[i];
+      lp.prevX = lp.x;
+      lp.prevY = lp.y;
+      lp.phase += dt * lp.twinkleSpeed;
+
+      const moundH = getMoundHeightAt(lp.x);
+      const targetRestY = clamp(
+        LOGICAL_H - 9 - moundH * lp.moundRideRatio + lp.surfaceOffsetY,
+        LOGICAL_H - 152,
+        LOGICAL_H - 11
+      );
+
+      if (!lp.settled) {
+        lp.x = lerp(lp.x, lp.destX, 1 - Math.exp(-dt * 2.8));
+        lp.vy = Math.min(310, lp.vy + 220 * dt);
+        lp.y += lp.vy * dt;
+        if (lp.y >= targetRestY) {
+          lp.y = targetRestY;
+          lp.settled = true;
+        }
+      } else {
+        lp.y = lerp(lp.y, targetRestY, 1 - Math.exp(-dt * 6.0));
+      }
+    }
+  }
+
+  // ============================================================================
+  // カラーパレット（髪の山・木製の歯・光の粒が明確に異なる色調と質感を持つ設計）
+  // ============================================================================
+  function computePalette() {
+    let totalTangle = 0;
+    for (let i = 0; i < TUFT_COUNT; i++) totalTangle += clamp(tufts[i].tangle, 0, 1);
+    const progress = clamp(1 - totalTangle / TUFT_COUNT, 0, 1);
+    const t = World.elapsed;
+
+    const m12 = World.completed ? 1 : smoothstep(26, 48, t + progress * 14);
+    const m23 = World.completed ? 1 : smoothstep(66, 94, t + progress * 20);
+    const m34 = World.completed ? clamp((t - World.completeTime) / 1.0, 0.38, 1) : 0;
+
+    let bgTop = lerpColor([154, 173, 202], [216, 196, 176], m12);
+    bgTop = lerpColor(bgTop, [242, 224, 188], m23);
+    bgTop = lerpColor(bgTop, [252, 246, 229], m34);
+
+    let bgBot = lerpColor([122, 140, 170], [186, 172, 165], m12);
+    bgBot = lerpColor(bgBot, [228, 203, 164], m23);
+    bgBot = lerpColor(bgBot, [246, 234, 206], m34);
+
+    let skinBase = lerpColor([230, 200, 188], [245, 214, 194], m12);
+    skinBase = lerpColor(skinBase, [251, 222, 198], m23);
+    skinBase = lerpColor(skinBase, [254, 230, 208], m34);
+
+    let skinShadow = lerpColor([188, 156, 149], [210, 174, 156], m12);
+    skinShadow = lerpColor(skinShadow, [220, 182, 158], m23);
+    skinShadow = lerpColor(skinShadow, [228, 192, 168], m34);
+
+    let clothBase = lerpColor([228, 229, 226], [245, 237, 220], m12);
+    clothBase = lerpColor(clothBase, [251, 243, 224], m23);
+    clothBase = lerpColor(clothBase, [254, 249, 237], m34);
+
+    let clothShadow = lerpColor([186, 192, 200], [210, 198, 180], m12);
+    clothShadow = lerpColor(clothShadow, [222, 206, 180], m23);
+    clothShadow = lerpColor(clothShadow, [230, 218, 197], m34);
+
+    let clothLine = lerpColor([136, 140, 152], [160, 146, 130], m12);
+    clothLine = lerpColor(clothLine, [172, 152, 128], m23);
+
+    // 地毛（深く落ち着いたダークエスプレッソ〜ディープチェスナット）
+    let baseHairDark = lerpColor([32, 29, 41], [44, 32, 32], m12);
+    baseHairDark = lerpColor(baseHairDark, [52, 36, 31], m23);
+    baseHairDark = lerpColor(baseHairDark, [58, 40, 34], m34);
+
+    let baseHairMid = lerpColor([50, 46, 62], [70, 50, 45], m12);
+    baseHairMid = lerpColor(baseHairMid, [82, 57, 46], m23);
+    baseHairMid = lerpColor(baseHairMid, [94, 65, 50], m34);
+
+    // もつれ毛束（地毛より一段明るく繊維の絡み合いがはっきり読めるリッチココア〜ウォームチェスナット）
+    let tuftShadow = lerpColor([42, 33, 42], [58, 38, 33], m12);
+    let tuftDark = lerpColor([76, 60, 66], [104, 70, 54], m12);
+    tuftDark = lerpColor(tuftDark, [118, 78, 56], m23);
+    tuftDark = lerpColor(tuftDark, [128, 86, 60], m34);
+
+    let tuftMid = lerpColor([106, 84, 86], [144, 96, 68], m12);
+    tuftMid = lerpColor(tuftMid, [164, 110, 74], m23);
+    tuftMid = lerpColor(tuftMid, [176, 120, 80], m34);
+
+    let tuftBright = lerpColor([142, 114, 110], [188, 132, 92], m12);
+    tuftBright = lerpColor(tuftBright, [212, 150, 98], m23);
+    tuftBright = lerpColor(tuftBright, [224, 164, 108], m34);
+
+    // ほどけた艶髪と画面下の毛先の山（藁や木片のような黄土色にせず、上の髪と連続する深い艶ショコラブラウン！）
+    let sleekDark = lerpColor([48, 41, 54], [66, 45, 40], m12);
+    sleekDark = lerpColor(sleekDark, [78, 52, 42], m23);
+    sleekDark = lerpColor(sleekDark, [86, 58, 45], m34);
+
+    let sleekMid = lerpColor([74, 62, 74], [104, 70, 54], m12);
+    sleekMid = lerpColor(sleekMid, [122, 82, 58], m23);
+    sleekMid = lerpColor(sleekMid, [134, 90, 63], m34);
+
+    let sleekBright = lerpColor([108, 92, 104], [154, 106, 78], m12);
+    sleekBright = lerpColor(sleekBright, [180, 126, 86], m23);
+    sleekBright = lerpColor(sleekBright, [196, 140, 95], m34);
+
+    let sheenCol = lerpColor([186, 198, 224], [248, 210, 154], m12);
+    sheenCol = lerpColor(sheenCol, [255, 236, 180], m23);
+    sheenCol = lerpColor(sheenCol, [255, 250, 222], m34);
+
+    return {
+      m12, m23, m34, progress,
+      bgTop, bgBot,
+      skinBase, skinShadow,
+      clothBase, clothShadow, clothLine,
+      baseHairDark, baseHairMid,
+      tuftShadow, tuftDark, tuftMid, tuftBright,
+      sleekDark, sleekMid, sleekBright, sheenCol
+    };
+  }
+
+  // 1. 室内の朝の光（画面下を横切る半透明の水平帯 floorGrad は完全廃止）
+  function drawRoomBackground(pal) {
+    const pad = 900;
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, LOGICAL_H);
+    bgGrad.addColorStop(0, rgbStr(pal.bgTop));
+    bgGrad.addColorStop(1, rgbStr(pal.bgBot));
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(-pad, -pad, LOGICAL_W + pad * 2, LOGICAL_H + pad * 2);
+
+    const sunAlpha = pal.m12 * 0.30 + pal.m23 * 0.26 + pal.m34 * 0.22;
+    if (sunAlpha > 0.01) {
+      ctx.save();
+      const reachY = lerp(600, LOGICAL_H + 220, pal.m23);
+      const sunCol = lerpColor([255, 198, 132], [255, 244, 198], pal.m23 * 0.6 + pal.m34 * 0.4);
+      const beamGrad = ctx.createLinearGradient(120, -100, 1120, reachY);
+      beamGrad.addColorStop(0, rgbStr(sunCol, sunAlpha * 0.88));
+      beamGrad.addColorStop(0.55, rgbStr(sunCol, sunAlpha * 0.42));
+      beamGrad.addColorStop(1, rgbStr(sunCol, 0));
+
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(-180, -140);
+      ctx.lineTo(960, -140);
+      ctx.lineTo(1580, reachY);
+      ctx.lineTo(180, reachY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // ============================================================================
+  // 2. 後ろ姿の子（首とうなじの肌がはっきり見え、肩のラインが柔らかく、腕が棒状に切れない自然な長袖後ろ姿）
+  // ============================================================================
+  function drawChildFigureAndHead(pal) {
+    const breathY = World.breathOffset;
+    const breathExpandX = Math.sin(World.breathPhase) * 2.2; // 呼吸による肩のかすかな広がり
+    const shrugY = World.shrugOffset;
+    const shrugNorm = clamp(-shrugY / 26, 0, 1);
+    const tenseHunch = (1 - World.postureRelax) * -3.5;
+    const stiffTremor = World.stiffTimer > 0 ? Math.sin(World.elapsed * 78) * 1.8 : 0;
+
+    const headShiftX = Math.sin(World.headTilt) * 16;
+    const headBaseY = 96 + breathY * 0.42 + shrugY * 0.22;
+
+    ctx.save();
+    ctx.translate(stiffTremor, 0);
+
+    // ------------------------------------------------------------------------
+    // (A) 首とうなじの肌（Y=150〜258、髪の分け目と襟ぐりの上からしっかり見える立体的な首）
+    // ------------------------------------------------------------------------
+    const collarCenterY = 254 + breathY * 0.78 + shrugY * 0.38 + tenseHunch;
+    const collarSideY = 226 + breathY * 0.88 + shrugY * 0.78 + tenseHunch;
+
+    ctx.save();
+    const neckGrad = ctx.createLinearGradient(CENTER_X - 96, 155, CENTER_X + 96, 258);
+    neckGrad.addColorStop(0, rgbStr(pal.skinShadow));
+    neckGrad.addColorStop(0.24, rgbStr(pal.skinBase));
+    neckGrad.addColorStop(0.50, rgbStr(lerpColor(pal.skinBase, [255, 244, 232], 0.25)));
+    neckGrad.addColorStop(0.76, rgbStr(pal.skinBase));
+    neckGrad.addColorStop(1, rgbStr(pal.skinShadow));
+
+    ctx.fillStyle = neckGrad;
+    ctx.strokeStyle = rgbStr(lerpColor(pal.skinShadow, [125, 92, 82], 0.38), 0.65);
+    ctx.lineWidth = 1.8;
+
+    ctx.beginPath();
+    ctx.moveTo(CENTER_X - 64 + headShiftX * 0.5, 148);
+    ctx.bezierCurveTo(
+      CENTER_X - 60, 188,
+      CENTER_X - 74, 212,
+      CENTER_X - 138, collarSideY + 6
+    );
+    ctx.quadraticCurveTo(CENTER_X, collarCenterY + 26, CENTER_X + 138, collarSideY + 6);
+    ctx.bezierCurveTo(
+      CENTER_X + 74, 212,
+      CENTER_X + 60, 188,
+      CENTER_X + 64 + headShiftX * 0.5, 148
+    );
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // うなじ中央の柔らかなくぼみ陰影
+    const napeHollow = ctx.createLinearGradient(CENTER_X, 166, CENTER_X, collarCenterY - 8);
+    napeHollow.addColorStop(0, rgbStr(pal.skinShadow, 0.48));
+    napeHollow.addColorStop(1, rgbStr(pal.skinShadow, 0.04));
+    ctx.fillStyle = napeHollow;
+    ctx.beginPath();
+    ctx.ellipse(CENTER_X + headShiftX * 0.3, 204, 15, 27, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // ------------------------------------------------------------------------
+    // (B) なだらかで柔らかい両肩（肩幅960px: X=203..1163, Y=220..310）と
+    //     腕が途中で棒状に切れない自然な長袖リネンチュニックの後ろ姿
+    // ------------------------------------------------------------------------
+    const leftShoulderX = CENTER_X - SHOULDER_W * 0.5 - breathExpandX + shrugNorm * 14;  // ~203
+    const rightShoulderX = CENTER_X + SHOULDER_W * 0.5 + breathExpandX - shrugNorm * 14; // ~1163
+
+    // 平常時は子どもの柔らかい撫で肩S字カーブ、痛がった時だけ肩口がきゅっと持ち上がる
+    const shoulderSlopeY = 248 + breathY + shrugY * 1.15 + tenseHunch;
+    const shoulderOuterY = 306 + breathY * 0.96 + shrugY * 1.05 + tenseHunch;
+
+    const garmentGrad = ctx.createLinearGradient(leftShoulderX, collarSideY, rightShoulderX, LOGICAL_H);
+    garmentGrad.addColorStop(0, rgbStr(lerpColor(pal.clothBase, [255, 252, 242], 0.35 + pal.m12 * 0.35)));
+    garmentGrad.addColorStop(0.48, rgbStr(pal.clothBase));
+    garmentGrad.addColorStop(1, rgbStr(lerpColor(pal.clothBase, pal.clothShadow, 0.78)));
+
+    ctx.fillStyle = garmentGrad;
+    ctx.strokeStyle = rgbStr(pal.clothLine, 0.72);
+    ctx.lineWidth = 2.2;
+    ctx.lineJoin = 'round';
+
+    ctx.beginPath();
+    // 丸く優しい後ろ襟ぐり
+    ctx.moveTo(CENTER_X - 134, collarSideY);
+    ctx.quadraticCurveTo(CENTER_X, collarCenterY, CENTER_X + 134, collarSideY);
+
+    // 右の首付け根 → なだらかな肩の丸み → 右肩先(X=1163, Y=306)
+    ctx.bezierCurveTo(
+      CENTER_X + 235, collarSideY + 4 - shrugNorm * 16,
+      rightShoulderX - 135, shoulderSlopeY - 6 - shrugNorm * 18,
+      rightShoulderX, shoulderOuterY
+    );
+    // 右肩先 → ふんわり柔らかい長袖の外側ライン（棒状に切れず、肘の丸みを経て自然に内側へ収まりながら画面下端まで続く）
+    ctx.bezierCurveTo(
+      rightShoulderX + 22, shoulderOuterY + 95,
+      rightShoulderX + 8, 660,
+      rightShoulderX - 64, LOGICAL_H + 24
+    );
+    ctx.lineTo(leftShoulderX + 64, LOGICAL_H + 24);
+    // 左袖の外側ライン（下端 → 肘の丸み → 左肩先 X=203, Y=306）
+    ctx.bezierCurveTo(
+      leftShoulderX - 8, 660,
+      leftShoulderX - 22, shoulderOuterY + 95,
+      leftShoulderX, shoulderOuterY
+    );
+    // 左肩先 → なだらかな肩の丸み → 左の首付け根
+    ctx.bezierCurveTo(
+      leftShoulderX + 135, shoulderSlopeY - 6 - shrugNorm * 18,
+      CENTER_X - 235, collarSideY + 4 - shrugNorm * 16,
+      CENTER_X - 134, collarSideY
+    );
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 身頃と長袖を柔らかく分ける脇〜袖ぐりの立体ドレープ陰影（硬い切断線ではなく布の自然な重なり影）
+    [-1, 1].forEach(side => {
+      const seamTopX = CENTER_X + side * 324;
+      const seamTopY = shoulderSlopeY + 56;
+      const armpitX = CENTER_X + side * 342;
+      const armpitY = 430 + breathY * 0.8 + shrugY * 0.85;
+      const waistSideX = CENTER_X + side * 326;
+
+      // 袖の内側の柔らかい布影
+      const armShadow = ctx.createLinearGradient(armpitX, armpitY, armpitX + side * 46, armpitY);
+      armShadow.addColorStop(0, rgbStr(pal.clothShadow, 0.58));
+      armShadow.addColorStop(1, rgbStr(pal.clothShadow, 0));
+      ctx.fillStyle = armShadow;
+      ctx.beginPath();
+      ctx.moveTo(seamTopX, seamTopY);
+      ctx.quadraticCurveTo(armpitX, armpitY, waistSideX + side * 26, LOGICAL_H + 10);
+      ctx.lineTo(waistSideX + side * 72, LOGICAL_H + 10);
+      ctx.quadraticCurveTo(armpitX + side * 44, armpitY, seamTopX + side * 24, seamTopY + 12);
+      ctx.closePath();
+      ctx.fill();
+
+      // ラグランスリーブ風の繊細なステッチライン
+      ctx.strokeStyle = rgbStr(pal.clothLine, 0.44);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(CENTER_X + side * 132, collarSideY + 4);
+      ctx.quadraticCurveTo(seamTopX - side * 28, seamTopY - 12, armpitX, armpitY);
+      ctx.quadraticCurveTo(waistSideX, 680, waistSideX + side * 24, LOGICAL_H + 10);
+      ctx.stroke();
+    });
+
+    // 襟ぐりの柔らかいバインディング縁取り
+    ctx.strokeStyle = rgbStr(lerpColor(pal.clothBase, [255, 255, 252], 0.58));
+    ctx.lineWidth = 6.0;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(CENTER_X - 131, collarSideY + 3);
+    ctx.quadraticCurveTo(CENTER_X, collarCenterY + 3, CENTER_X + 131, collarSideY + 3);
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbStr(pal.clothLine, 0.58);
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(CENTER_X - 133, collarSideY + 7);
+    ctx.quadraticCurveTo(CENTER_X, collarCenterY + 8, CENTER_X + 133, collarSideY + 7);
+    ctx.stroke();
+
+    // 背中のギャザー襞（柔らかな布の落ち感）
+    const yokeY = collarCenterY + 64;
+    ctx.strokeStyle = rgbStr(pal.clothLine, 0.36);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(CENTER_X - 310, yokeY - 10);
+    ctx.quadraticCurveTo(CENTER_X, yokeY + 14, CENTER_X + 310, yokeY - 10);
+    ctx.stroke();
+
+    [-250, -185, 185, 250].forEach(ox => {
+      const gx = CENTER_X + ox;
+      const foldGrad = ctx.createLinearGradient(gx, yokeY, gx, yokeY + 420);
+      foldGrad.addColorStop(0, rgbStr(pal.clothShadow, 0.52));
+      foldGrad.addColorStop(1, rgbStr(pal.clothShadow, 0));
+      ctx.strokeStyle = foldGrad;
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(gx, yokeY + 2);
+      ctx.quadraticCurveTo(gx + (ox < 0 ? 14 : -14), yokeY + 200, gx + (ox < 0 ? 6 : -6), yokeY + 420);
+      ctx.stroke();
+    });
+
+    // 速く引いて痛がった時の肩すくめシワ
+    if (shrugNorm > 0.08) {
+      ctx.strokeStyle = rgbStr(pal.clothLine, 0.58 * shrugNorm);
+      ctx.lineWidth = 2.0;
+      for (let s = -1; s <= 1; s += 2) {
+        ctx.beginPath();
+        ctx.moveTo(CENTER_X + s * 142, collarSideY + 12);
+        ctx.quadraticCurveTo(CENTER_X + s * 225, shoulderSlopeY + 2, CENTER_X + s * 305, shoulderSlopeY + 24);
+        ctx.stroke();
+      }
+    }
+
+    // 肩口に差し込む朝の柔らかな陽射しリムライト
+    if (pal.m12 > 0.02) {
+      ctx.strokeStyle = rgbStr([255, 246, 218], 0.44 * pal.m12 + 0.24 * pal.m23);
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(leftShoulderX + 4, shoulderOuterY - 4);
+      ctx.bezierCurveTo(
+        leftShoulderX + 135, shoulderSlopeY - 6 - shrugNorm * 18,
+        CENTER_X - 235, collarSideY + 3 - shrugNorm * 16,
+        CENTER_X - 135, collarSideY - 1
+      );
+      ctx.stroke();
+    }
+
+    // 両耳
+    ctx.save();
+    ctx.translate(CENTER_X + headShiftX, headBaseY);
+    ctx.rotate(World.headTilt);
+
+    [-1, 1].forEach(side => {
+      ctx.save();
+      ctx.translate(side * 146, 24);
+      ctx.rotate(side * 0.13);
+      ctx.fillStyle = rgbStr(pal.skinBase);
+      ctx.strokeStyle = rgbStr(lerpColor(pal.skinShadow, [115, 82, 72], 0.45), 0.78);
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 15, 25, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = rgbStr(pal.skinShadow, 0.8);
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(side * -2, 1, 9, side > 0 ? -1.1 : Math.PI - 0.9, side > 0 ? 1.1 : Math.PI + 1.1);
+      ctx.stroke();
+      ctx.restore();
+    });
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  // ============================================================================
+  // 3. 背景の地毛 180本 と 頭頂〜後頭部の立体ヘア
+  //    首・うなじの肌を塗り潰さず、先細りの繊維束として呼吸・微風で常時揺れる
+  // ============================================================================
+  function drawCrownAndOrganicBaseHair(pal) {
+    const breathY = World.breathOffset;
+    const hairLagY = World.hairBreathLag;
+    const shrugY = World.shrugOffset;
+    const headShiftX = Math.sin(World.headTilt) * 16;
+    const headBaseY = 96 + breathY * 0.42 + shrugY * 0.22;
+
+    const pullIn = World.globalPullFactor * 28;
+    const fanMix = World.completed ? smoothstep(0, 1.1, World.elapsed - World.completeTime) : 0;
+
+    // 1. 背中（襟ぐりの下 Y=255〜1024）の地毛アンダーボリューム（うなじの肌 Y=155〜252 は絶対に覆わない！）
+    const curHalfW = lerp(NORMAL_HAIR_W * 0.48, FINALE_HAIR_W * 0.48, fanMix);
+    const backUnderGrad = ctx.createLinearGradient(CENTER_X, 248, CENTER_X, LOGICAL_H);
+    backUnderGrad.addColorStop(0, rgbStr(pal.baseHairDark, 0.0));
+    backUnderGrad.addColorStop(0.10, rgbStr(pal.baseHairDark, 0.88));
+    backUnderGrad.addColorStop(0.55, rgbStr(lerpColor(pal.baseHairDark, pal.baseHairMid, 0.35), 0.94));
+    backUnderGrad.addColorStop(1, rgbStr(pal.baseHairDark, 0.95));
+
+    ctx.fillStyle = backUnderGrad;
+    ctx.beginPath();
+    ctx.moveTo(CENTER_X - 102, 248 + hairLagY * 0.5);
+    ctx.bezierCurveTo(
+      CENTER_X - curHalfW * 0.92 + pullIn * 0.4, 340,
+      CENTER_X - curHalfW + pullIn * 0.3, 660,
+      CENTER_X - curHalfW * 1.02, LOGICAL_H + 10
+    );
+    ctx.lineTo(CENTER_X + curHalfW * 1.02, LOGICAL_H + 10);
+    ctx.bezierCurveTo(
+      CENTER_X + curHalfW - pullIn * 0.3, 660,
+      CENTER_X + curHalfW * 0.92 - pullIn * 0.4, 340,
+      CENTER_X + 102, 248 + hairLagY * 0.5
+    );
+    ctx.closePath();
+    ctx.fill();
+
+    // 2. 10束の先細り（テーパー）地毛ロック（後頭部から首の左右を優しく流れて背中で豊かな髪面を作る）
+    baseLocks.forEach(lk => {
+      const breezeMid = Math.sin(World.breezePhase * 1.15 + lk.waveSeed) * (World.completed ? 11 : 3.5);
+      const breezeBot = Math.sin(World.breezePhase * 1.35 + lk.waveSeed + 0.9) * (World.completed ? 18 : 6.5);
+      const pinch = -lk.sym * pullIn * 0.75;
+      const targetBotX = lerp(lk.botX, lk.finaleBotX, fanMix) + pinch * 0.3 + breezeBot;
+
+      const lockCtrl = [
+        { x: lk.rootX + headShiftX * 0.8, y: lk.rootY + hairLagY * 0.45 },
+        { x: lk.neckX + headShiftX * 0.35, y: 220 + hairLagY * 0.6 },
+        { x: lerp(lk.midX, targetBotX, 0.25) + pinch * 0.5 + breezeMid * 0.5, y: 370 + hairLagY * 0.7 },
+        { x: lerp(lk.midX, targetBotX, 0.65) + pinch * 0.4 + breezeMid, y: 690 + hairLagY * 0.5 },
+        { x: targetBotX, y: LOGICAL_H + 14 }
+      ];
+      const sampled = sampleSmoothCurve(lockCtrl, 4);
+      const lCol = lk.shade >= 0
+        ? lerpColor(pal.baseHairMid, pal.sleekDark, lk.shade)
+        : lerpColor(pal.baseHairMid, pal.baseHairDark, -lk.shade);
+      ctx.fillStyle = rgbStr(lCol, 0.90);
+      fillTaperedHairLock(sampled, lk.wRoot, lk.wMid, lk.wTip);
+    });
+
+    // 3. 180本の繊細な地毛ストランド（重力に沿った緩やかなうねり＋放置時の常時微風ゆらぎ＋裾での自然な流れ着き）
+    ctx.lineCap = 'round';
+    const halo2Alpha = pal.m23 * 0.28 + pal.m34 * 0.34;
+    const halo2CenterY = 312 + breathY * 0.8 + shrugY * 0.4 + Math.sin(World.breezePhase * 1.25) * 6;
+
+    for (let i = 0; i < BASE_HAIR_COUNT; i++) {
+      const s = baseStrands[i];
+      const col = s.shade > 0
+        ? lerpColor(pal.baseHairMid, pal.sleekMid, s.shade * 0.52)
+        : lerpColor(pal.baseHairMid, pal.baseHairDark, -s.shade * 0.82);
+
+      const rx = s.rootX + headShiftX * 0.85;
+      const ry = s.rootY + hairLagY * 0.45 + shrugY * 0.25;
+      const nx = s.neckX + headShiftX * 0.4;
+      const ny = 222 + hairLagY * 0.6 + shrugY * 0.45;
+
+      const pinch = -s.sym * (pullIn * 0.85);
+      const idleWave1 = Math.sin(World.breezePhase * 1.25 + s.waveSeed) * (World.completed ? 12 : 3.8);
+      const idleWave2 = Math.sin(World.breezePhase * 1.45 + s.waveSeed + 1.3) * (World.completed ? 19 : 7.2);
+
+      const ubX = lerp(s.upperBackX, lerp(s.upperBackX, s.finaleBotX, 0.55), fanMix) + pinch * 0.5 + Math.sin(s.waveSeed) * s.waveAmp * 0.5;
+      const waistX = lerp(s.waistX, lerp(s.waistX, s.finaleBotX, 0.82), fanMix) + pinch * 0.35 + idleWave1;
+      const botX = lerp(s.normalBotX, s.finaleBotX, fanMix) + pinch * 0.25 + idleWave2;
+
+      // 上半分のややしっかりした毛筋
+      ctx.strokeStyle = rgbStr(col, 0.84);
+      ctx.lineWidth = s.rootWidth;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.quadraticCurveTo(nx, ny, ubX, 390 + hairLagY * 0.65);
+      ctx.quadraticCurveTo(waistX, 680 + hairLagY * 0.45, botX, 945);
+      ctx.stroke();
+
+      // 毛先に向かって細く繊細になりながら裾で柔らかくたわむ先端区間（パイプ感を消す先細り）
+      ctx.lineWidth = s.tipWidth;
+      ctx.beginPath();
+      ctx.moveTo(waistX, 680 + hairLagY * 0.45);
+      ctx.quadraticCurveTo(botX, 955, botX + s.floorSweepDir * 44, LOGICAL_H - 2);
+      ctx.stroke();
+
+      // 第3・第4段階の2段目のツヤ（画面を横切る貼り付け帯ではなく、各毛筋が反射角ゾーンを通る箇所だけ輝く！）
+      if (halo2Alpha > 0.02 && i % 2 === 0) {
+        const archY = halo2CenterY + s.sym * s.sym * 22;
+        const hx = lerp(nx, ubX, clamp((archY - ny) / (390 - ny), 0, 1));
+        ctx.strokeStyle = rgbStr(pal.sheenCol, halo2Alpha * (0.65 + 0.35 * Math.sin(s.waveSeed + World.breezePhase)));
+        ctx.lineWidth = s.rootWidth * 1.15;
+        ctx.beginPath();
+        ctx.moveTo(hx - s.sym * 3, archY - 16);
+        ctx.lineTo(hx + s.sym * 3, archY + 16);
+        ctx.stroke();
+      }
+    }
+
+    // 4. うなじの後れ毛（首の肌の上に柔らかくそよぐ繊細な毛先）
+    ctx.save();
+    ctx.translate(CENTER_X + headShiftX * 0.6, 0);
+    napeWisps.forEach((w, idx) => {
+      const wSway = Math.sin(World.breezePhase * 1.8 + idx * 1.4) * 2.5;
+      ctx.strokeStyle = rgbStr(pal.baseHairMid, 0.72);
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(w.ox, w.oy + hairLagY * 0.4);
+      ctx.quadraticCurveTo(w.cx + wSway * 0.5, w.cy + hairLagY * 0.4, w.ex + wSway, w.ey + hairLagY * 0.4);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    // 5. 頭頂〜後頭部のふっくらした立体ヘア（生え際 Y≈172 で止まり、その下の首とうなじの肌をしっかり見せる！）
+    ctx.save();
+    ctx.translate(CENTER_X + headShiftX, headBaseY);
+    ctx.rotate(World.headTilt);
+
+    // 後頭部の生え際がうなじ上部に落とす優しい影
+    const hairlineShadow = ctx.createLinearGradient(0, 62, 0, 92);
+    hairlineShadow.addColorStop(0, 'rgba(20, 14, 20, 0.28)');
+    hairlineShadow.addColorStop(1, 'rgba(20, 14, 20, 0)');
+    ctx.fillStyle = hairlineShadow;
+    ctx.beginPath();
+    ctx.ellipse(0, 76, 92, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const crownGrad = ctx.createRadialGradient(-22, -34, 16, 0, 8, 158);
+    crownGrad.addColorStop(0, rgbStr(lerpColor(pal.sleekMid, pal.sleekBright, 0.42)));
+    crownGrad.addColorStop(0.62, rgbStr(lerpColor(pal.baseHairMid, pal.sleekMid, 0.48)));
+    crownGrad.addColorStop(1, rgbStr(pal.baseHairDark));
+
+    ctx.fillStyle = crownGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, -84);
+    ctx.bezierCurveTo(64, -92, 144, -48, 146, 18);
+    ctx.bezierCurveTo(147, 60, 108, 82, 54, 74);
+    // うなじ中央が少し上がった優しいM字の生え際（首が長く綺麗に見える）
+    ctx.quadraticCurveTo(0, 66, -54, 74);
+    ctx.bezierCurveTo(-108, 82, -147, 60, -146, 18);
+    ctx.bezierCurveTo(-144, -48, -64, -92, 0, -84);
+    ctx.closePath();
+    ctx.fill();
+
+    // 頭頂のつむじから後頭部の丸みに沿う繊細な毛筋と、繊維ごとの天使の輪ハイライト
+    const halo1Alpha = 0.14 + pal.m12 * 0.36 + pal.m23 * 0.22 + pal.m34 * 0.16;
+    crownStrands.forEach((cs, idx) => {
+      const c = cs.shade > 0
+        ? lerpColor(pal.sleekMid, pal.sleekBright, cs.shade * 0.48)
+        : lerpColor(pal.baseHairMid, pal.baseHairDark, -cs.shade * 0.6);
+      ctx.strokeStyle = rgbStr(c, 0.72);
+      ctx.lineWidth = cs.width;
+      ctx.beginPath();
+      ctx.moveTo(cs.sym * 9, -82 + Math.abs(cs.sym) * 4);
+      ctx.bezierCurveTo(
+        cs.sym * 108, -66,
+        cs.sym * 146, 4,
+        cs.sym * 92, 72
+      );
+      ctx.stroke();
+
+      // 1本目の天使の輪も毛筋に沿った自然な艶として描く
+      if (halo1Alpha > 0.02 && idx % 2 === 0 && Math.abs(cs.sym) < 0.86) {
+        const hy = -18 + cs.sym * cs.sym * 18;
+        const hx = cs.sym * 112;
+        ctx.strokeStyle = rgbStr(pal.sheenCol, halo1Alpha * (1 - Math.abs(cs.sym) * 0.55));
+        ctx.lineWidth = cs.width * 1.45;
+        ctx.beginPath();
+        ctx.moveTo(hx - cs.sym * 6, hy - 8);
+        ctx.lineTo(hx + cs.sym * 6, hy + 9);
+        ctx.stroke();
+      }
+    });
+
+    ctx.restore();
+  }
+
+  // ============================================================================
+  // 4. 単一房の描画（C字フックや正円の影、鳥かご状の縦棒を完全排除した「先細りの繊維の束」）
+  //    さらに解放された房の毛先は途切れず画面下端で横へ流れ着き、「垂れた毛先の山」を直接形成する！
+  // ============================================================================
+  function buildTuftSublockControlPoints(tuft, sublock, straightness, fanMix, headShiftX, hairLagY) {
+    const rx = tuft.rootX + headShiftX * 0.8 + sublock.su * 4.5;
+    const ry = tuft.rootY + hairLagY * 0.45;
+
+    const pts = [];
+    pts.push({ x: rx, y: ry });
+
+    const kTop = tuft.knots[KNOTS_PER_TUFT - 1];
+    pts.push({
+      x: lerp(rx, kTop.x, 0.52) + sublock.su * lerp(7, 3.5, straightness),
+      y: lerp(ry, kTop.y, 0.50)
+    });
+
+    // 5個の結び目ノードを通過しながら、絡んでいる箇所(kt > 0)では3本のサブ毛束が互いにS字に編み重なって交差する！
+    for (let k = KNOTS_PER_TUFT - 1; k >= 0; k--) {
+      const kn = tuft.knots[k];
+      const kt = clamp(kn.tangle, 0, 1.12);
+      const braidPhase = sublock.phaseOffset + k * 2.05 + kn.retanglePulse * 2.2;
+
+      // 結び目の中心では繊維束がキュッと引き絞られて交差し、結び目と結び目の間で重力方向にふっくらうねる
+      const pinchX = Math.sin(braidPhase) * (13 * kt) + sublock.su * lerp(3.2, 6.5, kt);
+      const pinchY = Math.cos(braidPhase) * (7 * kt);
+      pts.push({ x: kn.x + pinchX, y: kn.y + pinchY });
+
+      if (k > 0 && kt > 0.06) {
+        const knNext = tuft.knots[k - 1];
+        const midT = (kt + clamp(knNext.tangle, 0, 1.12)) * 0.5;
+        // 3本のサブ毛束が異なる方向へ柔らかく膨らんで絡み合う（C字円弧パーツなしで高密度な結び目塊になる）
+        const weaveWave = Math.sin(braidPhase + 1.35) * (kn.braidSpread * 1.45 * midT)
+          + kn.braidSign * (24 * midT) * (1 + kn.retanglePulse * 0.3);
+        const sagY = Math.abs(weaveWave) * 0.22; // 重力に沿って下へたわむ
+        pts.push({
+          x: (kn.x + knNext.x) * 0.5 + weaveWave,
+          y: (kn.y + knNext.y) * 0.5 + sagY
+        });
+      }
+    }
+
+    // 毛先区間：
+    // もつれている時は塊の下で先細りの柔らかな毛先として揺れ、
+    // ほどけると腰下までしなやかに伸びて画面下の山の表面に沿って横へ流れ着き、先細りの先端へ消える！
+    const kTip = tuft.knots[0];
+    const idleTailSway = Math.sin(World.breezePhase * 1.5 + tuft.naturalWavePhase + sublock.su) * 6.5;
+
+    const tangledTipMidX = kTip.x + tuft.tangledTailCurl * 0.55 + sublock.su * 7 + idleTailSway * 0.6;
+    const tangledTipMidY = kTip.y + tuft.tangledTailLen * 0.55;
+    const tangledTipEndX = kTip.x + tuft.tangledTailCurl + sublock.su * 4 + idleTailSway;
+    const tangledTipEndY = kTip.y + tuft.tangledTailLen;
+
+    const colBaseX = lerp(
+      CENTER_X + tuft.drapeSlot * (NORMAL_HAIR_W * 0.52),
+      CENTER_X + clamp(tuft.drapeSlot, -1, 1) * (FINALE_HAIR_W * 0.47),
+      fanMix
+    ) + tuft.naturalCurveBias;
+
+    const breezeLow = World.completed
+      ? Math.sin(World.breezePhase * 1.45 + tuft.drapeSlot * 2.0) * 18
+      : idleTailSway * 1.15;
+
+    const freeAnkleX = colBaseX + breezeLow + sublock.su * 3.5 - (tuft.liberated ? tuft.drapeSlot * 24 * World.globalPullFactor : 0);
+    const sweepDir = tuft.drapeSlot > 0.20 ? -1 : (tuft.drapeSlot < -0.20 ? 1 : (tuft.id % 2 === 0 ? 1 : -1));
+
+    // ほどけた順番に応じて下層から上層へ自然に積み重なる高さ比率
+    const orderLayer = tuft.liberationOrderIdx >= 0
+      ? clamp((tuft.liberationOrderIdx + 1) / TUFT_COUNT, 0.15, 0.98)
+      : 0.65;
+
+    const touchSurfY = LOGICAL_H - 5 - getMoundHeightAt(clamp(freeAnkleX, CENTER_X - 438, CENTER_X + 438)) * orderLayer;
+    const sweepMidX = clamp(freeAnkleX + sweepDir * (95 + sublock.su * 16), CENTER_X - 435, CENTER_X + 435);
+    const sweepMidY = LOGICAL_H - 4 - getMoundHeightAt(sweepMidX) * (orderLayer * 0.92);
+    const sweepTipX = clamp(freeAnkleX + sweepDir * (205 + sublock.su * 26), CENTER_X - 442, CENTER_X + 442);
+    const sweepTipY = LOGICAL_H - 3 - getMoundHeightAt(sweepTipX) * (orderLayer * 0.62);
+
+    pts.push({
+      x: lerp(tangledTipMidX, freeAnkleX, straightness),
+      y: lerp(tangledTipMidY, Math.min(LOGICAL_H - 12, touchSurfY - 18), straightness)
+    });
+
+    if (straightness > 0.15) {
+      const flowMix = smoothstep(0.15, 1.0, straightness);
+      pts.push({
+        x: lerp(tangledTipEndX, sweepMidX, flowMix),
+        y: lerp(tangledTipEndY, sweepMidY, flowMix)
+      });
+      pts.push({
+        x: lerp(tangledTipEndX, sweepTipX, flowMix),
+        y: lerp(tangledTipEndY, sweepTipY, flowMix)
+      });
+    } else {
+      pts.push({ x: tangledTipEndX, y: tangledTipEndY });
+    }
+
+    return pts;
+  }
+
+  function drawSingleTuft(tuft, pal, occluded) {
+    const dMix = smoothstep(0, 1, tuft.drapeProgress);
+    const untangleMix = clamp(1 - tuft.tangle, 0, 1);
+    const straightness = clamp(Math.max(dMix, untangleMix * 0.85), 0, 1);
+
+    const headShiftX = Math.sin(World.headTilt) * 16;
+    const hairLagY = World.hairBreathLag;
+    const fanMix = World.completed ? smoothstep(0, 1.1, World.elapsed - World.completeTime) : 0;
+
+    const layerFactor = (4 - tuft.layer) / 3;
+    let baseLockCol = lerpColor(pal.tuftDark, pal.tuftMid, 0.32 + layerFactor * 0.68);
+    if (!occluded && !tuft.liberated) {
+      baseLockCol = lerpColor(baseLockCol, pal.tuftBright, 0.36 + tuft.coverHintPulse * 0.32);
+    } else if (occluded) {
+      baseLockCol = lerpColor(baseLockCol, pal.tuftDark, 0.45);
+    }
+    // ほどけると硬い縦棒ではなく、地毛と調和しつつ艶のある柔らかいショコラブラウン束へ馴染む
+    baseLockCol = lerpColor(baseLockCol, pal.sleekMid, straightness * 0.82);
+
+    // ------------------------------------------------------------------------
+    // 1. 3本の先細り（テーパー）繊維サブ束を描画
+    //    正円の影は描かず、各毛束自身の曲線に沿った柔らかいセルフシャドウを落として立体塊を作る！
+    // ------------------------------------------------------------------------
+    const wRoot = lerp(11, 8.5, straightness);
+    const wMid = lerp(tuft.baseW * 0.78, 13.5, straightness);
+    const wTip = 0.7; // 毛先は必ず繊細に先細りして消える（太い丸管にならない！）
+
+    const sampledSublocks = [];
+    for (let s = 0; s < SUBLOCKS_PER_TUFT; s++) {
+      const sl = tuft.sublocks[s];
+      const ctrl = buildTuftSublockControlPoints(tuft, sl, straightness, fanMix, headShiftX, hairLagY);
+      sampledSublocks.push(sampleSmoothCurve(ctrl, 3));
+    }
+
+    // まず毛束自身の形に沿った柔らかい落ち影（正円図形ゼロ！）
+    const shadowAlpha = lerp(occluded ? 0.30 : 0.42, 0.22, straightness);
+    ctx.fillStyle = `rgba(18, 12, 18, ${shadowAlpha.toFixed(3)})`;
+    for (let s = 0; s < SUBLOCKS_PER_TUFT; s++) {
+      const sl = tuft.sublocks[s];
+      fillTaperedHairLock(
+        sampledSublocks[s],
+        wRoot * sl.widthScale,
+        wMid * sl.widthScale,
+        wTip,
+        2.0,
+        5.5
+      );
+    }
+
+    // 3本の先細りサブ毛束の本体塗り（太い外枠線を廃止し、繊維の明度差で重なりを表現）
+    for (let s = 0; s < SUBLOCKS_PER_TUFT; s++) {
+      const sl = tuft.sublocks[s];
+      let slCol = sl.shadeOffset >= 0
+        ? lerpColor(baseLockCol, straightness > 0.6 ? pal.sleekBright : pal.tuftBright, sl.shadeOffset * 1.1)
+        : lerpColor(baseLockCol, pal.tuftShadow, -sl.shadeOffset * 0.95);
+      ctx.fillStyle = rgbStr(slCol, occluded ? 0.90 : 0.95);
+      fillTaperedHairLock(
+        sampledSublocks[s],
+        wRoot * sl.widthScale,
+        wMid * sl.widthScale,
+        wTip
+      );
+    }
+
+    // 0.8秒以上のじんわり緩和グロー、再絡みパルス、根元詰まりヒント（すべて柔らかな光表現）
+    if (!tuft.liberated) {
+      for (let k = 0; k < KNOTS_PER_TUFT; k++) {
+        const kn = tuft.knots[k];
+        if (kn.softenedGlow > 0.02) {
+          const gg = ctx.createRadialGradient(kn.x, kn.y, 2, kn.x, kn.y, 34);
+          gg.addColorStop(0, rgbStr(pal.sheenCol, kn.softenedGlow * 0.58));
+          gg.addColorStop(1, rgbStr(pal.sheenCol, 0));
+          ctx.fillStyle = gg;
+          ctx.beginPath();
+          ctx.arc(kn.x, kn.y, 34, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (kn.retanglePulse > 0.05) {
+          const rg = ctx.createRadialGradient(kn.x, kn.y, 2, kn.x, kn.y, 28);
+          rg.addColorStop(0, rgbStr(pal.sheenCol, kn.retanglePulse * 0.45));
+          rg.addColorStop(1, rgbStr(pal.sheenCol, 0));
+          ctx.fillStyle = rg;
+          ctx.beginPath();
+          ctx.arc(kn.x, kn.y, 28, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    if (tuft.jamHighlightTimer > 0 && tuft.jamHighlightKnot >= 0) {
+      const hk = tuft.knots[tuft.jamHighlightKnot];
+      const pulse = Math.sin(tuft.jamHighlightTimer * Math.PI * 5) * 0.5 + 0.5;
+      const jg = ctx.createRadialGradient(hk.x, hk.y, 3, hk.x, hk.y, 26 + pulse * 8);
+      jg.addColorStop(0, rgbStr([255, 240, 180], 0.55 * clamp(tuft.jamHighlightTimer, 0, 1)));
+      jg.addColorStop(1, 'rgba(255, 240, 180, 0)');
+      ctx.fillStyle = jg;
+      ctx.beginPath();
+      ctx.arc(hk.x, hk.y, 26 + pulse * 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // ------------------------------------------------------------------------
+    // 2. 12本の個別毛筋ファイバー（根元〜中腹から毛先に向かって繊細に細くなり、裾の山まで連続する繊維！）
+    // ------------------------------------------------------------------------
+    const rx = tuft.rootX + headShiftX * 0.8;
+    const ry = tuft.rootY + hairLagY * 0.45;
+    const kTop = tuft.knots[KNOTS_PER_TUFT - 1];
+    const kTip = tuft.knots[0];
+
+    const colBaseX = lerp(
+      CENTER_X + tuft.drapeSlot * (NORMAL_HAIR_W * 0.52),
+      CENTER_X + clamp(tuft.drapeSlot, -1, 1) * (FINALE_HAIR_W * 0.47),
+      fanMix
+    ) + tuft.naturalCurveBias;
+
+    const idleTailSway = Math.sin(World.breezePhase * 1.5 + tuft.naturalWavePhase) * 6.5;
+    const breezeLow = World.completed
+      ? Math.sin(World.breezePhase * 1.45 + tuft.drapeSlot * 2.0) * 18
+      : idleTailSway * 1.15;
+    const freeAnkleX = colBaseX + breezeLow - (tuft.liberated ? tuft.drapeSlot * 24 * World.globalPullFactor : 0);
+
+    const orderLayer = tuft.liberationOrderIdx >= 0
+      ? clamp((tuft.liberationOrderIdx + 1) / TUFT_COUNT, 0.15, 0.98)
+      : 0.65;
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (let f = 0; f < FIBERS_PER_TUFT; f++) {
+      const fib = tuft.fibers[f];
+
+      let fCol = fib.brightness >= 0
+        ? lerpColor(baseLockCol, straightness > 0.6 ? pal.sleekBright : pal.tuftBright, fib.brightness * 0.68)
+        : lerpColor(baseLockCol, pal.tuftShadow, -fib.brightness * 0.52);
+
+      if (!occluded && f >= FIBERS_PER_TUFT - 3) {
+        const rim = 0.28 + pal.m12 * 0.34 + dMix * 0.26;
+        fCol = lerpColor(fCol, pal.sheenCol, clamp(rim, 0, 0.72));
+      }
+
+      const upperPts = [];
+      upperPts.push({ x: rx + fib.fu * 5, y: ry });
+      upperPts.push({
+        x: lerp(rx, kTop.x, 0.52) + fib.fu * lerp(9, 4.5, straightness),
+        y: lerp(ry, kTop.y, 0.50)
+      });
+
+      for (let k = KNOTS_PER_TUFT - 1; k >= 0; k--) {
+        const kn = tuft.knots[k];
+        const kt = clamp(kn.tangle, 0, 1.12);
+        const twistA = fib.phase + k * fib.twistFreq + kn.retanglePulse * 2.3;
+        const spreadX = Math.sin(twistA) * (20 * kt) + fib.fu * lerp(4.2, 11.0, clamp(kt, 0, 1));
+        const spreadY = Math.cos(twistA * 1.2) * (11 * kt);
+
+        upperPts.push({ x: kn.x + spreadX, y: kn.y + spreadY });
+
+        if (k > 0 && kt > 0.06) {
+          const knNext = tuft.knots[k - 1];
+          const midT = (kt + clamp(knNext.tangle, 0, 1.12)) * 0.5;
+          const weave = Math.sin(twistA + 1.3) * (kn.braidSpread * 1.35 * midT) + kn.braidSign * (22 * midT);
+          upperPts.push({
+            x: (kn.x + knNext.x) * 0.5 + weave,
+            y: (kn.y + knNext.y) * 0.5 + Math.abs(weave) * 0.20
+          });
+        }
+      }
+
+      // 上〜中腹の毛筋描画
+      ctx.strokeStyle = rgbStr(fCol, occluded ? 0.74 : 0.88);
+      ctx.lineWidth = fib.rootStroke * lerp(1.0, 0.84, straightness);
+      ctx.beginPath();
+      traceSmoothSpline(upperPts);
+      ctx.stroke();
+
+      // 中腹下〜毛先（画面下に流れ着いて重なる先細りの繊細な先端区間）
+      const lastKnotPt = upperPts[upperPts.length - 1];
+      const tangledEndPt = {
+        x: kTip.x + tuft.tangledTailCurl + fib.fu * 8 + Math.sin(World.breezePhase * 1.6 + fib.phase) * 5.5,
+        y: kTip.y + tuft.tangledTailLen + (f % 3) * 7
+      };
+
+      const anklePt = {
+        x: freeAnkleX + fib.fu * 5.5,
+        y: Math.min(LOGICAL_H - 10, LOGICAL_H - 5 - getMoundHeightAt(clamp(freeAnkleX, CENTER_X - 438, CENTER_X + 438)) * orderLayer - 12)
+      };
+
+      const tailPts = [lastKnotPt];
+      tailPts.push({
+        x: lerp((lastKnotPt.x + tangledEndPt.x) * 0.5, anklePt.x, straightness),
+        y: lerp((lastKnotPt.y + tangledEndPt.y) * 0.5, anklePt.y, straightness)
+      });
+
+      if (straightness > 0.15) {
+        const flowMix = smoothstep(0.15, 1.0, straightness);
+        const sx1 = clamp(anklePt.x + fib.moundSweepDir * fib.moundSweepLen * 0.52, CENTER_X - 438, CENTER_X + 438);
+        const sy1 = LOGICAL_H - 4 - getMoundHeightAt(sx1) * (orderLayer * fib.moundLayerBias);
+        const sx2 = clamp(anklePt.x + fib.moundSweepDir * fib.moundSweepLen, CENTER_X - 442, CENTER_X + 442);
+        const sy2 = LOGICAL_H - 3 - getMoundHeightAt(sx2) * (orderLayer * fib.moundLayerBias * 0.65);
+
+        tailPts.push({
+          x: lerp(tangledEndPt.x, sx1, flowMix),
+          y: lerp(tangledEndPt.y, sy1, flowMix)
+        });
+        tailPts.push({
+          x: lerp(tangledEndPt.x, sx2, flowMix),
+          y: lerp(tangledEndPt.y, sy2, flowMix)
+        });
+      } else {
+        tailPts.push(tangledEndPt);
+      }
+
+      ctx.strokeStyle = rgbStr(fCol, occluded ? 0.68 : 0.84);
+      ctx.lineWidth = fib.tipStroke;
+      ctx.beginPath();
+      traceSmoothSpline(tailPts);
+      ctx.stroke();
+    }
+  }
+
+  // 一拍後の引き合い張力繊維演出
+  function drawTensionPullLines(pal) {
+    if (!World.activePullWave || World.globalPullFactor <= 0.03 || World.completed) return;
+    const alpha = World.globalPullFactor * 0.62;
+    const srcT = tufts[World.activePullWave.sourceTuftId];
+    const ox = srcT ? srcT.knots[2].x : CENTER_X;
+    const oy = srcT ? srcT.knots[2].y : (TANGLE_CENTER_Y + World.shrugOffset * 0.65);
+
+    ctx.save();
+    ctx.strokeStyle = rgbStr(pal.tuftBright, alpha);
+    ctx.lineWidth = 1.6;
+    World.activePullWave.targets.forEach(tgt => {
+      for (let k = 0; k < 3; k++) {
+        const kn = tgt.tuft.knots[k];
+        ctx.beginPath();
+        ctx.moveTo(ox, oy);
+        ctx.quadraticCurveTo(
+          (ox + kn.x) * 0.5,
+          (oy + kn.y) * 0.5 - 14 * World.globalPullFactor,
+          kn.x,
+          kn.y
+        );
+        ctx.stroke();
+      }
+    });
+    ctx.restore();
+  }
+
+  // ============================================================================
+  // 5. 画面下の蓄積レイヤー1: 垂れた毛先が流れ着いて重なった「ほどけた毛先の山」
+  //    木片や藁束のような太い黄土色丸太線を廃止し、上から流れ込んで寝そべる先細りシルク毛束の重なりで描く！
+  // ============================================================================
+  function drawFlowingHairTipsMound(pal) {
+    const p = World.moundProgress;
+    if (p <= 0.004) return;
+
+    const halfW = lerp(240, 444, Math.pow(p, 0.50));
+    const leftX = CENTER_X - halfW;
+    const rightX = CENTER_X + halfW;
+    const crestY = getMoundSurfaceY(CENTER_X);
+
+    ctx.save();
+
+    // 1. 硬い外枠線のない柔らかな毛先の重なり下地（上の髪のダークショコラ色とシームレスに繋がる）
+    const moundGrad = ctx.createLinearGradient(CENTER_X, crestY - 6, CENTER_X, LOGICAL_H);
+    moundGrad.addColorStop(0, rgbStr(pal.sleekMid, 0.82));
+    moundGrad.addColorStop(0.45, rgbStr(lerpColor(pal.sleekDark, pal.sleekMid, 0.55), 0.94));
+    moundGrad.addColorStop(1, rgbStr(pal.baseHairDark, 0.98));
+
+    ctx.fillStyle = moundGrad;
+    ctx.beginPath();
+    ctx.moveTo(leftX, LOGICAL_H + 8);
+    for (let x = leftX; x <= rightX; x += 12) {
+      ctx.lineTo(x, getMoundSurfaceY(x) + 2);
+    }
+    ctx.lineTo(rightX, LOGICAL_H + 8);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2. 上から降りてきて裾でJ字・S字に流れ着き、先細りの毛先となって重なるシルクドレープ束
+    const orderList = World.liberatedOrder;
+    const streamCount = Math.max(3, orderList.length > 0 ? orderList.length : Math.round(p * 12));
+
+    for (let idx = 0; idx < streamCount; idx++) {
+      const tuftRef = orderList[idx] !== undefined ? tufts[orderList[idx]] : tufts[idx % TUFT_COUNT];
+      const appear = tuftRef.liberated ? smoothstep(0, 1, tuftRef.drapeProgress) : clamp(p * 1.8, 0.25, 0.85);
+      if (appear <= 0.02) continue;
+
+      const layerRatio = clamp((idx + 0.7) / Math.max(streamCount, 2), 0.14, 0.98);
+      const fanMix = World.completed ? smoothstep(0, 1.1, World.elapsed - World.completeTime) : 0;
+
+      // この房が上から降りてくる実X位置からそのまま連続して裾へ流れ込む！
+      const dropX = lerp(
+        CENTER_X + tuftRef.drapeSlot * (NORMAL_HAIR_W * 0.52),
+        CENTER_X + clamp(tuftRef.drapeSlot, -1, 1) * (FINALE_HAIR_W * 0.47),
+        fanMix
+      ) + tuftRef.naturalCurveBias + Math.sin(World.breezePhase * 1.4 + tuftRef.naturalWavePhase) * 6;
+
+      const sweepDir = tuftRef.drapeSlot > 0.18 ? -1 : (tuftRef.drapeSlot < -0.18 ? 1 : (idx % 2 === 0 ? 1 : -1));
+      const sweepSpan = lerp(175, 290, (idx % 4) / 3) * Math.pow(p, 0.35);
+
+      const x0 = clamp(dropX, leftX + 18, rightX - 18);
+      const y0 = Math.min(LOGICAL_H - 18, LOGICAL_H - 4 - getMoundHeightAt(x0) * layerRatio - 52);
+
+      const x1 = clamp(x0 + sweepDir * 24, leftX + 14, rightX - 14);
+      const y1 = LOGICAL_H - 4 - getMoundHeightAt(x1) * layerRatio;
+
+      const x2 = clamp(x1 + sweepDir * sweepSpan * 0.52, leftX + 10, rightX - 10);
+      const y2 = LOGICAL_H - 4 - getMoundHeightAt(x2) * (layerRatio * 0.90) + Math.sin(idx * 2.1) * 4;
+
+      const x3 = clamp(x1 + sweepDir * sweepSpan, leftX + 6, rightX - 6);
+      const y3 = LOGICAL_H - 3 - getMoundHeightAt(x3) * (layerRatio * 0.52);
+
+      const flowPts = sampleSmoothCurve([
+        { x: x0, y: y0 },
+        { x: x1, y: y1 },
+        { x: x2, y: y2 },
+        { x: x3, y: y3 }
+      ], 4);
+
+      // 毛束の下側の柔らかい重なり影
+      ctx.fillStyle = `rgba(18, 12, 18, ${(0.34 * appear).toFixed(3)})`;
+      fillTaperedHairLock(flowPts, 13, 17, 0.5, 0, 3.5);
+
+      // 上の髪と同質の艶ショコラブラウンの先細り毛先束
+      const lockCol = idx % 2 === 0
+        ? lerpColor(pal.sleekDark, pal.sleekMid, 0.78)
+        : lerpColor(pal.sleekMid, pal.sleekBright, 0.45);
+      ctx.fillStyle = rgbStr(lockCol, 0.92 * appear);
+      fillTaperedHairLock(flowPts, 12, 16, 0.4);
+
+      // 流れ着いた毛束の上を走る極細のシルク繊維ライン（藁ではなく髪の毛の繊細な毛流れ）
+      ctx.lineCap = 'round';
+      for (let s = -2; s <= 2; s++) {
+        const isHighlight = (s === 0);
+        ctx.strokeStyle = isHighlight
+          ? rgbStr(lerpColor(pal.sleekBright, pal.sheenCol, 0.35), 0.46 * appear)
+          : rgbStr(lerpColor(lockCol, pal.sleekBright, 0.32), 0.62 * appear);
+        ctx.lineWidth = isHighlight ? 1.4 : 0.85;
+        ctx.beginPath();
+        ctx.moveTo(x0 + s * 2.1, y0);
+        ctx.bezierCurveTo(
+          x1 + s * 2.5, y1 + s * 1.1,
+          x2 + s * 1.8, y2 + s * 1.3,
+          x3 + sweepDir * Math.abs(s) * 6, y3 + s * 0.6
+        );
+        ctx.stroke();
+      }
+    }
+
+    // 3. 降り積もった光の粒が山の曲面に落とす柔らかな陽だまり照り返し（四角い fillRect ではなく山の輪郭でクリップ）
+    if (lightParticles.length > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(leftX, LOGICAL_H + 8);
+      for (let x = leftX; x <= rightX; x += 14) {
+        ctx.lineTo(x, getMoundSurfaceY(x));
+      }
+      ctx.lineTo(rightX, LOGICAL_H + 8);
+      ctx.closePath();
+      ctx.clip();
+
+      const glowA = clamp(lightParticles.length / 70, 0, 1) * 0.28;
+      const gg = ctx.createRadialGradient(CENTER_X, LOGICAL_H - 45, 16, CENTER_X, LOGICAL_H - 45, halfW * 0.95);
+      gg.addColorStop(0, rgbStr([255, 238, 178], glowA));
+      gg.addColorStop(0.65, rgbStr([255, 218, 138], glowA * 0.42));
+      gg.addColorStop(1, 'rgba(255, 215, 130, 0)');
+      ctx.fillStyle = gg;
+      ctx.fillRect(leftX, crestY - 20, halfW * 2, LOGICAL_H - crestY + 30);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  // ============================================================================
+  // 6. 画面下の蓄積レイヤー2: クシから抜けた木製の歯
+  //    暗いショコラ色の髪の山や床面と明確に区別できる「明るい白木・黄楊（つげ）色」とクシ歯特有の硬質テーパー輪郭
+  // ============================================================================
+  function drawFallenTeeth() {
+    if (fallenTeeth.length === 0) return;
+    ctx.save();
+    for (let i = 0; i < fallenTeeth.length; i++) {
+      const ft = fallenTeeth[i];
+
+      if (!ft.settled && Math.hypot(ft.x - ft.prevX, ft.y - ft.prevY) > 2) {
+        ctx.strokeStyle = 'rgba(255, 242, 206, 0.35)';
+        ctx.lineWidth = 4.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ft.x - ft.vx * 0.03, ft.y - ft.vy * 0.03);
+        ctx.lineTo(ft.x, ft.y);
+        ctx.stroke();
+      }
+
+      ctx.save();
+      ctx.translate(ft.x, ft.y);
+      ctx.rotate(ft.angle);
+
+      const halfL = ft.length * 0.5;
+
+      // くっきりした接地ドロップシャドウ
+      ctx.fillStyle = 'rgba(12, 8, 10, 0.52)';
+      ctx.beginPath();
+      ctx.ellipse(1.2, 3.2, halfL * 1.02, 3.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // クシの歯と一目で分かる明るい黄楊（つげ）木肌＋折れ口の段差ディテール
+      const tg = ctx.createLinearGradient(-halfL, -3.2, halfL, 3.2);
+      tg.addColorStop(0, '#fff9e8');   // パキッと折れた根元断面の明るい白木色
+      tg.addColorStop(0.18, '#f5d49c');
+      tg.addColorStop(0.75, '#dfae6c');
+      tg.addColorStop(1, '#c48d48');   // 丸く磨かれた歯先側
+
+      ctx.fillStyle = tg;
+      ctx.strokeStyle = '#5c3612';
+      ctx.lineWidth = 1.5;
+      ctx.lineJoin = 'round';
+
+      ctx.beginPath();
+      // 折れ口（微細な木の裂け段差）
+      ctx.moveTo(-halfL, -3.1);
+      ctx.lineTo(-halfL + 2.2, -1.0);
+      ctx.lineTo(-halfL - 0.8, 0.6);
+      ctx.lineTo(-halfL, 3.1);
+      // 歯先へ向かって真っ直ぐ細くなるクシ歯の硬質エッジ
+      ctx.lineTo(halfL - 3.0, 1.7);
+      ctx.quadraticCurveTo(halfL + 1.5, 0, halfL - 3.0, -1.7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 木目の細線と上面ツヤ（髪の繊維とも光の粒とも明確に異なる木製ソリッド質感）
+      ctx.strokeStyle = 'rgba(255, 253, 242, 0.82)';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(-halfL + 4, -1.3);
+      ctx.lineTo(halfL - 5, -0.7);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // ============================================================================
+  // 7. 画面下の蓄積レイヤー3: 髪の山の上に降り積もる陽だまりの光の粒
+  //    放置中も常時キラキラと瞬き、透き通る淡いレモンゴールドの発光＋十字スターフレアで判別できる
+  // ============================================================================
+  function drawLightParticles() {
+    if (lightParticles.length === 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (let i = 0; i < lightParticles.length; i++) {
+      const lp = lightParticles[i];
+      // 放置中も各粒が呼吸するように瞬き、周期のピークでキラリと十字フレアが立つ
+      const wave = 0.5 + 0.5 * Math.sin(lp.phase);
+      const twinklePeak = Math.pow(wave, 5);
+      const alphaScale = 0.48 + 0.52 * wave;
+      const r = lp.radius * (0.85 + 0.35 * wave + twinklePeak * 0.25);
+
+      if (!lp.settled) {
+        const tailGrad = ctx.createLinearGradient(lp.x, lp.y - 24, lp.x, lp.y);
+        tailGrad.addColorStop(0, 'rgba(255, 244, 190, 0)');
+        tailGrad.addColorStop(1, 'rgba(255, 250, 220, 0.52)');
+        ctx.strokeStyle = tailGrad;
+        ctx.lineWidth = r * 0.7;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(lp.prevX, lp.y - 22);
+        ctx.lineTo(lp.x, lp.y);
+        ctx.stroke();
+      }
+
+      // 透き通る陽だまりオーブ
+      const g = ctx.createRadialGradient(lp.x, lp.y, 0.3, lp.x, lp.y, r * 2.7);
+      g.addColorStop(0, `rgba(255, 255, 245, ${(0.95 * alphaScale).toFixed(3)})`);
+      g.addColorStop(0.35, `rgba(255, 238, 162, ${(0.68 * alphaScale).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(255, 205, 95, 0)');
+
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(lp.x, lp.y, r * 2.7, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 瞬きのピークで現れる繊細な十字きらめき（木片とは一目で違う「光の粒」の記号性）
+      if (twinklePeak > 0.22 || !lp.settled) {
+        const flareLen = r * (1.5 + twinklePeak * 1.9);
+        ctx.strokeStyle = `rgba(255, 255, 242, ${(0.75 * Math.max(twinklePeak, 0.35)).toFixed(3)})`;
+        ctx.lineWidth = 1.05;
+        ctx.beginPath();
+        ctx.moveTo(lp.x - flareLen, lp.y);
+        ctx.lineTo(lp.x + flareLen, lp.y);
+        ctx.moveTo(lp.x, lp.y - flareLen);
+        ctx.lineTo(lp.x, lp.y + flareLen);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // 直径34pxの小さな五芒星の髪飾り
+  function drawStarHairpin() {
+    const alpha = StarHairpin.falling || StarHairpin.landed ? 1 : StarHairpin.peekAlpha;
+    if (alpha <= 0.01) return;
+
+    ctx.save();
+    ctx.translate(StarHairpin.x, StarHairpin.y);
+    ctx.rotate(StarHairpin.angle);
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+
+    const outerR = STAR_RADIUS;
+    const innerR = STAR_RADIUS * 0.46;
+
+    const twinkle = StarHairpin.landed
+      ? Math.pow(Math.max(0, Math.sin(StarHairpin.twinklePhase * 2.3)), 6)
+      : Math.pow(Math.max(0, Math.sin(World.elapsed * 2.8)), 8) * 0.6;
+
+    if (twinkle > 0.02 || StarHairpin.falling) {
+      const haloR = outerR * (1.8 + twinkle * 1.15);
+      const hg = ctx.createRadialGradient(0, 0, 2, 0, 0, haloR);
+      hg.addColorStop(0, `rgba(255, 250, 212, ${(0.55 + twinkle * 0.45).toFixed(3)})`);
+      hg.addColorStop(1, 'rgba(255, 230, 145, 0)');
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const starGrad = ctx.createLinearGradient(-outerR, -outerR, outerR, outerR);
+    starGrad.addColorStop(0, '#fff5c0');
+    starGrad.addColorStop(0.45, '#f4c756');
+    starGrad.addColorStop(1, '#c48a24');
+
+    ctx.fillStyle = starGrad;
+    ctx.strokeStyle = '#7d520e';
+    ctx.lineWidth = 1.4;
+    ctx.lineJoin = 'round';
+
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const a = -Math.PI * 0.5 + (i * Math.PI) / 5;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255, 253, 236, 0.78)';
+    ctx.beginPath();
+    ctx.arc(-2.2, -2.5, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (twinkle > 0.14) {
+      ctx.strokeStyle = `rgba(255, 254, 240, ${(twinkle * 0.9).toFixed(3)})`;
+      ctx.lineWidth = 1.8;
+      const ray = outerR * (1.0 + twinkle * 0.9);
+      ctx.beginPath();
+      ctx.moveTo(-ray, 0);
+      ctx.lineTo(ray, 0);
+      ctx.moveTo(0, -ray);
+      ctx.lineTo(0, ray);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // 木製のクシ（抜けた歯と同じ明るい黄楊・白木トーンに統一し、抜け落ちた歯との対応が一目で分かるようにする）
+  function drawWoodenComb(pal) {
+    ctx.save();
+    ctx.translate(Comb.x, Comb.y + Comb.deflectY);
+    ctx.rotate(Comb.angle);
+
+    const halfW = COMB_W * 0.5;
+    const spineTop = -COMB_SPINE_H * 0.5;
+    const spineBot = COMB_SPINE_H * 0.5;
+
+    ctx.fillStyle = 'rgba(20, 14, 14, 0.26)';
+    ctx.beginPath();
+    ctx.roundRect(-halfW + 3, spineTop + 5, COMB_W, COMB_SPINE_H + 4, [13, 13, 5, 5]);
+    ctx.fill();
+
+    for (let i = 0; i < COMB_TEETH_COUNT; i++) {
+      const tooth = Comb.teeth[i];
+      const tx = tooth.localX;
+
+      if (tooth.broken) {
+        ctx.fillStyle = '#fff6e2';
+        ctx.strokeStyle = '#6e451b';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(tx - 1.8, spineBot - 1);
+        ctx.lineTo(tx + 0.2, spineBot + 2.6);
+        ctx.lineTo(tx + 1.8, spineBot - 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        continue;
+      }
+
+      const tipX = tx + tooth.bendX;
+      const tipY = spineBot + COMB_TOOTH_LEN + tooth.bendY;
+      const isOuter = (i === 0 || i === COMB_TEETH_COUNT - 1);
+      const rootHalf = isOuter ? 2.7 : 1.9;
+      const tipHalf = isOuter ? 1.5 : 1.0;
+
+      const tg = ctx.createLinearGradient(tx - rootHalf, spineBot, tx + rootHalf, tipY);
+      tg.addColorStop(0, '#f0cc92');
+      tg.addColorStop(0.55, '#dca968');
+      tg.addColorStop(1, '#ba8342');
+
+      ctx.fillStyle = tg;
+      ctx.strokeStyle = 'rgba(90, 54, 20, 0.65)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(tx - rootHalf, spineBot - 2);
+      ctx.quadraticCurveTo(
+        tx - rootHalf * 0.8 + tooth.bendX * 0.35,
+        spineBot + COMB_TOOTH_LEN * 0.55,
+        tipX - tipHalf,
+        tipY - 1.5
+      );
+      ctx.quadraticCurveTo(tipX, tipY + 1.5, tipX + tipHalf, tipY - 1.5);
+      ctx.quadraticCurveTo(
+        tx + rootHalf * 0.8 + tooth.bendX * 0.35,
+        spineBot + COMB_TOOTH_LEN * 0.55,
+        tx + rootHalf,
+        spineBot - 2
+      );
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    if (Comb.engagedTuftId !== -1 && !World.completed) {
+      const et = tufts[Comb.engagedTuftId];
+      if (et) {
+        ctx.strokeStyle = rgbStr(pal.tuftBright, 0.82);
+        ctx.lineWidth = 1.9;
+        for (let i = 1; i < COMB_TEETH_COUNT - 1; i += 2) {
+          const tooth = Comb.teeth[i];
+          if (tooth.broken) continue;
+          const worldTX = Comb.x + tooth.localX;
+          if (Math.abs(worldTX - et.coreX) < 64) {
+            ctx.beginPath();
+            ctx.moveTo(tooth.localX - 2.0, spineBot + 14);
+            ctx.quadraticCurveTo(tooth.localX + tooth.bendX * 0.5, spineBot + 32, tooth.localX + 1.6, spineBot + 50);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+
+    const spineGrad = ctx.createLinearGradient(0, spineTop - 3, 0, spineBot + 2);
+    spineGrad.addColorStop(0, '#fae0b4');
+    spineGrad.addColorStop(0.38, '#e6b878');
+    spineGrad.addColorStop(0.85, '#c6904e');
+    spineGrad.addColorStop(1, '#9b6830');
+
+    ctx.fillStyle = spineGrad;
+    ctx.strokeStyle = '#6b4218';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-halfW, spineBot);
+    ctx.lineTo(-halfW, spineTop + 10);
+    ctx.quadraticCurveTo(-halfW, spineTop + 1, -halfW + 14, spineTop);
+    ctx.quadraticCurveTo(0, spineTop - 4.5, halfW - 14, spineTop);
+    ctx.quadraticCurveTo(halfW, spineTop + 1, halfW, spineTop + 10);
+    ctx.lineTo(halfW, spineBot);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(116, 70, 28, 0.22)';
+    ctx.lineWidth = 1.1;
+    for (let g = -2; g <= 2; g++) {
+      ctx.beginPath();
+      ctx.moveTo(-halfW - 10, g * 4.5 + 2);
+      ctx.bezierCurveTo(-40, g * 4.5 - 4, 45, g * 4.5 + 5, halfW + 10, g * 4.5 - 1);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(255, 251, 234, 0.72)';
+    ctx.lineWidth = 2.0;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-halfW + 16, spineTop + 1.8);
+    ctx.quadraticCurveTo(0, spineTop - 2.6, halfW - 16, spineTop + 1.8);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // ============================================================================
+  // メインレンダリングパイプライン
+  // ============================================================================
+  function renderScene() {
+    ctx.save();
+    ctx.setTransform(dpr * viewScale, 0, 0, dpr * viewScale, dpr * viewOffsetX, dpr * viewOffsetY);
+
+    const pal = computePalette();
+
+    // 1. 室内の朝の光（水平半透明帯なし）
+    drawRoomBackground(pal);
+
+    // 2. 後ろ姿の子（首とうなじの肌が見え、肩が柔らかく、腕が棒状に切れない自然な長袖後ろ姿）
+    drawChildFigureAndHead(pal);
+
+    // 3. 自然な束感と揺らぎを持つ地毛180本 と 頭頂〜後頭部の立体ヘア（繊維に沿った天使の輪）
+    drawCrownAndOrganicBaseHair(pal);
+
+    // 4. ほどけて自然な間隔と揺らぎで垂れ下がり、画面下の山へ流れ込む先細り毛束
+    for (let layer = 4; layer >= 1; layer--) {
+      for (let i = 0; i < TUFT_COUNT; i++) {
+        const t = tufts[i];
+        if (t.layer === layer && t.liberated) {
+          drawSingleTuft(t, pal, false);
+        }
+      }
+    }
+
+    // 5. 画面下に垂れた毛先が流れ着いて幾重にも重なった「ほどけた毛先の山」
+    drawFlowingHairTipsMound(pal);
+
+    // 6. 最奥・第4層の裏側に潜む小さな星の髪飾り
+    if (!StarHairpin.falling && !StarHairpin.landed) {
+      drawStarHairpin();
+    }
+
+    // 7. 未解放のもつれ毛束（正円の影やC字フック管を廃し、先細り繊維サブ束の編み重なりで描画）
+    for (let layer = 4; layer >= 1; layer--) {
+      for (let i = 0; i < TUFT_COUNT; i++) {
+        const t = tufts[i];
+        if (t.layer === layer && !t.liberated) {
+          drawSingleTuft(t, pal, isTuftOccluded(t));
+        }
+      }
+      if (layer === 4 && !StarHairpin.falling && !StarHairpin.landed && StarHairpin.peekAlpha > 0.12) {
+        ctx.save();
+        ctx.globalAlpha = StarHairpin.peekAlpha * 0.72;
+        drawStarHairpin();
+        ctx.restore();
+      }
+    }
+
+    // 8. 一拍後の引き合い張力繊維演出
+    drawTensionPullLines(pal);
+
+    // 9. 髪の山の上に降り積もって常時瞬く「陽だまりの光の粒」と、明るい白木色で判別できる「抜けたクシの歯」
+    drawLightParticles();
+    drawFallenTeeth();
+
+    // 10. 落下中・着地後の星の髪飾り
+    if (StarHairpin.falling || StarHairpin.landed) {
+      drawStarHairpin();
+    }
+
+    // 11. 毛先側の手前の房のそばから始まる温かみのある木製のクシ（1本）
+    drawWoodenComb(pal);
+
+    // 12. 絵本の微細な紙目オーバーレイ
+    if (!grainPattern) {
+      grainPattern = ctx.createPattern(grainCanvas, 'repeat');
+    }
+    if (grainPattern) {
+      ctx.fillStyle = grainPattern;
+      ctx.fillRect(-600, -600, LOGICAL_W + 1200, LOGICAL_H + 1200);
+    }
+
+    ctx.restore();
+  }
+
+  // ============================================================================
+  // メインループ
+  // ============================================================================
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = clamp((now - lastTime) / 1000, 0.001, 0.05);
+    lastTime = now;
+    updateSimulation(dt);
+    renderScene();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
