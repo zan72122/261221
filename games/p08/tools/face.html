@@ -1,0 +1,75 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#223;overflow:hidden}canvas{display:block}</style></head>
+<body><canvas id="c"></canvas>
+<script type="module">
+// 顔の確認用ページ（開発用）: ?q=0.6&views=front,q34,side&blink=0&smile=0&open=0&dist=0.5&hair=1
+import { THREE, U } from '../src/gl.js';
+import { Post } from '../src/post.js';
+import { buildFace, buildLashesAndBrows } from '../src/face.js';
+const qs = new URLSearchParams(location.search);
+const num = (k, d) => (qs.has(k) ? +qs.get(k) : d);
+const W = innerWidth, H = innerHeight;
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1); renderer.setSize(W, H);
+const views = (qs.get('views') || 'front,q34,side').split(',');
+const cellW = Math.floor(W / views.length);
+const post = new Post(renderer, { width: cellW, height: H, samples: 4 });
+post.vignette = 0.0; post.bloomGain = 0.25;
+const scene = new THREE.Scene();
+const bg = new THREE.Mesh(new THREE.SphereGeometry(5, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.10, 0.11, 0.16), side: THREE.BackSide }));
+scene.add(bg);
+const t0 = performance.now();
+const face = buildFace(num('q', 0.6));
+buildLashesAndBrows(face);
+console.log('face build ms', (performance.now() - t0).toFixed(0), 'verts', face.data.NVERT);
+scene.add(face.mesh, face.headGroup);
+let hairMod = null;
+if (num('hair', 0)) { hairMod = await import('../src/hair.js'); hairMod.buildHair(face, scene); }
+// 光: 主光（左上前）＋補助の点光源
+const light = qs.get('light') || 'studio';
+if (light === 'studio') {
+  U.uWinDir.value.set(-0.45, 0.55, 0.70).normalize(); U.uWinCol.value.setRGB(1.25, 1.18, 1.08);
+  U.uPLPos.value[0].set(0.6, 0.1, 0.5); U.uPLCol.value[0].set(0.25, 0.30, 0.42, 1.0);
+  U.uPLPos.value[1].set(-0.2, 0.3, -0.6); U.uPLCol.value[1].set(0.5, 0.45, 0.4, 1.0);
+  U.uAmbTop.value.setRGB(0.20, 0.22, 0.27); U.uAmbBot.value.setRGB(0.13, 0.10, 0.09);
+} else { // 月明かりとろうそく（本番に近い）
+  U.uWinDir.value.set(0.5, 0.6, -0.62).normalize(); U.uWinCol.value.setRGB(0.55, 0.70, 1.1);
+  U.uPLPos.value[0].set(-0.5, 0.1, 0.6); U.uPLCol.value[0].set(1.5, 0.85, 0.42, 0.7);
+  U.uAmbTop.value.setRGB(0.08, 0.10, 0.18); U.uAmbBot.value.setRGB(0.07, 0.05, 0.045);
+}
+const cam = new THREE.PerspectiveCamera(num('fov', 26), cellW / H, 0.01, 20);
+const state = { blink: num('blink', 0), smile: num('smile', 0), open: num('open', 0), gx: num('gx', 0), gy: num('gy', 0), yaw: num('yaw', 0), pitch: num('pitch', 0), roll: num('roll', 0), t: 0 };
+window.state = state;
+const center = new THREE.Vector3(num('cx', 0), num('cy', -0.012), num('cz', 0));
+const dist = num('dist', 0.62);
+const VIEW = { front: [0, 0], q34: [0.62, 0.03], side: [1.5708, 0], q34r: [-0.62, 0.03], up: [0.35, -0.35], down: [0.3, 0.45], back: [2.6, 0.1], q15: [0.28, 0.0], top: [0.2, 1.0] };
+function render() {
+  face.FU.uBlinkL.value = face.FU.uBlinkR.value = state.blink;
+  face.FU.uSmile.value = state.smile; face.FU.uOpen.value = state.open;
+  face.FU.uGaze.value.set(state.gx, state.gy, 1).normalize();
+  // 頭の骨
+  const piv = new THREE.Vector3(0, -0.070, -0.010), pivN = new THREE.Vector3(0, -0.140, -0.028);
+  const e = new THREE.Euler(state.pitch, state.yaw, state.roll, 'YXZ');
+  const half = new THREE.Euler(state.pitch * 0.4, state.yaw * 0.4, state.roll * 0.4, 'YXZ');
+  const mN = new THREE.Matrix4().makeTranslation(pivN.x, pivN.y, pivN.z).multiply(new THREE.Matrix4().makeRotationFromEuler(half)).multiply(new THREE.Matrix4().makeTranslation(-pivN.x, -pivN.y, -pivN.z));
+  const rest = new THREE.Euler(state.pitch * 0.6, state.yaw * 0.6, state.roll * 0.6, 'YXZ');
+  const mH = mN.clone().multiply(new THREE.Matrix4().makeTranslation(piv.x, piv.y, piv.z)).multiply(new THREE.Matrix4().makeRotationFromEuler(rest)).multiply(new THREE.Matrix4().makeTranslation(-piv.x, -piv.y, -piv.z));
+  face.FU.uNeckM.value.copy(mN); face.FU.uHeadM.value.copy(mH);
+  face.headGroup.matrix.copy(mH); face.headGroup.matrixWorldNeedsUpdate = true;
+  if (hairMod && hairMod.updateHair) hairMod.updateHair(state.t, 0);
+  U.uTime.value = state.t;
+  renderer.setRenderTarget(null); renderer.setViewport(0, 0, W, H); renderer.setClearColor(0x000000, 1); renderer.clear();
+  views.forEach((v, i) => {
+    const [az, el] = VIEW[v] || [0, 0];
+    cam.position.set(center.x + dist * Math.sin(az) * Math.cos(el), center.y + dist * Math.sin(el), center.z + dist * Math.cos(az) * Math.cos(el));
+    cam.lookAt(center); cam.updateMatrixWorld();
+    post.outViewport = [i * cellW, 0, cellW, H];
+    post.render(scene, cam, state.t);
+  });
+}
+window.render = render;
+window.set = (o) => { Object.assign(state, o); render(); };
+render();
+window.__ready = true;
+</script></body></html>
