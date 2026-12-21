@@ -4,7 +4,7 @@ const sstep = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 
 export const BD = {
   shoulder: [0.128, -0.2190, -0.0300],   // 左肩の関節
   upperArm: 0.248, foreArm: 0.222, hand: 0.150,
-  rArm: [0.0335, 0.0285, 0.0215],        // 腕の半径（肩・ひじ・手首）
+  rArm: [0.0335, 0.0285, 0.0188],        // 腕の半径（肩・ひじ・手首）
   waistY: -0.4050,                       // スカートの付け根
   bodiceBottom: -0.4400,
   skirtAxis: [0, -0.0240],               // スカートの中心 (x, z)

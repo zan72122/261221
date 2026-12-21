@@ -144,7 +144,7 @@ function bakeLashes() {
   let seed = 99;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   for (let side = -1; side <= 1; side += 2) {
-    const NU = 64;
+    const NU = 92;
     for (let i = 0; i < NU; i++) {
       const s = 0.07 + 0.95 * (i + rnd() * 0.6) / NU;
       const sc = Math.min(s, 1.0);
@@ -165,17 +165,17 @@ function bakeLashes() {
         pts.push([side * (root[0] + n[0] * fwd + sidew), root[1] + n[1] * fwd + up - 0.0002, root[2] + n[2] * fwd - sidew * 0.25]);
       }
       const T = Math.max(U - Lo, 0) * 0.94;
-      addHairTube(out, pts, 0.00026 + rnd() * 0.00010, 3, [rnd(), T, 0]);
+      addHairTube(out, pts, 0.00040 + rnd() * 0.00016, 3, [rnd(), T, 0]);
     }
     // 下まつ毛（目尻側に少しだけ）
-    const NL = 22;
+    const NL = 11;
     for (let i = 0; i < NL; i++) {
-      const sc = 0.42 + 0.55 * (i + rnd() * 0.6) / NL;
+      const sc = 0.60 + 0.38 * (i + rnd() * 0.6) / NL;
       const th = E.thIn + (E.thOut - E.thIn) * sc;
       const Lo = lidLower(sc), U = lidUpper(sc);
-      const root = eyePoint(th, Lo - 0.012, E.R + E.lidT * 0.9);
+      const root = eyePoint(th, Lo - 0.004, E.R + E.lidT * 0.9);
       const n = [root[0] - E.x, root[1] - E.y, root[2] - E.z]; const nl = Math.hypot(...n); n[0] /= nl; n[1] /= nl; n[2] /= nl;
-      const len = 0.0024 + rnd() * 0.0012, outw = (sc - 0.3) * 1.2;
+      const len = 0.0015 + rnd() * 0.0008, outw = (sc - 0.3) * 1.2;
       const pts = [];
       for (let k = 0; k <= 3; k++) { const u = k / 3; pts.push([side * (root[0] + n[0] * len * u * 0.8 + len * outw * 0.3 * u), root[1] + n[1] * len * u * 0.8 - len * 0.45 * u * u, root[2] + n[2] * len * u * 0.8]); }
       addHairTube(out, pts, 0.00022, 3, [rnd(), 0, Math.max(U - Lo, 0)]);

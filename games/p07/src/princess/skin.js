@@ -68,6 +68,11 @@ vec3 faceMorph(vec3 p){
   d += uFace2.y * gs(a, vec3(0.0135, 0.0190, 0.0860), vec3(0.0130)) * vec3(0.0, 0.0036, 0.0);                  // 眉頭上げ
   d += uFace2.z * gs(a, vec3(0.0200, -0.0670, 0.0800), vec3(0.012)) * vec3(-0.0032, -0.0008, 0.0012);          // 口すぼめ
   d += uFace2.z * gs(a, vec3(0.0, -0.0670, 0.0930), vec3(0.010, 0.008, 0.01)) * vec3(0.0, 0.0, 0.0014);
+  // 形の補正（参照イメージとの見比べ）: あごの横をふっくら、あご先を短く、頬を丸く
+  float mid = smoothstep(0.0, 0.014, a.x);
+  d += gs(a, vec3(0.0430, -0.0740, 0.0480), vec3(0.026, 0.024, 0.032)) * vec3(0.0050 * mid, 0.0008, 0.0022);
+  d += gs(a, vec3(0.0, -0.1030, 0.0700), vec3(0.030, 0.020, 0.030)) * vec3(0.0, 0.0036, -0.0008);
+  d += gs(a, vec3(0.0460, -0.0450, 0.0580), vec3(0.022)) * vec3(0.0014 * mid, 0.0, 0.0022);
   d.x *= sx;
   return p + d;
 }
@@ -85,6 +90,9 @@ void faceDeform(inout vec3 p, inout vec3 n, vec2 lid, float headW){
   vec3 m0 = faceMorph(p), m1 = faceMorph(p + t1*e), m2 = faceMorph(p + t2*e);
   n = normalize(cross(m1 - m0, m2 - m0));
   p = m0;
+  // 目の下のふくらみとくぼみの陰影をやわらげる（くまに見えないよう、法線を丸い頬の向きへ寄せる）
+  float uw = gs(vec3(abs(p.x), p.y, p.z), vec3(0.0320, -0.0300, 0.0740), vec3(0.0210, 0.0105, 0.0220));
+  n = normalize(mix(n, normalize(p - vec3(0.0, -0.0300, -0.0100)), 0.62 * uw));
   // 頭の回転（首は重みでねじる）
   vec4 q = normalize(mix(vec4(0.0, 0.0, 0.0, 1.0), uHeadQ, headW));
   p = uHeadPivot + qrot(q, (p - uHeadPivot) * mix(1.0, HEAD_S, headW)); n = qrot(q, n);
@@ -143,10 +151,10 @@ void main(){
   base *= 0.97 + 0.05 * n1;
   float blush = 0.0, lashLine = 0.0, shadow = 0.0, brow = 0.0, frk = 0.0, lipM = 0.0, nost = 0.0;
   if (uFaceMode > 0.5) {
-    blush = 0.62 * exp(-dot((a - vec3(0.0420, -0.0385, 0.0600)) / vec3(0.021, 0.016, 0.03), (a - vec3(0.0420, -0.0385, 0.0600)) / vec3(0.021, 0.016, 0.03)));
-    blush += 0.30 * exp(-dot((r - vec3(0.0, -0.0425, 0.103)) / 0.011, (r - vec3(0.0, -0.0425, 0.103)) / 0.011));   // 鼻先
-    blush += 0.20 * exp(-dot((r - vec3(0.0, -0.094, 0.075)) / 0.016, (r - vec3(0.0, -0.094, 0.075)) / 0.016));     // あご
-    blush += 0.35 * smoothstep(0.066, 0.080, a.x) * step(a.z, 0.03);                                                // 耳
+    blush = 0.92 * exp(-dot((a - vec3(0.0425, -0.0395, 0.0600)) / vec3(0.023, 0.018, 0.03), (a - vec3(0.0425, -0.0395, 0.0600)) / vec3(0.023, 0.018, 0.03)));
+    blush += 0.24 * exp(-dot((r - vec3(0.0, -0.0425, 0.103)) / 0.011, (r - vec3(0.0, -0.0425, 0.103)) / 0.011));   // 鼻先
+    blush += 0.16 * exp(-dot((r - vec3(0.0, -0.094, 0.075)) / 0.016, (r - vec3(0.0, -0.094, 0.075)) / 0.016));     // あご
+    blush += 0.28 * smoothstep(0.066, 0.080, a.x) * step(a.z, 0.03);                                                // 耳
     // そばかす
     vec2 fp = r.xy * 900.0; vec2 fi = floor(fp); float fh = hash3(vec3(fi, 3.0));
     vec2 fc = fi + 0.5 + (vec2(hash3(vec3(fi, 7.0)), hash3(vec3(fi, 11.0))) - 0.5) * 0.6;
@@ -159,7 +167,7 @@ void main(){
       float inS = smoothstep(-0.02, 0.06, s) * (1.0 - smoothstep(1.02, 1.12, s));
       float rad = 1.0 - smoothstep(EYE_R + 0.004, EYE_R + 0.009, ea.z);
       float dU = ea.y - U;
-      lashLine = (1.0 - smoothstep(0.035, 0.085, abs(dU - 0.02))) * inS * rad * (0.65 + 0.35 * smoothstep(0.1, 0.9, s));
+      lashLine = (1.0 - smoothstep(0.060, 0.135, abs(dU - 0.042))) * inS * rad * (0.70 + 0.30 * smoothstep(0.1, 0.9, s));
       // 目尻のはね上げ
       float wgx = (ea.x - TH_OUT - 0.05) / 0.06, wgy = (ea.y - PH_OUT - 0.035) / 0.035; float wing = exp(-wgx*wgx - wgy*wgy);
       lashLine = max(lashLine, wing * 0.8 * rad);
@@ -172,14 +180,14 @@ void main(){
     vec3 nd = (a - vec3(0.0042, -0.0468, 0.0880)) / vec3(0.0021, 0.0013, 0.0034);
     nost = exp(-dot(nd, nd));
   }
-  vec3 alb = mix(base, vec3(0.86, 0.36, 0.36), clamp(blush, 0.0, 1.0) * 0.40);
+  vec3 alb = mix(base, vec3(0.90, 0.36, 0.40), clamp(blush, 0.0, 1.0) * 0.50);
   alb = mix(alb, alb * vec3(0.95, 0.80, 0.80), shadow * 0.55);
   alb = mix(alb, vec3(0.50, 0.28, 0.18), frk);
-  vec3 lipCol = mix(vec3(0.80, 0.30, 0.32), vec3(0.70, 0.22, 0.26), smoothstep(-0.0672, -0.0655, r.y) * 0.5);
+  vec3 lipCol = mix(vec3(0.80, 0.255, 0.295), vec3(0.68, 0.185, 0.235), smoothstep(-0.0672, -0.0655, r.y) * 0.5);
   alb = mix(alb, lipCol, lipM * 0.92);
   alb = mix(alb, vec3(0.30, 0.17, 0.085), brow * 0.62);
   alb = mix(alb, vec3(0.30, 0.12, 0.09), nost * 0.80);
-  alb = mix(alb, vec3(0.085, 0.045, 0.035), clamp(lashLine, 0.0, 1.0) * 0.95);
+  alb = mix(alb, vec3(0.040, 0.020, 0.016), clamp(lashLine, 0.0, 1.0) * 0.97);
   // 微細な凹凸
   vec3 dn = vec3(vnoise(r*1500.0 + 3.1), vnoise(r*1500.0 + 7.7), vnoise(r*1500.0 + 13.3)) - 0.5;
   N = normalize(N + dn * 0.05 * (1.0 - lipM));
@@ -205,13 +213,16 @@ void main(){
   light += moon * clamp((nm + 0.3) / 1.3, 0.0, 1.0) * 0.9 * mix(0.5, 1.0, ao);
   // 稲光
   light += vec3(0.75, 0.85, 1.0) * uFlash * clamp((dot(N, uFlashDir) + 0.4) / 1.4, 0.0, 1.0) * 1.6;
+  // 髪がともって明るい時に肌が白く飛ばないよう、強い光だけなだらかに抑える（色とほお紅を残す）
+  float lmx = max(light.r, max(light.g, light.b));
+  light *= mix(1.0, 0.80, smoothstep(0.9, 2.4, lmx));
   vec3 col = alb * light;
   // 皮下の赤み（明暗の境目）
   float term = smoothstep(-0.25, 0.1, ndl) * (1.0 - smoothstep(0.1, 0.55, ndl));
   col += alb * key * term * vec3(0.16, 0.03, 0.01) * (1.0 - lipM);
   // --- つや
   float rough = mix(0.46, 0.25, lipM); rough = mix(rough, 0.32, uWet * 0.5);
-  float specW = mix(0.035, 0.11, lipM) * (1.0 + uWet * 0.8) * mix(0.4, 1.0, ao);
+  float specW = mix(0.035, 0.11, lipM) * (1.0 + uWet * 0.8) * mix(0.4, 1.0, ao) * (1.0 - 0.9 * clamp(lashLine, 0.0, 1.0));
   vec3 H = normalize(Lk + V); float nh = max(dot(N, H), 0.0);
   float fres = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
   col += key * ggx(nh, rough*rough) * specW * max(ndl, 0.0) * (0.6 + fres * 4.0);
@@ -221,6 +232,7 @@ void main(){
   float rim = pow(1.0 - max(dot(N, V), 0.0), 3.5);
   col += (uAmbSky * 2.2 + moon * 0.35 * max(nm + 0.4, 0.0) + vec3(0.75, 0.85, 1.0) * uFlash * 0.6) * rim * aoS * 0.55;
   col += HAIR_GLOW_COL * uHairGlow * rim * 0.10 * aoS;
+  col *= 1.0 - 0.70 * clamp(lashLine, 0.0, 1.0);   // まつ毛の生え際は明るい光でも濃く
   if (uDbg > 5.5) { col = uDbg < 6.5 ? alb : uDbg < 7.5 ? light * 0.5 : uDbg < 8.5 ? vec3(dif) : fract(vRest * 100.0); } else if (uDbg > 0.5) { col = uDbg < 1.5 ? vec3(ao) : uDbg < 2.5 ? vec3(thin) : uDbg < 3.5 ? vMask.www : uDbg < 4.5 ? N*0.5+0.5 : vec3(lashLine, shadow, brow); }
   gl_FragColor = vec4(col, 1.0);
 }
@@ -284,6 +296,7 @@ export function makeFaceHairMaterial(faceU, { color = [0.20, 0.11, 0.055], lash 
       ${GLSL_LIGHT_DECL}
       ${GLSL_LIGHT_FN}
       uniform vec3 uCol;
+      const float FILL_K = ${lash ? '0.30' : '0.80'};   // まつ毛は髪の光でも黒さを保つ
       varying vec3 vWPos; varying vec3 vWNor; varying vec3 vWTan; varying float vU; varying float vRnd;
       void main(){
         vec3 T = (vWTan * inversesqrt(max(dot(vWTan, vWTan), 1e-12))), V = normalize(cameraPosition - vWPos);
@@ -291,7 +304,7 @@ export function makeFaceHairMaterial(faceU, { color = [0.20, 0.11, 0.055], lash 
         float tl = dot(T, Lk); float dif = sqrt(max(1.0 - tl*tl, 0.0));
         vec3 H = normalize(Lk + V); float th = dot(T, H); float spec = pow(sqrt(max(1.0 - th*th, 0.0)), 60.0);
         vec3 alb = uCol * (0.8 + 0.5 * vRnd);
-        vec3 col = alb * (key * dif * 0.8 + hairFill(vWPos, (vWNor * inversesqrt(max(dot(vWNor, vWNor), 1e-12)))) * 0.8 + ambientIrr(vec3(0.0, 1.0, 0.0)) * 1.5 + uMoonCol * uMoonLocal * 0.4);
+        vec3 col = alb * (key * dif * 0.8 + hairFill(vWPos, (vWNor * inversesqrt(max(dot(vWNor, vWNor), 1e-12)))) * FILL_K + ambientIrr(vec3(0.0, 1.0, 0.0)) * 1.5 + uMoonCol * uMoonLocal * 0.4);
         col += key * spec * 0.05;
         gl_FragColor = vec4(col, 1.0);
       }`,

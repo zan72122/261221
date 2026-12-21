@@ -34,8 +34,8 @@ export function buildHead(bin, faceU) {
   out.skin.frustumCulled = false;
   out.vertexCount = h.n;
 
-  out.brows = new THREE.Mesh(tubeGeometry(bin.brows), makeFaceHairMaterial(faceU, { color: [0.21, 0.125, 0.06] }));
-  out.lashes = new THREE.Mesh(tubeGeometry(bin.lashes), makeFaceHairMaterial(faceU, { color: [0.05, 0.03, 0.025], lash: true }));
+  out.brows = new THREE.Mesh(tubeGeometry(bin.brows), makeFaceHairMaterial(faceU, { color: [0.15, 0.085, 0.040] }));
+  out.lashes = new THREE.Mesh(tubeGeometry(bin.lashes), makeFaceHairMaterial(faceU, { color: [0.026, 0.015, 0.012], lash: true }));
   out.brows.frustumCulled = false; out.lashes.frustumCulled = false;
 
   // 頭の剛体部分（眼球・髪・ティアラ）: headJoint は回転中心に置き、その子 headRigid を頭ローカル原点へ戻す

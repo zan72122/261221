@@ -223,16 +223,18 @@ export function bakeHair(file, log) {
   }
   log('overlay locks', nOver, 'total lock verts', L.pos.length / 3);
   // 後れ毛・浮き毛（細い筒）
-  const F = { pos: [], nor: [], tan: [], hu: [], idx: [] };
+  const F = { pos: [], nor: [], tan: [], hu: [], idx: [] }; let nFace = 0;
   for (let i = 0; i < 300; i++) {
     const s = cand[Math.floor(rnd() * cand.length)];
     const len = 0.05 + rnd() * 0.09, l0 = 0.0012 + rnd() * rnd() * 0.0060;
     const r = trace(s, len, 12, (u) => 0.0008 + l0 * Math.pow(Math.sin(Math.PI * u * 0.92), 1.0), (rnd() - 0.5) * 0.4);
     if (!r) continue;
     const r0 = 0.00026 + rnd() * 0.00020;
+    // 額・顔の前に落ちる 1 本は肌の上で黒い線に見えるので置かない
+    if (r[0].some((q) => q[2] > 0.045 && q[1] < 0.072 && q[1] > -0.04)) { id++; nFace++; continue; }
     addLock(F, r[0], r[1], { sides: 3, id: id++, g0: 0.0, g1: 0.05, sway: (u) => u * 0.25, shade: 1.1, w: (u) => r0 * (1 - 0.7 * u), t: (u) => r0 * (1 - 0.7 * u) });
   }
-  log('fly strands', F.pos.length / 3);
+  log('fly strands', F.pos.length / 3, 'skipped on face', nFace);
   // 肩から垂れる房の節（頭ローカル。体と服に沈まないよう押し出す）
   const rope = [[G[0], G[1], G[2], 0.026], [0.079, -0.132, 0.002, 0.028], [0.086, -0.190, 0.046, 0.030], [0.082, -0.265, 0.082, 0.032],
     [0.076, -0.340, 0.094, 0.033], [0.073, -0.415, 0.104, 0.034], [0.072, -0.490, 0.135, 0.035], [0.072, -0.560, 0.165, 0.035], [0.072, -0.630, 0.195, 0.035]];

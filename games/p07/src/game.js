@@ -76,7 +76,7 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
     sh.pos.set(head.x + fx * dist + fz * side, head.y + up, head.z + fz * dist - fx * side);
     sh.look.set(head.x, head.y - 0.015, head.z);
   }
-  faceShot(shots.intro, 0.74, 0.10, 0.03);
+  faceShot(shots.intro, 0.66, 0.10, 0.075);
   const camPos = shots.intro.pos.clone(), camLook = shots.intro.look.clone(); let camFov = shots.intro.fov;
   const goal = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 50 };
   let camRate = 2.0;

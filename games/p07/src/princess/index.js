@@ -138,7 +138,7 @@ export async function createPrincess({ U, L }) {
       eyePit += st.p * 0.5;
     }
     updateEyeUniforms(head.eyes);
-    const pup = 0.40 - 0.07 * clamp(U.uLensGlow.value, 0, 1) + 0.04 * awe + 0.02 * charge;
+    const pup = 0.475 - 0.05 * clamp(U.uLensGlow.value, 0, 1) + 0.03 * awe + 0.015 * charge;
     head.eyes[0].mat.uniforms.uPupil.value = pup; head.eyes[1].mat.uniforms.uPupil.value = pup;
 
     // ---- 瞬き（ときどき二度）

@@ -144,7 +144,7 @@ function makeHand(mir, faceU) {
     geom.dispose();
   };
   add(new THREE.SphereGeometry(1, 16, 12), 0, [0.0330, 0.0470, 0.0120, 0, 0.046, 0]);
-  add(new THREE.SphereGeometry(1, 12, 8), 0, [0.0255, 0.0240, 0.0215, 0, 0.002, 0]);
+  add(new THREE.SphereGeometry(1, 12, 8), 0, [0.0215, 0.0310, 0.0150, 0, 0.010, 0]);   // 手首〜手のひらの付け根（球に見えないよう平たく長く）
   add(new THREE.SphereGeometry(1, 10, 8), 0, [0.0150, 0.0240, 0.0120, 0.022, 0.030, -0.004]);   // 親指の付け根のふくらみ
   const cap = (r, L) => { const g = new THREE.CapsuleGeometry(r, L, 4, 8); g.translate(0, L / 2, 0); return g; };
   FINGERS.forEach((f, fi) => f.L.forEach((L, j) => add(cap(FR[j] * f.r, L), 1 + fi * 3 + j)));
