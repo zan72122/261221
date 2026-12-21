@@ -49,7 +49,7 @@ export class Sparks {
 export function buildMotes(scene, box, n = 150) {
   const R = rng(4242);
   const mat = makeMat({
-    name: 'mote', shadow: false,
+    name: 'mote', shadow: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,   // 光っているときだけ見える（暗いほこりは見せない）
     vertHead: `attribute vec4 aMote;`,
     vert: /* glsl */`
       // その場でゆっくりただよう（頂点シェーダで動かす）
@@ -61,7 +61,9 @@ export function buildMotes(scene, box, n = 150) {
     frag: /* glsl */`
       vec3 l = winLight(vWP);
       for (int i = 0; i < NPL; i++) { vec3 d = uPLPos[i] - vWP; float d2 = dot(d, d); float r = uPLCol[i].a; float att = 1.0 / (1.0 + d2 / (r * r)); l += uPLCol[i].rgb * att * att * 0.25; }
-      col = l * 2.6 * (0.5 + 0.5 * abs(dot(N, V))) + (uAmbTop + uAmbBot) * 0.3;
+      col = l * 2.6 * (0.5 + 0.5 * abs(dot(N, V))) + (uAmbTop + uAmbBot) * 0.12;
+      col *= smoothstep(0.35, 0.9, length(vWP - cameraPosition));   // カメラのすぐ前では消す（顔のアップにかぶらない）
+      alpha = 1.0;
     `,
   });
   const g = new THREE.InstancedBufferGeometry().copy(new THREE.OctahedronGeometry(1, 0));
