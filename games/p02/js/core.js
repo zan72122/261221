@@ -203,7 +203,7 @@ vec3 applyAtmo(vec3 col, vec3 wp){
 //         fragNormal(normal 編集), fragEmissive(totalEmissiveRadiance 編集), fragFinal(gl_FragColor 編集), noAtmo }
 function strHash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
 export function patchStd(mat, opts = {}) {
-  const key = 'p02:' + strHash([opts.vertPars, opts.vertPos, opts.vertNormal, opts.fragPars, opts.fragDiffuse, opts.fragNormal, opts.fragEmissive, opts.fragFinal, opts.noAtmo].join('|'));
+  const key = 'p02:' + strHash([opts.vertPars, opts.vertPos, opts.vertNormal, opts.fragPars, opts.fragDiffuse, opts.fragNormal, opts.fragEmissive, opts.fragRough, opts.fragFinal, opts.noAtmo].join('|'));
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, atmo.u, opts.uniforms || {});
     mat.userData.shader = sh;
@@ -216,6 +216,7 @@ export function patchStd(mat, opts = {}) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vAtmoWP;\n' + GLSL.atmo + (opts.fragPars || ''));
     if (opts.fragDiffuse) fs = fs.replace('#include <color_fragment>', '#include <color_fragment>\n' + opts.fragDiffuse);
     if (opts.fragNormal) fs = fs.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + opts.fragNormal);
+    if (opts.fragRough) fs = fs.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + opts.fragRough);
     if (opts.fragEmissive) fs = fs.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + opts.fragEmissive);
     fs = fs.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n' + (opts.fragFinal || '') + (opts.noAtmo ? '' : '\ngl_FragColor.rgb = applyAtmo(gl_FragColor.rgb, vAtmoWP);'));
     sh.fragmentShader = fs;

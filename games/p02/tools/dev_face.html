@@ -1,0 +1,42 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#888;overflow:hidden}canvas{display:block}</style></head><body><canvas id="c"></canvas>
+<script type="module">
+// 顔の確認用: 正面/斜め/横 を並べて描く。?bin=princess_preview.bin &views=front,q,side &zoom=1 &mat=clay
+import { THREE, G, atmo, patchStd } from '../js/core.js';
+import { loadBin } from '../js/assets.js';
+const Q = new URLSearchParams(location.search);
+const canvas = document.getElementById('c');
+const r = new THREE.WebGLRenderer({ canvas, antialias: true }); r.setPixelRatio(1); r.setSize(innerWidth, innerHeight, false);
+r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9fb6d8);
+G.renderer = r; G.scene = scene;
+atmo.update(parseFloat(Q.get('tod') || '0.1'), 0); atmo.u.uFogParams.value.set(0, 0, 0.6, 0);
+const sun = new THREE.DirectionalLight(0xffffff, 1); sun.color.copy(atmo.u.uSunCol.value); sun.position.copy(atmo.u.uSunDir.value).multiplyScalar(5); scene.add(sun);
+const hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1); hemi.color.copy(atmo.u.uAmbSky.value); hemi.groundColor.copy(atmo.u.uAmbGround.value); scene.add(hemi);
+const bin = await loadBin('../assets/' + (Q.get('bin') || 'princess_preview.bin'));
+let mod = null;
+if (Q.get('mat') === 'clay') {
+  const m = new THREE.Mesh(bin.meshes.skin, new THREE.MeshStandardMaterial({ color: 0xd9c2b4, roughness: 0.6 })); scene.add(m);
+} else if (Q.get('mat') === 'col') {
+  const m = new THREE.Mesh(bin.meshes.skin, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 })); scene.add(m);
+} else {
+  mod = await import('../js/head.js');
+  window.__face = await mod.createHeadForDev(G, bin, scene);
+}
+const views = { front: [0, 0, 1], q: [0.62, 0.05, 0.78], side: [1, 0, 0.02], low: [0.35, -0.45, 0.82], back: [-0.5, 0.2, -0.85], hi: [0.4, 0.5, 0.75] };
+const list = (Q.get('views') || 'front,q,side').split(',');
+const zoom = parseFloat(Q.get('zoom') || '1'), cy = parseFloat(Q.get('cy') || '-0.01');
+const cam = new THREE.PerspectiveCamera(22, 1, 0.05, 50);
+const fill = new THREE.DirectionalLight(0xffffff, atmo.fill); cam.add(fill); fill.position.set(-0.6, 0.5, 1); scene.add(cam);
+function render() {
+  const W = innerWidth, H = innerHeight, n = list.length, w = Math.floor(W / n);
+  r.setScissorTest(true);
+  list.forEach((name, i) => {
+    const d = new THREE.Vector3(...views[name]).normalize();
+    cam.aspect = w / H; cam.updateProjectionMatrix();
+    cam.position.set(0, cy, 0).addScaledVector(d, 0.95 / zoom); cam.lookAt(0, cy, 0);
+    r.setViewport(i * w, 0, w, H); r.setScissor(i * w, 0, w, H); r.render(scene, cam);
+  });
+}
+window.__p02 = { G, ready: true, frame(sec) { if (window.__face && window.__face.update) { let n = Math.max(1, Math.round((sec || 0) * 60)); while (n--) { G.time += 1 / 60; G.dt = 1 / 60; window.__face.update(1 / 60); } } render(); }, render };
+render();
+</script></body></html>
