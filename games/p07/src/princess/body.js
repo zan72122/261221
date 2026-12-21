@@ -123,10 +123,10 @@ function makeLimb(mat) {
 
 // ---- 手（手のひら＋指 4 本×3 節＋親指 3 節。節ごとの行列でシェーダが動かす）
 const FINGERS = [
-  { b: [0.0260, 0.088, 0], L: [0.036, 0.022, 0.019], r: 1.00, sp: -6 },
-  { b: [0.0085, 0.094, 0], L: [0.040, 0.025, 0.020], r: 1.00, sp: -1 },
-  { b: [-0.0090, 0.090, 0], L: [0.037, 0.023, 0.019], r: 0.95, sp: 5 },
-  { b: [-0.0255, 0.080, 0], L: [0.028, 0.017, 0.016], r: 0.82, sp: 11 },
+  { b: [0.0235, 0.088, 0], L: [0.036, 0.022, 0.019], r: 1.00, sp: -6 },
+  { b: [0.0078, 0.094, 0], L: [0.040, 0.025, 0.020], r: 1.00, sp: -1 },
+  { b: [-0.0080, 0.090, 0], L: [0.037, 0.023, 0.019], r: 0.95, sp: 5 },
+  { b: [-0.0230, 0.080, 0], L: [0.028, 0.017, 0.016], r: 0.82, sp: 11 },
 ];
 const FR = [0.0068, 0.0061, 0.0055];
 const THUMB = { b: [0.0260, 0.022, -0.006], L: [0.032, 0.027, 0.022], r: [0.0086, 0.0075, 0.0066] };
@@ -278,7 +278,7 @@ export function buildBody(bodyBin, hairBin, faceU, bodyU) {
       }
       for (let i = 0; i < NS; i++) for (let j = 0; j < NA; j++) { const a = i * (NA + 1) + j, c = a + NA + 1; b.idx.push(a, a + 1, c + 1, a, c + 1, c); }
       b.add(new THREE.TorusGeometry(0.0352, 0.0040, 6, 24), new THREE.Matrix4().compose(V(0, 0.012 - len, 0), new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2), V(1, 1, 1)), [0, 1, 0, 1]);
-      const m = new THREE.Mesh(b.geometry(), makeClothMaterial(bodyU, { colA: COL.pearl, colB: COL.rose, rough: 0.5, spec: 0.12, side: THREE.DoubleSide }));
+      const m = new THREE.Mesh(b.geometry(), makeClothMaterial(bodyU, { colA: [0.84, 0.70, 0.69], colB: COL.rose, rough: 0.5, spec: 0.12, side: THREE.DoubleSide }));
       m.frustumCulled = false; m.position.set(BD.shoulder[0] * side, BD.shoulder[1], BD.shoulder[2]);
       sleeves.push(m); out.upper.push(m); out.vertexCount += b.n;
     }
@@ -376,7 +376,7 @@ export function buildBody(bodyBin, hairBin, faceU, bodyU) {
       const ww = wave * (st.waveSide === side ? 1 : 0);
       if (ww > 0.001) {
         const sw = Math.sin(t * 7.5);
-        fw.pos.copy(arm.S).add(_a.set(side * 0.075 + st.aim.x * 0.10 + 0.075 * sw, 0.325 + 0.012 * Math.cos(t * 7.5), 0.060 + st.aim.z * 0.10));
+        fw.pos.copy(arm.S).add(_a.set(side * (0.135 + 0.13 * Math.max(side * st.aim.x, 0)) + 0.070 * sw, 0.270 + 0.012 * Math.cos(t * 7.5), 0.050 + st.aim.z * 0.13));
         fw.Y.set(0.42 * sw + side * 0.08, 1, 0.05).normalize(); fw.Z.set(-st.aim.x * 0.6, 0.05, -0.55 - st.aim.z * 0.45).normalize(); fw.curl = 0.06; fw.thumb = 0.05;
         mixPose(arm, fw, ww);
       }

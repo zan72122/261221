@@ -2,7 +2,7 @@
 // 流れ: 右前の分け目 C から左の首すじの束ね位置 G へ集まる（C–G を軸にした経線）
 import { surfaceNets, refine, normals, clip, bakeAO, grad } from './mesher.mjs';
 import { figure, scalp } from './figure.mjs';
-import { hairH } from './hairdef.mjs';
+import { hairH, hairDist } from './hairdef.mjs';
 import { smin, sstep, clamp, capsule, gauss, roundCone } from './sdf.mjs';
 import { Packer, quantPos, quantNor } from './pack.mjs';
 import { FD } from '../../src/princess/facedef.js';
@@ -56,7 +56,9 @@ function addLock(out, pts, nrm, o) {
   for (let i = 0; i < n; i++) {
     const p = pts[i], a = pts[Math.max(i - 1, 0)], c = pts[Math.min(i + 1, n - 1)];
     const T = norm([c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
-    let N = nrm[i]; const d = dot(N, T); N = norm([N[0] - d * T[0], N[1] - d * T[1], N[2] - d * T[2]]);
+    let N = nrm[i]; const d = dot(N, T); N = [N[0] - d * T[0], N[1] - d * T[1], N[2] - d * T[2]];
+    if (Math.hypot(N[0], N[1], N[2]) < 0.05) { const r = Math.abs(T[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]; N = cross(T, r); }
+    N = norm(N);
     const B = cross(T, N);
     const u = i / (n - 1), w = o.w(u), th = o.t(u);
     for (let s = 0; s < sides; s++) {
@@ -106,7 +108,7 @@ export function bakeHair(file, log) {
   const h = 0.0016;
   let m = surfaceNets(hairSDF, [-0.112, -0.135, -0.135, 0.112, 0.150, 0.110], h, { lip: 2.4 });
   refine(hairSDF, m.pos, 3);
-  m = clip(m, (x, y, z) => (hairH(x, y, z) > -0.003 || scalp(x, y, z) > 0.0050) && figure(x, y, z) > -0.001);
+  m = clip(m, (x, y, z) => (hairDist(x, y, z) > -0.0032 || scalp(x, y, z) > 0.0050) && figure(x, y, z) > -0.0045);   // 耳などとの重なりは奥行きの比較にまかせる（切り口を見せない）
   const nv = m.pos.length / 3;
   log('hair cap', nv, 'verts');
   const nor = normals(hairSDF, m.pos, 0.0005);
@@ -119,7 +121,10 @@ export function bakeHair(file, log) {
     tan[i * 3] = t[0]; tan[i * 3 + 1] = t[1]; tan[i * 3 + 2] = t[2];
     const [th, v, rho] = polar(x, y, z);
     // 経線の角度を「毛の本数」の単位に（継ぎ目は顔側の見えない所）
-    hu[i * 4] = th * 90; hu[i * 4 + 1] = clamp(v, 0, 1) * 0.05; hu[i * 4 + 2] = 0; hu[i * 4 + 3] = clamp(ao[i], 0, 1) * sstep(-0.004, 0.012, hairH(x, y, z) + (scalp(x, y, z) > 0.005 ? 1 : 0));
+    const bundle = scalp(x, y, z) > 0.005, hh = hairH(x, y, z);
+    hu[i * 4] = th * 90; hu[i * 4 + 1] = clamp(v, 0, 1) * 0.05;
+    hu[i * 4 + 2] = bundle ? 0 : -(1 - sstep(-0.0028, 0.0050, hairDist(x, y, z)));       // 負 = 生え際のぼかし（シェーダで毛の単位に抜く）
+    hu[i * 4 + 3] = clamp(ao[i], 0, 1) * (bundle ? 1 : 0.55 + 0.45 * sstep(0.0, 0.02, hh));
   }
   const qp = quantPos(m.pos);
   const cap = { n: nv, pos: pk.arr(qp.q), min: qp.min, max: qp.max, nor: pk.arr(quantNor(nor)), tan: pk.arr(quantNor(tan)), hu: pk.arr(hu), idx: pk.arr(nv > 65535 ? m.idx : new Uint16Array(m.idx)) };
@@ -139,44 +144,53 @@ export function bakeHair(file, log) {
     addLock(L, pts, nr, { sides: o.sides || 6, id: id++, w: o.w, t: o.t, rip: 0, g0: 0.01, g1: 0.05, sway: o.sway, shade: o.shade });
   };
   const zg = (x, y) => 0.090 - 6.5 * x * x - Math.max(y - 0.06, 0) * 0.5;
-  // 前髪: 分け目（右上）から額に沿って流す細い毛束を 3 層に重ねる。左へ流す分が多い
-  const NB = 84;
-  for (let i = 0; i < NB; i++) {
-    const e = (i + rnd()) / NB, layer = i % 3, j = () => (rnd() - 0.5);
-    let root, A, B, E, T2, q;
-    if (e > 0.20) {
-      q = (e - 0.20) / 0.80;
-      const xe = -0.022 + 0.098 * q + j() * 0.004, ye = 0.052 - 0.070 * Math.pow(q, 1.6) + j() * 0.005;
-      root = [-0.040 + 0.022 * q + j() * 0.004, 0.116 + 0.006 * q, 0.056 - 0.030 * q + j() * 0.004];
-      A = [root[0] + 0.20 * (xe - root[0]), 0.5 * (root[1] + ye) + 0.028, 0]; B = [root[0] + 0.68 * (xe - root[0]), ye + 0.022 + 0.014 * (1 - q), 0];
-      E = [xe, ye, 0]; T2 = [xe + 0.004 + 0.012 * q, ye - 0.012 - 0.012 * q, -0.004 - 0.022 * q];
-    } else {
-      q = 1 - e / 0.20;
-      const xe = -0.040 - 0.034 * q + j() * 0.003, ye = 0.045 - 0.055 * q + j() * 0.005;
-      root = [-0.040 - 0.004 * q + j() * 0.003, 0.115, 0.050 - 0.020 * q + j() * 0.004];
-      A = [root[0] + 0.30 * (xe - root[0]), 0.5 * (root[1] + ye) + 0.026, 0]; B = [root[0] + 0.75 * (xe - root[0]), ye + 0.020, 0];
-      E = [xe, ye, 0]; T2 = [xe - 0.003 - 0.008 * q, ye - 0.014 - 0.006 * q, -0.004 - 0.020 * q];
+  // 前髪: 分け目（右上）から額の上を弧を描いて流し、こめかみ〜耳の上で横の髪に合流させる（額の上に毛先を残さない）
+  const mixf = (a, b, t) => a + (b - a) * t;
+  const swoop = (N, mk) => {
+    for (let i = 0; i < N; i++) {
+      const q = (i + rnd()) / N, layer = i % 3, j = () => (rnd() - 0.5);
+      const ctrl = mk(q, j);
+      for (let k = 1; k <= 3; k++) ctrl[k][2] = zg(ctrl[k][0], ctrl[k][1]);
+      const w0 = 0.0036 + rnd() * 0.0018, c0 = 0.0020 + layer * 0.0017 + rnd() * 0.0008, vol = 0.0058 + 0.0018 * q;
+      const wf = (u) => w0 * Math.min(1, u * 8 + 0.3) * (1 - 0.95 * sstep(0.70, 1.0, u));
+      // 先は細らせながら下地の中へ沈める（切り口を残さない）
+      lockFrom(ctrl, { n: 48, sides: 6, clr: (u) => c0 * (1 - 0.6 * sstep(0.45, 0.70, u) - 0.4 * sstep(0.78, 0.98, u)) - 0.0012 * sstep(0.80, 1.0, u) + vol * Math.sin(Math.PI * Math.min(u * 1.9, 1)),
+        w: wf, t: (u) => 0.40 * wf(u) + 0.0003, sway: (u) => 0.10 * Math.sin(Math.PI * Math.min(u * 1.25, 1)), shade: 0.95 + 0.04 * layer });
     }
-    A[2] = zg(A[0], A[1]); B[2] = zg(B[0], B[1]); E[2] = zg(E[0], E[1]); T2[2] += E[2];
-    const w0 = 0.0030 + rnd() * 0.0020, c0 = 0.0020 + layer * 0.0021 + rnd() * 0.0008;
-    const wf = (u) => w0 * Math.min(1, u * 8 + 0.3) * (1 - 0.78 * sstep(0.70, 1.0, u));
-    lockFrom([root, A, B, E, T2], { n: 26, sides: 6,
-      clr: (u) => c0 + 0.0048 * Math.sin(Math.PI * Math.min(u * 1.08, 1)) * (0.6 + 0.4 * layer / 2),
-      w: wf, t: (u) => 0.40 * wf(u) + 0.0003, sway: (u) => u * u * u * 0.22, shade: 0.86 + 0.07 * layer });
-  }
+  };
+  // 左へ: 額をななめに横切り、こめかみ → 耳の上 → 耳のうしろを通って束ねる所へ下りる（頭の流れに合流）
+  swoop(64, (q, j) => [
+    [-0.036 + 0.006 * j(), 0.118 - 0.004 * (1 - q), 0.020 + 0.040 * q],
+    [-0.012 + 0.012 * q + 0.004 * j(), mixf(0.104, 0.070, q), 0],
+    [0.028 + 0.006 * q + 0.004 * j(), mixf(0.088, 0.034, q) + 0.004 * j(), 0],
+    [0.066 + 0.004 * q, mixf(0.062, 0.014, q) + 0.004 * j(), 0],
+    [0.082, mixf(0.046, 0.019, q) + 0.002 * j(), mixf(0.012, -0.002, q)],
+    [0.078, mixf(0.022, 0.006, q), mixf(-0.026, -0.036, q)],
+    [0.070, mixf(-0.016, -0.034, q), mixf(-0.044, -0.048, q)],
+    [0.064, mixf(-0.056, -0.072, q), mixf(-0.040, -0.036, q)]]);
+  // 右へ: 右のこめかみ → 耳の上 → 耳のうしろから後ろへ回りこむ
+  swoop(38, (q, j) => [
+    [-0.040 + 0.004 * j(), 0.116, 0.022 + 0.036 * q],
+    [-0.050 + 0.003 * j(), mixf(0.100, 0.060, q), 0],
+    [-0.065 + 0.003 * j(), mixf(0.076, 0.032, q) + 0.003 * j(), 0],
+    [-0.0775, mixf(0.054, 0.018, q) + 0.003 * j(), 0],
+    [-0.082, mixf(0.040, 0.019, q), mixf(0.004, -0.004, q)],
+    [-0.078, mixf(0.020, 0.006, q), mixf(-0.028, -0.036, q)],
+    [-0.070, mixf(-0.014, -0.030, q), mixf(-0.046, -0.050, q)],
+    [-0.054, mixf(-0.050, -0.062, q), mixf(-0.060, -0.062, q)]]);
   // 顔まわりの長い房（耳の前を通ってあご〜鎖骨へ。細めを数本ずつ）
   const frame = (sx, k, len) => {
     const j = () => (rnd() - 0.5) * 0.005;
     const x0 = sx > 0 ? 0.026 : -0.044;
     const ctrl = [[x0 + j(), 0.114, 0.020 + k * 0.008], [sx * (0.066 + j()), 0.058 + j(), 0.040 + k * 0.005], [sx * (0.0775 + k * 0.0015), -0.004 + j(), 0.030 + k * 0.007],
       [sx * (0.074 + j()), -0.060, 0.030 + k * 0.006], [sx * (0.066 + k * 0.003), -0.060 - len * 0.55, 0.038 + k * 0.004 + j()], [sx * (0.070 + k * 0.004 + j()), -0.060 - len, 0.048 + k * 0.004]];
-    const w0 = 0.0042 + rnd() * 0.0016;
-    const wf = (u) => w0 * Math.min(1, u * 7 + 0.3) * (1 - 0.80 * sstep(0.62, 1.0, u));
+    const w0 = (k % 2 === 0 ? 0.0052 : 0.0034) + rnd() * 0.0012;
+    const wf = (u) => w0 * Math.min(1, u * 7 + 0.3) * (1 - 0.85 * sstep(0.45, 1.0, u));
     lockFrom(ctrl, { n: 32, sides: 6, clr: (u) => 0.0028 + 0.0045 * Math.sin(Math.PI * Math.min(u * 1.6, 1)) + 0.003 * u + k * 0.0012, free: 0.80,
-      w: wf, t: (u) => 0.45 * wf(u) + 0.0003, sway: (u) => Math.pow(Math.max(u - 0.35, 0) / 0.65, 1.6), shade: 0.9 });
+      w: wf, t: (u) => 0.62 * wf(u) + 0.0003, sway: (u) => Math.pow(Math.max(u - 0.35, 0) / 0.65, 1.6), shade: 0.9 });
   };
-  [0.105, 0.150, 0.075, 0.125, 0.060].forEach((len, k) => frame(1, k, len));
-  [0.095, 0.135, 0.070, 0.110].forEach((len, k) => frame(-1, k, len));
+  [0.120, 0.150, 0.085].forEach((len, k) => frame(1, k, len));
+  [0.110, 0.135, 0.075].forEach((len, k) => frame(-1, k, len));
   log('bang/frame locks', L.pos.length / 3);
   // 表面に重なる毛束（流れに沿って下地の上をたどる）
   const cand = [];
@@ -197,13 +211,13 @@ export function bakeHair(file, log) {
     return pts.length >= 5 ? [pts, nr] : null;
   };
   let nOver = 0;
-  for (let i = 0; i < 180; i++) {
+  for (let i = 0; i < 80; i++) {
     const s = cand[Math.floor(rnd() * cand.length)];
-    const len = 0.07 + rnd() * 0.09, l0 = 0.0008 + rnd() * 0.0018;
-    const r = trace(s, len, 16, (u) => 0.0005 + l0 * Math.sin(Math.PI * Math.min(u * 1.2, 1)), (rnd() - 0.5) * 0.22);
+    const len = 0.12 + rnd() * 0.09, l0 = 0.0005 + rnd() * 0.0012;
+    const r = trace(s, len, 22, (u) => 0.0004 + l0 * Math.sin(Math.PI * Math.min(u * 1.2, 1)), (rnd() - 0.5) * 0.14);
     if (!r) continue;
-    const w0 = 0.0028 + rnd() * 0.0024;
-    const wf = (u) => w0 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.8)), 0.7) + 0.0003;
+    const w0 = 0.0018 + rnd() * 0.0016;
+    const wf = (u) => w0 * Math.pow(Math.sin(Math.PI * u), 0.9) + 0.0002;
     addLock(L, r[0], r[1], { sides: 6, id: id++, rip: 0, g0: 0.0, g1: 0.05, sway: () => 0, shade: 1, w: wf, t: (u) => 0.40 * wf(u) + 0.0002 });
     nOver++;
   }

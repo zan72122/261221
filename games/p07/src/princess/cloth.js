@@ -50,7 +50,7 @@ ${GLSL_CLOTH_SHADE}
 uniform vec3 uColA; uniform vec3 uColB; uniform vec3 uGold; uniform float uRough; uniform float uSpec; uniform float uSheen; uniform float uTrim;
 varying vec3 vWPos; varying vec3 vWNor; varying vec4 vC;   // vC = (色の勾配, 金の縁, 模様用の座標, AO)
 void main(){
-  vec3 N = normalize(vWNor); if (!gl_FrontFacing) N = -N;
+  vec3 N = (vWNor * inversesqrt(max(dot(vWNor, vWNor), 1e-12))); if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(cameraPosition - vWPos);
   vec3 alb = mix(uColA, uColB, clamp(vC.x, 0.0, 1.0));
   float gold = clamp(vC.y, 0.0, 1.0) * uTrim + (1.0 - uTrim) * step(1.5, vC.y);
@@ -122,7 +122,7 @@ export function makeClothMaterial(bodyU, { mode = 'plain', colA = COL.rose, colB
         float band = uLayer.w > 0.5 ? smoothstep(0.955, 0.975, v) : smoothstep(0.900, 0.912, v) * (1.0 - smoothstep(0.948, 0.960, v));
         vC = vec4(pow(vv, 1.2), band, phi, mix(0.55, 1.0, smoothstep(0.0, 0.25, v)) * (uLayer.w > 0.5 ? 1.0 : mix(0.75, 1.0, smoothstep(0.5, 0.9, vv))));
         vec4 w = modelMatrix * vec4(p, 1.0);
-        vWPos = w.xyz; vWNor = normalize(mat3(modelMatrix) * n);
+        vWPos = w.xyz; vWNor = mat3(modelMatrix) * n;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`;
   } else if (mode === 'ribbon') {
@@ -138,7 +138,7 @@ export function makeClothMaterial(bodyU, { mode = 'plain', colA = COL.rose, colB
         vec3 n = cross(du, ds); n *= inversesqrt(max(dot(n, n), 1e-12));
         vC = vec4(u * 0.6, smoothstep(0.80, 0.90, abs(s)), u, 1.0);
         vec4 w = modelMatrix * vec4(p, 1.0);
-        vWPos = w.xyz; vWNor = normalize(mat3(modelMatrix) * n);
+        vWPos = w.xyz; vWNor = mat3(modelMatrix) * n;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`;
   } else if (mode === 'bodice') {
@@ -151,7 +151,7 @@ export function makeClothMaterial(bodyU, { mode = 'plain', colA = COL.rose, colB
         float by = (position.y + 0.295) / 0.075; p += vec3(0.0, 0.35, 1.0) * (uBreath * 0.0035 * exp(-by*by) * smoothstep(-0.05, 0.03, position.z));
         vC = vec4(smoothstep(-0.26, -0.43, position.y) * 0.35, 0.0, 0.0, aMask.y);
         vec4 w = modelMatrix * vec4(p, 1.0);
-        vWPos = w.xyz; vWNor = normalize(mat3(modelMatrix) * normal);
+        vWPos = w.xyz; vWNor = mat3(modelMatrix) * normal;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`;
   } else {
@@ -161,7 +161,7 @@ export function makeClothMaterial(bodyU, { mode = 'plain', colA = COL.rose, colB
       void main(){
         vC = aC;
         vec4 w = modelMatrix * vec4(position, 1.0);
-        vWPos = w.xyz; vWNor = normalize(mat3(modelMatrix) * normal);
+        vWPos = w.xyz; vWNor = mat3(modelMatrix) * normal;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`;
   }

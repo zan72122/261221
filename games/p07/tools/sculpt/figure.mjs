@@ -31,10 +31,12 @@ export function lips(ax, y, z) {
 // ---- 耳（左耳のローカル枠で）
 const earC = [0.0722, -0.0125, -0.0125];
 const eu = (() => { const a = 12 * Math.PI / 180; return [0, Math.cos(a), -Math.sin(a)]; })();
-const ew0 = (() => { const a = 30 * Math.PI / 180; return [Math.cos(a), 0, -Math.sin(a)]; })(); // 外向き＋やや後ろ（前から耳の内側が見える）
+const ew0 = (() => { const a = 21 * Math.PI / 180; return [Math.cos(a), 0, -Math.sin(a)]; })(); // 外向き＋やや後ろ（前から耳の内側が見える）
 const ew = (() => { const d = ew0[0] * eu[0] + ew0[1] * eu[1] + ew0[2] * eu[2]; const v = [ew0[0] - d * eu[0], ew0[1] - d * eu[1], ew0[2] - d * eu[2]]; const l = Math.hypot(...v); return v.map((c) => c / l); })();
 const ev = [eu[1] * ew[2] - eu[2] * ew[1], eu[2] * ew[0] - eu[0] * ew[2], eu[0] * ew[1] - eu[1] * ew[0]]; // 後ろ向き
-function ear(ax, y, z) {
+const EAR_S = 0.84;   // 耳全体の大きさ（頭を 1.10 倍にするので小さめに）
+function ear(ax, y, z) { return ear1((ax - earC[0]) / EAR_S + earC[0], (y - earC[1]) / EAR_S + earC[1], (z - earC[2]) / EAR_S + earC[2]) * EAR_S; }
+function ear1(ax, y, z) {
   const px = ax - earC[0], py = y - earC[1], pz = z - earC[2];
   if (px * px + py * py + pz * pz > 0.045 * 0.045) return 0.02;
   const a = px * eu[0] + py * eu[1] + pz * eu[2];
@@ -74,20 +76,20 @@ function headBase(ax, y, z) {
   d += 0.0036 * gauss(ax, y, z, 0, -0.0080, 0.086, 0.016, 0.012, 0.02);       // 鼻根のくぼみ
   d += 0.0016 * gauss(ax, y, z, 0.068, 0.014, 0.040, 0.014, 0.022, 0.03);     // こめかみ
   d -= 0.0030 * gauss(ax, y, z, 0.058, -0.020, 0.032, 0.016, 0.018, 0.026);   // 頬骨（顔の最大幅を目の下あたりに）
-  d -= 0.0048 * gauss(ax, y, z, 0.0350, -0.0450, 0.0620, 0.0200, 0.0150, 0.030); // 頬のふくらみ
+  d -= 0.0038 * gauss(ax, y, z, 0.0360, -0.0470, 0.0620, 0.0200, 0.0190, 0.030); // 頬のふくらみ
   d -= 0.0034 * gauss(ax, y, z, 0.0430, -0.0600, 0.0430, 0.0190, 0.0170, 0.030); // 頬の下〜あごの線をなめらかに
   d -= 0.0012 * gauss(ax, y, z, 0.031, 0.020, 0.078, 0.022, 0.009, 0.02);     // 眉の土手
   d -= 0.0018 * gauss(ax, y, z, 0, 0.055, 0.070, 0.05, 0.035, 0.03);          // おでこの丸み
   d += 0.0010 * gauss(ax, y, z, 0, -0.0790, 0.082, 0.014, 0.0045, 0.012);     // 下唇の下の溝
-  d += 0.0026 * gauss(ax, y, z, 0.0320, -0.0290, 0.0760, 0.0200, 0.0105, 0.020); // 目の下をなだらかに（下まぶたの段をなくす）
+  d += 0.0009 * gauss(ax, y, z, 0.0335, -0.0270, 0.0760, 0.0135, 0.0120, 0.020); // 目の下をなだらかに（下まぶたの段をなくす）
   return d;
 }
 
 function nose(ax, y, z) {
   let n = roundCone(ax, y, z, 0, -0.0060, 0.0770, 0, -0.0330, 0.0905, 0.0072, 0.0052); // 鼻すじ
   n = smin(n, sphere(ax, y, z, 0, -0.0385, 0.0955, 0.0060), 0.006);                     // 鼻先
-  n = smin(n, ellipsoid(ax, y, z, 0.0076, -0.0425, 0.0872, 0.0037, 0.0036, 0.0050), 0.005); // 小鼻
-  n = smin(n, capsule(ax, y, z, 0, -0.0425, 0.0945, 0, -0.0458, 0.0870, 0.0023), 0.004);    // 鼻柱
+  n = smin(n, ellipsoid(ax, y, z, 0.0072, -0.0420, 0.0868, 0.0036, 0.0034, 0.0050), 0.0075); // 小鼻
+  n = smin(n, capsule(ax, y, z, 0, -0.0425, 0.0940, 0, -0.0452, 0.0870, 0.0022), 0.006);    // 鼻柱
   return n;
 }
 
@@ -139,11 +141,11 @@ function eyeShell(d, ax, y, z) {
   const psi = Math.atan2(cph, cth);
   const up = Math.max(Math.sin(psi), 0), dn = Math.max(-Math.sin(psi), 0), nasal = Math.max(-Math.cos(psi), 0), temp = Math.max(Math.cos(psi), 0);
   const K = 0.050 * up * up + 0.034 * dn * dn + 0.13 * nasal * nasal + 0.20 * temp * temp;
-  const fade = sstep(0.40, 0.62, a);           // 遠くでは何もしない（段差を作らない）
+  const fade = Math.max(sstep(0.40, 0.62, a), 1 - sstep(0.002, 0.016, ax));   // 遠くと顔の中心線では何もしない（段差・折れ目を作らない）
   if (fade < 1) {
     const a3 = Math.max(a - 0.30, 0);
     const rs = E.R + E.lidT + 0.0005 + K * Math.pow(a, 1.5) + 0.25 * a3 * a3;
-    const carved = smax(d, r - rs, 0.0060);
+    const carved = smax(d, r - rs, 0.0060 + 0.0035 * dn);
     d = carved + (d - carved) * fade;
   }
   d = smin(d, r - (E.R + E.lidT), 0.0030);
@@ -213,7 +215,6 @@ export function figure(x, y, z) {
     // 口角の小さなくぼみ
     d = smax(d, -sphere(ax, y, z, M.w + 0.0008, mouthCorner[1] + 0.0002, mouthCorner[2] + 0.0014, 0.0012), 0.0030);
     // 鼻の穴
-    d = smax(d, -ellipsoid(ax, y, z, 0.0038, -0.0462, 0.0876, 0.0016, 0.0009, 0.0020), 0.0018);
     d = eyeOpening(d, ax, y, z);
   }
   if (ax > 0.045 && z < 0.03 && z > -0.06) d = smin(d, ear(ax, y, z), 0.0045);

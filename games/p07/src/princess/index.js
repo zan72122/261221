@@ -69,7 +69,7 @@ export async function createPrincess({ U, L }) {
   // ---- 状態
   const S = {
     yawB: 0, yawH1: 0, yawH: 0, pitH1: 0, pitH: 0, rollH: 0, eye: [{ y: 0, p: 0 }, { y: 0, p: 0 }],
-    wLT: 0, lt: new THREE.Vector3(), side: 1, waveSide: -1,
+    wLT: 0, lt: new THREE.Vector3(), side: 1, waveSide: -1, waveW: 0,
     nextBlink: 1.2, blinkT: -1, dbl: false, sacT: 0, sac: new THREE.Vector3(), lastYawG: 0,
     lag: new THREE.Vector3(), prevHead: new THREE.Vector3(), hasPrev: false, joyT: 0,
   };
@@ -99,7 +99,7 @@ export async function createPrincess({ U, L }) {
     v.copy(gz); group.worldToLocal(v); v.y -= FD.HEAD_Y; v.z -= FD.HEAD_Z;
     let yawG = Math.atan2(v.x, v.z); const pitG = Math.atan2(v.y, Math.hypot(v.x, v.z));
     if (Math.abs(yawG) > 2.5) yawG = S.side * Math.abs(yawG); else if (Math.abs(yawG) > 0.3) S.side = Math.sign(yawG);
-    if (Math.abs(yawG - S.lastYawG) > 0.6 && S.blinkT < 0) { S.blinkT = 0; S.dbl = false; }
+    if (Math.abs(yawG - S.lastYawG) > 0.6 && S.blinkT < 0 && !still) { S.blinkT = 0; S.dbl = false; }
     S.lastYawG = yawG;
     const yawBt = Math.sign(yawG) * sstep(0.30, 1.9, Math.abs(yawG)) * 0.52;
     const yawHt = clamp((yawG - yawBt) * 0.80, -1.32, 1.32);
@@ -138,6 +138,8 @@ export async function createPrincess({ U, L }) {
       eyePit += st.p * 0.5;
     }
     updateEyeUniforms(head.eyes);
+    const pup = 0.40 - 0.07 * clamp(U.uLensGlow.value, 0, 1) + 0.04 * awe + 0.02 * charge;
+    head.eyes[0].mat.uniforms.uPupil.value = pup; head.eyes[1].mat.uniforms.uPupil.value = pup;
 
     // ---- 瞬き（ときどき二度）
     let blink = 0;
@@ -150,10 +152,10 @@ export async function createPrincess({ U, L }) {
       if (S.blinkT > total) { S.blinkT = -1; S.nextBlink = 2.0 + rand() * 3.8; }
     }
     // ---- 表情
-    const lidRest = 0.115 - eyePit * 0.55 - awe * 0.15 - charge * 0.05 + joy * 0.04;
+    const lidRest = clamp(0.090 - eyePit * 0.38 - awe * 0.15 - charge * 0.05 - joy * 0.015, -0.2, 0.26);
     const lid = clamp(lidRest + blink * (1 - lidRest), -0.22, 1);
     const smile = clamp(0.30 + 0.22 * lookCam * (1 - S.wLT * 0.5) + 0.48 * joy + 0.30 * awe + 0.12 * charge, 0, 1.05);
-    faceU.uFace.value.set(lid, lid, smile, clamp(0.10 + 0.50 * joy + 0.14 * lookCam + 0.10 * awe, 0, 1));
+    faceU.uFace.value.set(lid, lid, smile, clamp(0.08 + 0.30 * joy + 0.10 * lookCam + 0.08 * awe, 0, 1));
     faceU.uFace2.value.set(clamp(0.80 * awe + 0.40 * charge + 0.12 * joy - 0.10 * blink, -0.2, 1), clamp(0.50 * charge * (1 - awe) + 0.10 * awe, 0, 1), 0, breath);
 
     // ---- 風（姫ローカル）と髪の遅れ
@@ -186,10 +188,12 @@ export async function createPrincess({ U, L }) {
       n[0] = tp.x; n[1] = tp.y; n[2] = tp.z;
     }
     // ---- 腕・手・袖
-    if (wave < 0.03) { S.waveSide = s.lookTarget ? (yawG > 0.25 ? 1 : -1) : -1; }
+    // 振る腕は、振りはじめに見ている側で決める（入力の wave は段差で来るので中でならす）
+    if (S.waveW < 0.12) S.waveSide = yawG > 0.2 ? 1 : -1;
+    S.waveW += (wave - S.waveW) * (1 - Math.exp(-dt / 0.16));
     aim.set(Math.sin(clamp(yawG - S.yawB, -1.5, 1.5)), 0, Math.cos(clamp(yawG - S.yawB, -1.5, 1.5)));
     if (!s.lookTarget) aim.set(0, 0, 1);
-    bodySt.dt = dt; bodySt.t = t; bodySt.charge = cw; bodySt.awe = awe; bodySt.wave = wave; bodySt.waveSide = S.waveSide;
+    bodySt.dt = dt; bodySt.t = t; bodySt.charge = cw; bodySt.awe = awe; bodySt.wave = S.waveW; bodySt.waveSide = S.waveSide;
     body.update(bodySt);
     rope.update(nodes);
     ropeAt(0.32, tie.position, v); tie.quaternion.setFromUnitVectors(ZAX, v); tie.scale.setScalar(ropeR(0.32) / 0.0285 * 1.03);

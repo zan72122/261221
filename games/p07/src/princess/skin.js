@@ -134,14 +134,14 @@ float browMask(vec3 r){
   return m * step(0.05, r.z);
 }
 void main(){
-  vec3 N = normalize(vWNor); vec3 V = normalize(cameraPosition - vWPos);
+  vec3 N = (vWNor * inversesqrt(max(dot(vWNor, vWNor), 1e-12))); vec3 V = normalize(cameraPosition - vWPos);
   float lip = vMask.x, ao = vMask.y, thin = vMask.z;
   vec3 r = vRest; vec3 a = vec3(abs(r.x), r.y, r.z);
   // --- 色
   vec3 base = vec3(0.900, 0.640, 0.530);
   float n1 = vnoise(r * 380.0), n2 = vnoise(r * 1400.0);
   base *= 0.97 + 0.05 * n1;
-  float blush = 0.0, lashLine = 0.0, shadow = 0.0, brow = 0.0, frk = 0.0, lipM = 0.0;
+  float blush = 0.0, lashLine = 0.0, shadow = 0.0, brow = 0.0, frk = 0.0, lipM = 0.0, nost = 0.0;
   if (uFaceMode > 0.5) {
     blush = 0.62 * exp(-dot((a - vec3(0.0420, -0.0385, 0.0600)) / vec3(0.021, 0.016, 0.03), (a - vec3(0.0420, -0.0385, 0.0600)) / vec3(0.021, 0.016, 0.03)));
     blush += 0.30 * exp(-dot((r - vec3(0.0, -0.0425, 0.103)) / 0.011, (r - vec3(0.0, -0.0425, 0.103)) / 0.011));   // 鼻先
@@ -169,6 +169,8 @@ void main(){
     }
     brow = browMask(r);
     lipM = lip;
+    vec3 nd = (a - vec3(0.0042, -0.0468, 0.0880)) / vec3(0.0021, 0.0013, 0.0034);
+    nost = exp(-dot(nd, nd));
   }
   vec3 alb = mix(base, vec3(0.86, 0.36, 0.36), clamp(blush, 0.0, 1.0) * 0.40);
   alb = mix(alb, alb * vec3(0.95, 0.80, 0.80), shadow * 0.55);
@@ -176,10 +178,13 @@ void main(){
   vec3 lipCol = mix(vec3(0.80, 0.30, 0.32), vec3(0.70, 0.22, 0.26), smoothstep(-0.0672, -0.0655, r.y) * 0.5);
   alb = mix(alb, lipCol, lipM * 0.92);
   alb = mix(alb, vec3(0.30, 0.17, 0.085), brow * 0.62);
+  alb = mix(alb, vec3(0.30, 0.12, 0.09), nost * 0.80);
   alb = mix(alb, vec3(0.085, 0.045, 0.035), clamp(lashLine, 0.0, 1.0) * 0.95);
   // 微細な凹凸
   vec3 dn = vec3(vnoise(r*1500.0 + 3.1), vnoise(r*1500.0 + 7.7), vnoise(r*1500.0 + 13.3)) - 0.5;
   N = normalize(N + dn * 0.05 * (1.0 - lipM));
+  // 目の下は焼いた陰を弱める（くまに見えないように）
+  if (uFaceMode > 0.5) { vec3 ud = (a - vec3(0.0320, -0.0290, 0.0760)) / vec3(0.0200, 0.0110, 0.030); ao = mix(ao, 1.0, 0.75 * exp(-dot(ud, ud))); }
   float aoS = mix(0.30, 1.0, ao);
   // --- 光
   vec3 Lk; vec3 key = lensIrr(vWPos, Lk);
@@ -240,7 +245,7 @@ export function makeSkinMaterial(faceU, { face = true, bones = 0, breath = null 
         ${bones ? 'mat4 B = uBones[int(aBone + 0.5)]; p = (B * vec4(p, 1.0)).xyz; n = normalize(mat3(B) * n);' : ''}
         ${breath ? 'float by = (position.y + 0.295) / 0.075; p += vec3(0.0, 0.35, 1.0) * (uBreath * 0.0035 * exp(-by*by) * smoothstep(-0.05, 0.03, position.z));' : ''}
         vec4 w = modelMatrix * vec4(p, 1.0);
-        vWPos = w.xyz; vWNor = normalize(mat3(modelMatrix) * n);
+        vWPos = w.xyz; vWNor = mat3(modelMatrix) * n;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: GLSL_SKIN_FRAG,
@@ -270,7 +275,7 @@ export function makeFaceHairMaterial(faceU, { color = [0.20, 0.11, 0.055], lash 
         vec4 q = uHeadQ;
         p = uHeadPivot + qrot(q, (p - uHeadPivot) * HEAD_S); n = qrot(q, n); t = qrot(q, t);
         vec4 w = modelMatrix * vec4(p, 1.0);
-        vWPos = w.xyz; vWNor = normalize(mat3(modelMatrix) * n); vWTan = normalize(mat3(modelMatrix) * t);
+        vWPos = w.xyz; vWNor = mat3(modelMatrix) * n; vWTan = mat3(modelMatrix) * t;
         vU = aEx.x; vRnd = aEx.y;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
@@ -281,12 +286,12 @@ export function makeFaceHairMaterial(faceU, { color = [0.20, 0.11, 0.055], lash 
       uniform vec3 uCol;
       varying vec3 vWPos; varying vec3 vWNor; varying vec3 vWTan; varying float vU; varying float vRnd;
       void main(){
-        vec3 T = normalize(vWTan), V = normalize(cameraPosition - vWPos);
+        vec3 T = (vWTan * inversesqrt(max(dot(vWTan, vWTan), 1e-12))), V = normalize(cameraPosition - vWPos);
         vec3 Lk; vec3 key = lensIrr(vWPos, Lk);
         float tl = dot(T, Lk); float dif = sqrt(max(1.0 - tl*tl, 0.0));
         vec3 H = normalize(Lk + V); float th = dot(T, H); float spec = pow(sqrt(max(1.0 - th*th, 0.0)), 60.0);
         vec3 alb = uCol * (0.8 + 0.5 * vRnd);
-        vec3 col = alb * (key * dif * 0.8 + hairFill(vWPos, normalize(vWNor)) * 0.8 + ambientIrr(vec3(0.0, 1.0, 0.0)) * 1.5 + uMoonCol * uMoonLocal * 0.4);
+        vec3 col = alb * (key * dif * 0.8 + hairFill(vWPos, (vWNor * inversesqrt(max(dot(vWNor, vWNor), 1e-12)))) * 0.8 + ambientIrr(vec3(0.0, 1.0, 0.0)) * 1.5 + uMoonCol * uMoonLocal * 0.4);
         col += key * spec * 0.05;
         gl_FragColor = vec4(col, 1.0);
       }`,

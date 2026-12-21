@@ -44,7 +44,7 @@ export function makeEyeMaterial(faceU, side) {
   return new THREE.ShaderMaterial({
     uniforms: {
       ...sharedUniforms(LIGHT_UNIFORM_NAMES), uHeadCenter: faceU.uHeadCenter, uFace: faceU.uFace,
-      uSide: { value: side }, uGaze: { value: new THREE.Matrix3() }, uPupil: { value: 0.46 },
+      uSide: { value: side }, uGaze: { value: new THREE.Matrix3() }, uPupil: { value: 0.36 },
       uSockInv: { value: new THREE.Matrix3() }, // 世界 → 眼窩（まぶた基準）の回転
     },
     vertexShader: /* glsl */`
@@ -54,7 +54,7 @@ export function makeEyeMaterial(faceU, side) {
         vLocal = position; vNLocal = normal;
         vSock = uGaze * position;
         vec4 w = modelMatrix * vec4(position, 1.0);
-        vWPos = w.xyz; vWNor = normalize(mat3(modelMatrix) * normal);
+        vWPos = w.xyz; vWNor = mat3(modelMatrix) * normal;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: /* glsl */`
@@ -68,7 +68,7 @@ export function makeEyeMaterial(faceU, side) {
       float hash1(float n){ return fract(sin(n) * 43758.5453); }
       float noise1(float x){ float i = floor(x), f = fract(x); f = f*f*(3.0 - 2.0*f); return mix(hash1(i), hash1(i + 1.0), f); }
       void main(){
-        vec3 N = normalize(vWNor); vec3 V = normalize(cameraPosition - vWPos);
+        vec3 N = (vWNor * inversesqrt(max(dot(vWNor, vWNor), 1e-12))); vec3 V = normalize(cameraPosition - vWPos);
         // 眼球ローカルの視線・光
         mat3 w2l = transpose(uGaze) * uSockInv;      // 世界 → 眼球ローカル
         vec3 Vl = normalize(w2l * V);
@@ -88,19 +88,19 @@ export function makeEyeMaterial(faceU, side) {
         float ang = atan(Q.y, Q.x);
         float fib = noise1(ang * 30.0) * 0.6 + noise1(ang * 77.0 + 9.0) * 0.4;
         float fib2 = noise1(ang * 150.0 + ir * 6.0);
-        vec3 cIn = vec3(0.16, 0.34, 0.10), cMid = vec3(0.05, 0.30, 0.13), cOut = vec3(0.015, 0.14, 0.085);
+        vec3 cIn = vec3(0.30, 0.44, 0.10), cMid = vec3(0.09, 0.40, 0.16), cOut = vec3(0.025, 0.20, 0.11);
         vec3 iris = mix(cIn, cMid, smoothstep(uPupil, uPupil + 0.26, ir));
         iris = mix(iris, cOut, smoothstep(0.60, 1.0, ir));
         iris *= 0.80 + 0.40 * fib * smoothstep(uPupil, uPupil + 0.2, ir) + 0.12 * fib2;
-        float limbal = smoothstep(0.86, 1.0, ir);
-        iris *= 1.0 - 0.75 * limbal;
+        float limbal = smoothstep(0.88, 1.0, ir);
+        iris *= 1.0 - 0.62 * limbal;
         float pupil = 1.0 - smoothstep(uPupil - 0.035, uPupil + 0.02, ir);
         // 虹彩の照らされ方: 光と反対側が明るくなる（角膜の集光）＋全体の拡散
         vec2 l2 = normalize(Ll.xy + 1e-4);
         float caust = pow(max(dot(normalize(Q.xy + 1e-5), -l2), 0.0), 1.5) * smoothstep(0.2, 0.8, ir) * clamp(length(Ll.xy) * 1.6, 0.0, 1.0);
-        float irisLit = max(Ll.z, 0.0) * 0.55 + 0.25 + caust * 1.1;
+        float irisLit = max(Ll.z, 0.0) * 0.55 + 0.32 + caust * 1.2;
         vec3 fill = hairFill(vWPos, N) + ambientIrr(N) * 1.5 + uMoonCol * uMoonLocal * 0.35 + vec3(0.75, 0.85, 1.0) * uFlash * 0.8;
-        vec3 irisCol = iris * (key * irisLit + fill * 0.9) * 1.25;
+        vec3 irisCol = iris * (key * irisLit + fill * 1.0) * 1.0;
         irisCol *= 1.0 - pupil;
         // --- 白目
         vec3 sclera = vec3(0.74, 0.73, 0.72);
