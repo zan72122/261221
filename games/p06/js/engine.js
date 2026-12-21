@@ -52,11 +52,17 @@ export class Engine {
     this.scene.updateMatrixWorld();
     // --- shadow maps ---
     if (this.preShadow) { this.preShadow(); this.scene.updateMatrixWorld(); }
+    // the main light's map is redrawn every frame; the two extra lights of the split and the moon take turns
+    // (nothing moves fast enough for a one-frame-old map to show), which keeps the geometry load flat on a tablet
     const n = Math.min(G.uOrbCount.value, NUM_ORB);
-    for (let i = 0; i < n; i++) { this.shadows.fitOrb(i, G.uOrbPos.value[i]); this.shadows.renderOrb(i); }
+    const all = this.fullShadows || this.frameNo < 6 || n !== this._lastN; this._lastN = n;
+    for (let i = 0; i < n; i++) {
+      if (!all && i > 0 && ((this.frameNo + i) & 1)) continue;
+      this.shadows.fitOrb(i, G.uOrbPos.value[i]); this.shadows.renderOrb(i);
+    }
     if (this.postShadow) { this.postShadow(); this.scene.updateMatrixWorld(); }
     const mc = G.uMoonCol.value;
-    if (mc.x + mc.y + mc.z > 1e-4) this.shadows.renderMoon();
+    if (mc.x + mc.y + mc.z > 1e-4 && (all || (this.frameNo & 1) === 0)) this.shadows.renderMoon();
     // --- main ---
     this.camera.layers.set(L_MAIN);
     r.setRenderTarget(this.post.rtScene);
@@ -94,7 +100,7 @@ export class Engine {
     const n = Math.max(1, Math.round(seconds / step));
     for (let i = 0; i < n; i++) {
       const last = i === n - 1;
-      if (last || (renderEvery && i % renderEvery === 0)) this.frame(step);
+      if (last || (renderEvery && i % renderEvery === 0)) { this.fullShadows = true; this.frame(step); this.fullShadows = false; }
       else { this.time += step; this.frameNo++; G.uTime.value = this.time; for (const u of this.updaters) u(step, this.time); }
     }
   }

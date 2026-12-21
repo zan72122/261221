@@ -293,6 +293,6 @@ export function buildHeadMeshes(head, skeleton, rootForBind) {
   proxy.frustumCulled = false;
   setCast(proxy, { main: false, moon: true });   // shadow-only low-res twin
   const earMat = makeSkinMat({ uniforms: { uScalpCol: { value: lin(0xb8862e, 1) } } });
-  const ears = head.ears.map((g) => { const m = new THREE.SkinnedMesh(g, earMat); m.frustumCulled = false; setCast(m, { moon: true }); return m; });
+  const ears = head.ears.map((g) => { const m = new THREE.SkinnedMesh(g, earMat); m.frustumCulled = false; setCast(m, { orb: false }); return m; });   // ears stay out of the shadow maps (the hair covers their silhouette)
   return { mesh, proxy, mat, ears, all: [mesh, proxy, ...ears] };
 }

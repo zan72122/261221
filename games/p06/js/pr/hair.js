@@ -162,7 +162,7 @@ function buildCap(head, headBone) {
   g.setAttribute('aTan', new THREE.BufferAttribute(T, 3)); g.setAttribute('aHair', new THREE.BufferAttribute(H, 4));
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.07, 0), 0.3);
   const mesh = new THREE.Mesh(g, hairMat('cap'));
-  setCast(mesh, { moon: true });
+  setCast(mesh, {});
   headBone.add(mesh);
   return mesh;
 }

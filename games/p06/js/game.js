@@ -192,6 +192,7 @@ export class Game {
     if (!Array.isArray(list)) list = [];
     const slots = this.stage.cabinet.slots;
     list = list.filter((k) => Number.isInteger(k) && k >= 0 && k < HEADWEAR_COUNT).slice(-slots.length);
+    for (const sl of slots) while (sl.children.length) sl.remove(sl.children[0]);
     list.forEach((kind, i) => {
       const c = makeHeadwear(kind); c.scale.setScalar(this.lootScale(c)); c.rotation.y = ((i * 37) % 11 - 5) * 0.05;
       slots[i].add(c);
