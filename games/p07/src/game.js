@@ -59,7 +59,7 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
     charge: { pos: new THREE.Vector3(-1.55, 1.45, 2.25), look: new THREE.Vector3(-0.85, 1.86, -0.1), fov: 52 },
     search: { pos: L.CAM.clone(), look: L.CAM.clone().add(new THREE.Vector3(0, -Math.tan(6 * DEG), -1).multiplyScalar(10)), fov: 50 },
     close: { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 40 },
-    finale: { pos: new THREE.Vector3(-1.38, 1.02, 1.30), look: new THREE.Vector3(-0.95, 2.35, -2.2), fov: 52 },
+    finale: { pos: new THREE.Vector3(-1.42, 1.50, 1.25), look: new THREE.Vector3(-0.55, 1.80, -8.0), fov: 48 },
   };
   function faceShot(sh, dist, side, up) {
     const yaw = princess.group.rotation.y; const fx = Math.sin(yaw), fz = Math.cos(yaw);
@@ -74,7 +74,7 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
   let viewW = 1, viewH = 1;
 
   // ---------------- 入力（タップとドラッグのみ）
-  const ptr = { down: false, x: 0, y: 0, t0: 0, x0: 0, y0: 0, moved: 0 };
+  const ptr = { down: false, x: 0, y: 0, t0: 0, x0: 0, y0: 0, moved: 0, onP: false };
   function aimFromScreen(px, py) {
     ndc.set(px / viewW * 2 - 1, -(py / viewH) * 2 + 1);
     ray.setFromCamera(ndc, camera);
@@ -89,24 +89,27 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
     e.preventDefault(); ptr.down = true; ptr.x = ptr.x0 = e.clientX; ptr.y = ptr.y0 = e.clientY; ptr.t0 = S.t; ptr.moved = 0;
     S.idle = 0; S.everTouched = true; S.holding = true;
     if (S.phase === 'intro' && S.pt > 0.8) setPhase('charge');
-    if (S.phase === 'search' || S.phase === 'finale' || S.phase === 'ignite') aimFromScreen(ptr.x, ptr.y);
+    ptr.onP = overPrincess(ptr.x, ptr.y);
+    if (!ptr.onP && (S.phase === 'search' || S.phase === 'finale' || S.phase === 'ignite')) aimFromScreen(ptr.x, ptr.y);
     try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
   }
   function onMove(e) {
     if (!ptr.down) return; e.preventDefault();
     ptr.moved += Math.hypot(e.clientX - ptr.x, e.clientY - ptr.y); ptr.x = e.clientX; ptr.y = e.clientY; S.idle = 0;
-    if (S.phase === 'search' || S.phase === 'finale' || S.phase === 'ignite') aimFromScreen(ptr.x, ptr.y);
+    if (ptr.onP && ptr.moved > 40) ptr.onP = false;
+    if (!ptr.onP && (S.phase === 'search' || S.phase === 'finale' || S.phase === 'ignite')) aimFromScreen(ptr.x, ptr.y);
   }
   function onUp(e) {
     if (!ptr.down) return; ptr.down = false; S.holding = false; S.idle = 0;
     const tap = (S.t - ptr.t0) < 0.4 && ptr.moved < 24;
     if (tap && S.phase === 'charge') S.charge = Math.min(1, S.charge + 0.10);
-    if (tap) { // 姫をタップ → よろこぶ
-      v3.copy(head).project(camera); const hx = (v3.x * 0.5 + 0.5) * viewW, hy = (-v3.y * 0.5 + 0.5) * viewH;
-      v3.set(head.x, head.y - 0.55, head.z).project(camera); const bx = (v3.x * 0.5 + 0.5) * viewW, by = (-v3.y * 0.5 + 0.5) * viewH;
-      const rad = Math.abs(by - hy) * 0.75 + 30;
-      if (Math.hypot(ptr.x - hx, ptr.y - hy) < rad || Math.hypot(ptr.x - bx, ptr.y - by) < rad) { S.joyT = 2.2; S.lookCamT = 2.6; }
-    }
+    if (tap && overPrincess(ptr.x, ptr.y)) { S.joyT = 2.2; S.lookCamT = 2.6; } // 姫をタップ → よろこぶ
+  }
+  function overPrincess(px, py) {
+    v3.copy(head).project(camera); const hx = (v3.x * 0.5 + 0.5) * viewW, hy = (-v3.y * 0.5 + 0.5) * viewH;
+    v3.set(head.x, head.y - 0.55, head.z).project(camera); const bx = (v3.x * 0.5 + 0.5) * viewW, by = (-v3.y * 0.5 + 0.5) * viewH;
+    const rad = Math.abs(by - hy) * 0.75 + 30;
+    return Math.hypot(px - hx, py - hy) < rad || Math.hypot(px - bx, py - by) < rad;
   }
   canvas.addEventListener('pointerdown', onDown, { passive: false });
   canvas.addEventListener('pointermove', onMove, { passive: false });
@@ -217,7 +220,7 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
     princess.update(dt, t, { camPos, lookCam, lookTarget, joy: S.joy, wave: S.waveT > 0 ? 1 : 0, charge: S.phase === 'charge' ? Math.max(S.charge, S.holding ? 0.4 : 0) : 0, awe: S.aweT > 0 ? 1 : 0 });
     if (princess.coil) princess.coil.rotation.y -= dt * (0.25 + 5.0 * S.charge * (1 - lit) + 0.8 * lit);
     pav.setPrincess(princess.group.position.x, princess.group.position.z);
-    U.uMoonLocal.value = damp(U.uMoonLocal.value, calm.moonVisAt(L.PRINCESS.x, 1.4, L.PRINCESS.z), 1.5, dt);
+    U.uMoonLocal.value = damp(U.uMoonLocal.value, calm.moonSeenFrom(L.PRINCESS.x, 1.4, L.PRINCESS.z), 1.5, dt);
     // 床を這う髪の明かり（石と水たまりに映る）
     const hg = U.uHairGlow.value * 0.30;
     pav.rope[0].set(L.PRINCESS.x + 0.25, 0.06, L.PRINCESS.z - 0.35, hg); pav.rope[1].set(L.PRINCESS.x * 0.62, 0.06, L.PRINCESS.z - 0.55, hg);

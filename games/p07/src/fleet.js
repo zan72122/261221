@@ -228,7 +228,7 @@ export function createFleet({ scene, calm, spray, sea }) {
       harborMat.uniforms.uLitFrac.value = litFrac;
       setLight(58, SY + 7, -150, 1.2 + litFrac * 7, 1.0, 0.74, 0.40);
       const bl = 0.55 + 0.45 * Math.sin(t * 2.2);
-      setLight(HARBOR.pierB[0] + 1.2, SY + 6.3, HARBOR.pierB[1] + 0.2, 1.0 * bl, 0.35, 1.0, 0.55);
+      setLight(HARBOR.pierB[0] + 1.2, SY + 6.3, HARBOR.pierB[1] + 0.2, 0.5 * bl, 0.35, 1.0, 0.55);
       // 近い順ではなく、迷子と帰り道の舟を優先して光を割り当てる
       const order = boats.slice().sort((a, b) => (a.state === 'home' ? 1 : 0) - (b.state === 'home' ? 1 : 0));
       for (const b of order) updateBoat(b, dt, t);

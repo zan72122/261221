@@ -175,7 +175,7 @@ export function buildRock(r, h, flat, seed) {
     const s = 1 + n; let x = v.x * r * s, y = v.y * s, z = v.z * r * s;
     y = y > 0 ? (flat ? h * (1 - Math.pow(1 - Math.min(1, y * 1.25), 3.0)) + n * 0.35 : h * Math.pow(y, 0.8)) : y * 3.5;
     if (v.y <= 0) { // 水面下は裾を広げる（波の谷でも浮いて見えないように）
-      const hl = Math.max(1e-3, Math.hypot(v.x, v.z)), k = Math.min(1, -v.y * 3); const rr = r * s * (1 + 0.55 * k + 0.25 * -v.y);
+      const hl = Math.max(1e-3, Math.hypot(v.x, v.z)), k = Math.min(1, -v.y * 3); const rr = r * s * (1 + 0.10 * k);
       x = x + (v.x / hl * rr - x) * k; z = z + (v.z / hl * rr - z) * k;
     }
     P.push(x, y, z);

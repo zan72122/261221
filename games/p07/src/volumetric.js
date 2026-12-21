@@ -12,7 +12,7 @@ export function createVolumetric(noise) {
     uNear: { value: 0.1 }, uFar: { value: 6000 }, uRes: { value: new THREE.Vector2(4, 4) }, uFrame: { value: 0 },
     uNoise3: { value: noise.tex3 }, uNoise: W.uNoise,
     uTime: U.uTime, uBeamPos: U.uBeamPos, uBeamDir: U.uBeamDir, uBeamCos: U.uBeamCos, uBeamOn: U.uBeamOn, uBeamBack: W.uBeamBack, uBeamPow: W.uBeamPow,
-    uMoonDir: U.uMoonDir, uMoonCol: U.uMoonCol, uCalmB: W.uCalmB, uCalm: U.uCalm, uCalmRect: U.uCalmRect, uStorm: U.uStorm, uFogDen: U.uFogDen,
+    uMoonDir: U.uMoonDir, uMoonRay: W.uMoonRay, uMoonCol: U.uMoonCol, uCalmB: W.uCalmB, uCalm: U.uCalm, uCalmRect: U.uCalmRect, uStorm: U.uStorm, uFogDen: U.uFogDen,
     uLensPos: U.uLensPos, uLensGlow: U.uLensGlow, uWind: U.uWind, uFlash: U.uFlash, uRainAmt: W.uRainAmt,
   };
   const mat = new THREE.RawShaderMaterial({
@@ -21,7 +21,7 @@ export function createVolumetric(noise) {
       uniform sampler2D tDepth; uniform mat4 uInvProj; uniform mat4 uCamWorld; uniform vec3 uCamPos; uniform float uNear; uniform float uFar; uniform vec2 uRes; uniform float uFrame;
       uniform sampler3D uNoise3; uniform sampler2D uNoise;
       uniform float uTime; uniform vec3 uBeamPos; uniform vec3 uBeamDir; uniform float uBeamCos; uniform float uBeamOn; uniform float uBeamBack; uniform float uBeamPow;
-      uniform vec3 uMoonDir; uniform vec3 uMoonCol; uniform sampler2D uCalm; uniform sampler2D uCalmB; uniform vec4 uCalmRect; uniform float uStorm; uniform float uFogDen;
+      uniform vec3 uMoonDir; uniform vec3 uMoonRay; uniform vec3 uMoonCol; uniform sampler2D uCalm; uniform sampler2D uCalmB; uniform vec4 uCalmRect; uniform float uStorm; uniform float uFogDen;
       uniform vec3 uLensPos; uniform float uLensGlow; uniform vec3 uWind; uniform float uFlash; uniform float uRainAmt;
       const float SEA_Y = ${L.SEA_Y.toFixed(1)}; const float CLOUD_Y = ${L.CLOUD_Y.toFixed(1)};
       const vec3 BEAM_COL = vec3(1.0, 0.86, 0.60); const vec3 LENS_COL = vec3(1.0, 0.74, 0.42);
@@ -106,12 +106,12 @@ export function createVolumetric(noise) {
             const int NM = 14;
             float dt = (tEnd - tS) / float(NM);
             float cosm = dot(rd, uMoonDir);
-            float g = 0.62; float ph = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * cosm, 1.5) * 0.25 + 0.35;
+            float g = 0.55; float ph = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * cosm, 1.5) * 0.10 + 0.30;
             float sum = 0.0;
             for(int i = 0; i < NM; i++){
               float t = tS + (float(i) + jit) * dt;
               vec3 X = O + rd * t;
-              vec2 sxz = X.xz - uMoonDir.xz * ((X.y - SEA_Y) / uMoonDir.y);
+              vec2 sxz = X.xz - uMoonRay.xz * ((X.y - SEA_Y) / uMoonRay.y);
               float lit = smoothstep(0.15, 0.7, calmBlur(sxz));
               float hf = exp(-max(X.y - SEA_Y, 0.0) * 0.022);
               sum += lit * (0.35 + 0.65 * hf) * exp(-sigT * t) * dt;

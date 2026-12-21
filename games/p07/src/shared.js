@@ -31,7 +31,7 @@ export const U = {
   uCharge: { value: 0 },
   uLit: { value: 0 },
   // 月
-  uMoonDir: { value: new THREE.Vector3(0.147, 0.530, -0.835).normalize() }, // 月へ向かう方向（仰角 32°、正面やや右）
+  uMoonDir: { value: new THREE.Vector3(0.0853, 0.2079, -0.9744).normalize() }, // 月へ向かう方向（仰角 12°、正面やや右。沖の雲の裂け目から見える高さ）
   uMoonCol: { value: new THREE.Color(0.50, 0.66, 1.0) },
   uMoonLocal: { value: 0 },                  // 姫の位置に月光が届いている割合 0..1（CPU で計算）
   // 嵐の空の環境光

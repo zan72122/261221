@@ -7,6 +7,7 @@ export const W = {
   uNoise: { value: null },       // 2D ノイズ（R fbm, G 泡の網目, B 細かい fbm, A 乱数）
   uNoiseG: { value: null },      // さざ波の勾配（RG）
   uCalmB: { value: null },       // ぼかした静まりマップ（雲の裂け目・月光用）
+  uMoonRay: { value: new THREE.Vector3(0.0462, 0.8480, -0.5279).normalize() }, // 裂け目から月光が降りてくる向き（絵としての光の筋。仰角 58°）
   uBeamBack: { value: 0.42 / Math.tan(3.4 * Math.PI / 180) }, // 円錐の頂点をレンズの後ろへ下げる量
   uBeamPow: { value: 15.0 },
   uRainAmt: { value: 1 },
@@ -28,7 +29,7 @@ export function worldUniforms(extra = {}) {
 export const GLSL_WORLD = GLSL_LIGHT_DECL + /* glsl */`
 uniform vec3 uBeamPos; uniform vec3 uBeamDir; uniform float uBeamCos; uniform float uBeamOn;
 uniform float uBeamBack; uniform float uBeamPow;
-uniform sampler2D uCalm; uniform sampler2D uCalmB; uniform vec4 uCalmRect;
+uniform sampler2D uCalm; uniform sampler2D uCalmB; uniform vec4 uCalmRect; uniform vec3 uMoonRay;
 uniform vec3 uFogCol; uniform float uFogDen;
 uniform sampler2D uNoise; uniform sampler2D uNoiseG;
 uniform float uRainAmt; uniform float uWet;
@@ -54,12 +55,12 @@ float calmBlur(vec2 xz){
 float stormOf(float calm){ return 1.0 - smoothstep(0.05, 0.9, calm); }
 // 月の光線に沿って海面まで下ろした点の静まり = その点に月光が届く割合
 float moonVis(vec3 p){
-  vec2 s = p.xz - uMoonDir.xz * ((p.y - SEA_Y) / uMoonDir.y);
+  vec2 s = p.xz - uMoonRay.xz * ((p.y - SEA_Y) / uMoonRay.y);
   return smoothstep(0.15, 0.7, calmBlur(s));
 }
 // 雲の面の点 c が裂けている割合
 float cloudOpenRaw(vec2 cxz){
-  vec2 s = cxz - uMoonDir.xz * ((CLOUD_Y - SEA_Y) / uMoonDir.y);
+  vec2 s = cxz - uMoonRay.xz * ((CLOUD_Y - SEA_Y) / uMoonRay.y);
   return calmBlur(s);
 }
 // 光柱の円錐。戻り値: 断面の明るさ 0..1、dist: レンズからの距離

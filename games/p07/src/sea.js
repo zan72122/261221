@@ -81,7 +81,9 @@ export function createSea() {
         vec3 scatCol = mix(vec3(0.020, 0.085, 0.090), vec3(0.030, 0.17, 0.15), crest);
         float wrapB = 0.45 + 0.55 * max(dot(N, Lb), 0.0);
         vec3 col = deep * (amb * 6.0 + moonE * 0.7 + pl);
-        col += scatCol * (beamE * wrapB * (0.30 + 0.5 * crest + 0.35 * texture(uNoise, vX0 * 0.05 + uTime * 0.01).r) + moonE * 0.45 * (0.4 + 0.6 * max(dot(N, uMoonDir), 0.0)) + amb * 1.2);
+        vec3 scatB = mix(vec3(0.052, 0.088, 0.090), vec3(0.085, 0.15, 0.14), crest); // 光柱の当たる所は白っぽい水色に
+        col += scatB * (beamE * wrapB * (0.30 + 0.5 * crest + 0.35 * texture(uNoise, vX0 * 0.05 + uTime * 0.01).r));
+        col += scatCol * (moonE * 0.45 * (0.4 + 0.6 * max(dot(N, uMoonDir), 0.0)) + amb * 1.2);
         col = mix(col, sky, F * 0.92);
         // 月のきらめき（静まった海に散る光の粒）
         vec3 Hm = normalize(uMoonDir + V);

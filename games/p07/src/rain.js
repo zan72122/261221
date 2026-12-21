@@ -51,7 +51,7 @@ export function createRain() {
         // 雨粒は光を前へ強く通す: 光源のほうを見ているほど明るい
         float fw = pow(max(dot(-V, Lk), 0.0), 3.0) * 2.5 + 0.55;
         vec3 col = key * fw * 0.9 + beamIrr(vW) * 0.11 + (uAmbSky + uAmbGround) * 1.4;
-        col += uMoonCol * uMoonLocal * (0.25 + 1.6 * pow(max(dot(-V, uMoonDir), 0.0), 4.0));
+        col += uMoonCol * uMoonLocal * (0.05 + 0.32 * pow(max(dot(-V, uMoonDir), 0.0), 8.0));
         col += vec3(0.55, 0.66, 1.0) * uFlash * 1.2;
         gl_FragColor = vec4(col * vA * 0.55, 1.0);
       }`,

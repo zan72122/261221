@@ -146,8 +146,13 @@ export function createCalm(renderer) {
     calmAt(x, z) { return Math.min(1, api.raw(x, z) + (1 - U.uStorm.value)); },
     stormAt(x, z) { const c = api.calmAt(x, z); const t = Math.min(1, Math.max(0, (c - 0.05) / 0.85)); return 1 - t * t * (3 - 2 * t); },
     moonVisAt(x, y, z) {
-      const m = U.uMoonDir.value; const k = (y - L.SEA_Y) / m.y;
+      const m = W.uMoonRay.value; const k = (y - L.SEA_Y) / m.y;
       const c = api.calmAt(x - m.x * k, z - m.z * k); const t = Math.min(1, Math.max(0, (c - 0.22) / 0.58)); return t * t * (3 - 2 * t);
+    },
+    // (x,y,z) から月の円盤が雲の裂け目ごしに見えている割合
+    moonSeenFrom(x, y, z) {
+      const d = U.uMoonDir.value; const k = (L.CLOUD_Y - y) / d.y;
+      return api.moonVisAt(x + d.x * k, L.CLOUD_Y, z + d.z * k);
     },
     coverage() { let s = 0; for (let k = 0; k < grid.length; k++) if (mask[k]) s += Math.min(1, grid[k] * 1.25); return s / maskN; },
     reset() { grid.fill(0); glow.fill(0); first = true; },

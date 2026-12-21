@@ -58,7 +58,7 @@ export function createSky() {
         float fd = max(dot(dir, uFlashDir), 0.0);
         cloud += vec3(0.55, 0.66, 1.0) * uFlash * (0.25 + 2.2 * pow(fd, 5.0)) * (0.35 + dens);
         float thin = exp(-tau * 2.6) * smoothstep(0.03, 0.35, open);
-        cloud += uMoonCol * thin * (0.55 + 2.2 * pow(md, 3.0)) * (0.6 + 0.8 * dens);
+        cloud += uMoonCol * thin * (0.20 + 0.45 * pow(md, 4.0) + 1.5 * pow(md, 24.0)) * (0.6 + 0.8 * dens);
         // 晴れた夜空
         vec3 clear = mix(vec3(0.020, 0.045, 0.095), vec3(0.006, 0.014, 0.045), smoothstep(0.0, 0.55, dir.y));
         clear += stars(dir) * smoothstep(0.02, 0.2, dir.y);

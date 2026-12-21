@@ -94,10 +94,10 @@ function nose(ax, y, z) {
 function body(ax, y, z) {
   let d = roundCone(ax / 0.96, y, z, 0, -0.058, -0.0215, 0, -0.205, -0.0300, 0.0372, 0.0395); // 首
   let t = capsule(ax, y, z, 0, -0.2230, -0.030, 0.1040, -0.2265, -0.030, 0.0410);              // 肩
-  t = smin(t, ellipsoid(ax, y, z, 0, -0.310, -0.022, 0.1160, 0.1150, 0.0800), 0.05);           // 胸
-  t = smin(t, sphere(ax, y, z, 0.046, -0.312, 0.030, 0.040), 0.05);                            // 胸のふくらみ（控えめ）
-  t = smin(t, ellipsoid(ax, y, z, 0, -0.405, -0.024, 0.0860, 0.0950, 0.0650), 0.06);           // ウエスト
-  t = smin(t, ellipsoid(ax, y, z, 0, -0.540, -0.026, 0.1280, 0.1150, 0.0950), 0.07);           // 腰
+  t = smin(t, ellipsoid(ax, y, z, 0, -0.310, -0.022, 0.1040, 0.1150, 0.0770), 0.05);           // 胸
+  t = smin(t, sphere(ax, y, z, 0.043, -0.312, 0.027, 0.037), 0.05);                            // 胸のふくらみ（控えめ）
+  t = smin(t, ellipsoid(ax, y, z, 0, -0.405, -0.024, 0.0770, 0.0950, 0.0610), 0.06);           // ウエスト
+  t = smin(t, ellipsoid(ax, y, z, 0, -0.540, -0.026, 0.1180, 0.1150, 0.0920), 0.07);           // 腰
   d = smin(d, t, 0.034);
   d = smin(d, capsule(ax, y, z, 0.016, -0.1955, 0.0300, 0.118, -0.1880, -0.006, 0.0052), 0.014); // 鎖骨
   d += 0.0030 * gauss(ax, y, z, 0, -0.190, 0.030, 0.012, 0.012, 0.014);                          // のどのくぼみ
@@ -167,6 +167,13 @@ function eyeOpening(d, ax, y, z) {
   return smax(d, -reg, 0.00045);
 }
 
+// 髪の下地に使う頭の形（耳・鼻・目なし）
+export function scalp(x, y, z) {
+  const ax = Math.abs(x);
+  let d = headBase(ax, y, z);
+  if (y < -0.03) d = smin(d, body(ax, y, z), 0.022);
+  return d;
+}
 // 唇なしの顔（口の線の奥行き表を作るのに使う）
 function faceNoLips(ax, y, z) {
   let d = headBase(ax, y, z);
