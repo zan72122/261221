@@ -166,8 +166,9 @@ export function makeSkinMat(extra = {}) {
         col = mix(col, col * vec3(0.80, 0.60, 0.48), fk * 0.42);
         // lips
         vec3 lipc = vec3(0.78, 0.235, 0.245);
-        float lfine = vnoise2(vec2(q.x * 2600.0, q.y * 300.0));
-        col = mix(col, lipc * (0.92 + 0.16 * lfine), lip * 0.86);
+        float lfine = vnoise2(vec2(q.x * 1500.0, q.y * 240.0));
+        col = mix(col, lipc * (0.97 + 0.06 * lfine), lip * 0.86);
+        col = mix(col, vec3(0.30, 0.07, 0.08), vPaint2.g * 0.85);
         // eyelids: soft shadow tint + lash line along the upper lid edge
         vec3 dir; float rr; int side;
         vec4 ep = eyeParam(vRest, dir, rr, side);
@@ -222,7 +223,9 @@ export async function loadHead(url) {
   }
   const geo = new THREE.BufferGeometry();
   const aPos = new THREE.BufferAttribute(pos, 3), aNrm = new THREE.BufferAttribute(nrm, 3);
-  const aP1 = new THREE.BufferAttribute(bin.paint.slice(), 4, true), aP2 = new THREE.BufferAttribute(bin.paint2.slice(), 4, true);
+  const p2 = bin.paint2.slice();
+  if (bin.line) for (let v = 0; v < n; v++) p2[v * 4 + 1] = bin.line[v]; else for (let v = 0; v < n; v++) p2[v * 4 + 1] = 0;
+  const aP1 = new THREE.BufferAttribute(bin.paint.slice(), 4, true), aP2 = new THREE.BufferAttribute(p2, 4, true);
   const aSI = new THREE.BufferAttribute(si, 4), aSW = new THREE.BufferAttribute(sw, 4);
   const setAll = (g) => { g.setAttribute('position', aPos); g.setAttribute('normal', aNrm); g.setAttribute('aPaint', aP1); g.setAttribute('aPaint2', aP2); g.setAttribute('skinIndex', aSI); g.setAttribute('skinWeight', aSW); };
   setAll(geo); geo.setIndex(new THREE.BufferAttribute(idx, 1));
@@ -240,7 +243,32 @@ export async function loadHead(url) {
   PU.uHeadC.value.set(hc[0], hc[1], hc[2]);
   PU.uEyeC.value[0].set(hc[0] + EYE.cx, hc[1] + EYE.cy, hc[2] + EYE.cz);
   PU.uEyeC.value[1].set(hc[0] - EYE.cx, hc[1] + EYE.cy, hc[2] + EYE.cz);
-  return { geo, geoShadow, NU, NV, pos, nrm, paint: bin.paint, paint2: bin.paint2 };
+  // ears (baked for the +X side, mirrored for the other)
+  const ears = [];
+  if (bin.earPos) {
+    const ne = bin.earPos.length / 3;
+    for (let side = 0; side < 2; side++) {
+      const sg = side === 0 ? 1 : -1;
+      const p = new Float32Array(ne * 3), nn = new Float32Array(ne * 3), p1 = new Uint8Array(ne * 4), p2 = new Uint8Array(ne * 4), esi = new Uint8Array(ne * 4), esw = new Float32Array(ne * 4);
+      for (let v = 0; v < ne; v++) {
+        p[v * 3] = bin.earPos[v * 3] * sg + hc[0]; p[v * 3 + 1] = bin.earPos[v * 3 + 1] + hc[1]; p[v * 3 + 2] = bin.earPos[v * 3 + 2] + hc[2];
+        nn[v * 3] = bin.earNrm[v * 3] / 127 * sg; nn[v * 3 + 1] = bin.earNrm[v * 3 + 1] / 127; nn[v * 3 + 2] = bin.earNrm[v * 3 + 2] / 127;
+        p1[v * 4] = 0; p1[v * 4 + 1] = 90; p1[v * 4 + 2] = 0; p1[v * 4 + 3] = 235;
+        p2[v * 4] = bin.earAO[v]; p2[v * 4 + 1] = 0; p2[v * 4 + 2] = 0; p2[v * 4 + 3] = 0;
+        esi[v * 4] = 2; esw[v * 4] = 1;
+      }
+      let ei = bin.earIdx;
+      if (side === 1) { ei = new Uint32Array(bin.earIdx.length); for (let t = 0; t < ei.length; t += 3) { ei[t] = bin.earIdx[t]; ei[t + 1] = bin.earIdx[t + 2]; ei[t + 2] = bin.earIdx[t + 1]; } }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3));
+      g.setAttribute('aPaint', new THREE.BufferAttribute(p1, 4, true)); g.setAttribute('aPaint2', new THREE.BufferAttribute(p2, 4, true));
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(esi, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(esw, 4));
+      g.setIndex(new THREE.BufferAttribute(ei.slice(), 1));
+      g.boundingSphere = geo.boundingSphere;
+      ears.push(g);
+    }
+  }
+  return { geo, geoShadow, NU, NV, pos, nrm, paint: bin.paint, paint2: bin.paint2, ears };
 }
 
 // Build head meshes bound to bones [chest, neck, head]
@@ -252,5 +280,7 @@ export function buildHeadMeshes(head, skeleton, rootForBind) {
   const proxy = new THREE.SkinnedMesh(head.geoShadow, mat);
   proxy.frustumCulled = false;
   setCast(proxy, { main: false, moon: true });   // shadow-only low-res twin
-  return { mesh, proxy, mat };
+  const earMat = makeSkinMat({ uniforms: { uScalpCol: { value: lin(0xb8862e, 1) } } });
+  const ears = head.ears.map((g) => { const m = new THREE.SkinnedMesh(g, earMat); m.frustumCulled = false; setCast(m, { moon: true }); return m; });
+  return { mesh, proxy, mat, ears, all: [mesh, proxy, ...ears] };
 }

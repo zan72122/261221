@@ -7,9 +7,9 @@ import { EYE, DEG, lidUpper, lidLower } from '../js/pr/params.js';
 // ---------------- base mask ----------------
 // landmarks (mm): eye line -18, nose tip -48, subnasale -55.5, mouth -71, chin -97, chin bottom -107
 // midline profile of the mask (without nose / lips), z(y)
-const P = spline([[-124, 26], [-115, 48], [-110, 66], [-106, 79], [-102, 86.3], [-97, 89.3], [-92, 89.2], [-84, 88.3], [-78, 90.2], [-71, 92], [-63, 91.8], [-55.5, 90], [-46, 87.5], [-32, 83.5], [-18, 78.2], [-4, 81.5], [6, 85.5], [22, 89.5], [42, 92], [60, 88], [80, 76], [95, 55], [108, 20], [114, -30]]);
+const P = spline([[-124, 26], [-115, 48], [-110, 66], [-106, 79], [-102, 86.3], [-97, 89.3], [-92, 89.2], [-84, 88.3], [-78, 90.2], [-71, 92], [-63, 91.8], [-55.5, 90], [-46, 87.5], [-32, 83.5], [-18, 78.2], [-4, 81.5], [6, 85.5], [22, 89.5], [42, 92], [60, 87], [78, 72], [90, 50], [100, 18], [106, -30]]);
 // half width of the mask seen from the front, w(y)
-const W = spline([[-116, 0.6], [-111, 6], [-107, 12.5], [-101, 21.5], [-93, 31.5], [-84, 41.5], [-72, 51.5], [-58, 61], [-44, 68.5], [-30, 74], [-18, 76.5], [0, 78], [20, 79], [45, 76], [70, 64], [90, 46], [105, 22], [112, 2], [116, 0.5]]);
+const W = spline([[-116, 0.6], [-112, 6], [-108, 14], [-102, 25], [-94, 36.5], [-85, 46], [-73, 55], [-58, 63.5], [-44, 70], [-30, 74.5], [-18, 76.5], [0, 78], [20, 79], [45, 76], [68, 62], [86, 42], [98, 20], [104, 2], [108, 0.5]]);
 // depth from the front of the mask to the plane where it reaches full width
 const D = spline([[-111, 8], [-105, 15], [-98, 24], [-90, 34], [-81, 43], [-70, 50], [-56, 55], [-42, 57.5], [-28, 59], [-16, 61], [5, 67], [40, 73], [80, 80]]);
 const PE = spline([[-108, 2.0], [-92, 2.15], [-72, 2.3], [-48, 2.5], [-25, 2.55], [0, 2.45], [40, 2.3]]);
@@ -23,24 +23,19 @@ export function mask(x, y) {
 }
 
 // ---------------- nose ----------------
-const DORS = spline([[12, 85.6], [2, 85.4], [-8, 83.6], [-18, 82.6], [-28, 84.8], [-37, 89.4], [-44, 95.0], [-48, 98.6]]);
-function noseZ(ax, y) {
-  let z = -1e3;
-  if (y < 14 && y > -49.5) {
-    // dorsum ridge: rounded top, sloping side walls that flare towards the base
-    const t = clamp((-y + 2) / 48, 0, 1);
-    const r0 = mix(3.2, 4.2, t), slope = mix(1.2, 1.0, t);
-    let zr = DORS(y) - slope * (Math.sqrt(ax * ax + r0 * r0) - r0);
-    zr -= sstep(4, 14, y) * 6;            // fade into the forehead
-    if (ax > 12) zr -= (ax - 12) * (ax - 12) * 0.35;
-    z = zr;
-  }
-  // tip ball, infratip, alae
-  const sph = (cx, cy, cz, r) => { const q = r * r - (ax - cx) * (ax - cx) - (y - cy) * (y - cy); return q > 0 ? cz + Math.sqrt(q) : -1e3; };
-  z = smax(z, sph(0, -48.0, 94.6, 5.5), 2.8);
-  z = smax(z, sph(0, -51.6, 92.8, 4.2), 2.5);
-  z = smax(z, sph(7.4, -51.2, 90.2, 4.5), 3.0);
-  return z;
+// soft stylised nose as smooth height bumps over the mask (no hard edges anywhere)
+const NH = spline([[14, 0], [6, 1.2], [-4, 3.6], [-18, 4.9], [-30, 4.3], [-40, 6.0], [-47, 7.2], [-53, 5.4], [-60, 2.0]]);
+const NW = spline([[6, 8.5], [-6, 6.6], [-18, 5.9], [-30, 7.2], [-41, 9.6], [-50, 10.8], [-58, 10.5]]);
+function noseH(ax, y) {
+  if (y > 16 || y < -64 || ax > 30) return 0;
+  const w = NW(y);
+  let h = Math.max(NH(y), 0) * Math.exp(-(ax * ax) / (w * w));
+  // button tip, wings
+  h += 5.6 * Math.exp(-(ax * ax) / 37 - (y + 47.4) * (y + 47.4) / 27);
+  h += 2.9 * Math.exp(-(ax - 8.0) * (ax - 8.0) / 19 - (y + 50.6) * (y + 50.6) / 17);
+  // the underside turns back to the lip at the subnasale
+  h *= 1 - sstep(-49.5, -57.5, y) * 0.94;
+  return h;
 }
 
 // ---------------- lips ----------------
@@ -73,7 +68,7 @@ function lips(ax, y) {
   }
   // the slit and the corners
   const inside = 1 - sstep(MOUTH.hw - 1.5, MOUTH.hw + 1.0, ax);
-  dz -= 2.2 * inside * g1(y - yl, 0.6);
+  dz -= 1.35 * inside * g1(y - yl, 1.15);
   dz -= 1.4 * g2(ax - (MOUTH.hw + 0.6), y - (lipLine(MOUTH.hw) + 0.2), 2.3, 2.1);
   m *= inside;
   return [dz, m];
@@ -88,19 +83,18 @@ export function Zf(x, y, info) {
   z += 2.8 * g2(ax - 37, y + 47, 21, 16);
   z += 1.2 * g2(ax - 47, y + 33, 14, 12);        // cheekbone
   // eye socket + brow ridge
-  z -= 5.2 * g2(ax - EX + 1, y - EY - 1, 23, 16);
-  z -= 2.0 * g2(ax - 15.5, y - EY - 3, 6.5, 10);          // inner canthus hollow beside the nose bridge
+  z -= 5.6 * g2(ax - EX + 1, y - EY - 1, 25, 18);
+  z -= 1.0 * g2(ax - 15.5, y - EY - 3, 6.5, 10);          // inner canthus hollow beside the nose bridge
   z += 2.4 * g2(ax - EX + 3, y - EY - 27, 26, 7);
   z += 1.0 * g2(ax, y - EY - 25, 9, 7);                 // glabella
   // chin
   z += 1.7 * g2(ax, y + 97.5, 11.5, 8);
   z -= 0.8 * g2(ax - 14.5, y + 89, 7, 6);
   // nose
-  z = smax(z, noseZ(ax, y), 3.6);
-  // alar crease (where the wing meets the cheek)
-  z -= 0.8 * g2(ax - 12.2, y + 49.5, 1.9, 3.8);
-  // nostrils (small soft dimples on the underside)
-  z -= 1.9 * g2(ax - 4.1, y + 54.9, 2.3, 1.25);
+  z += noseH(ax, y);
+  // alar crease (where the wing meets the cheek) and small soft nostrils on the underside
+  z -= 0.7 * g2(ax - 12.6, y + 50.5, 2.2, 4.0);
+  z -= 1.7 * g2(ax - 4.4, y + 54.6, 2.4, 1.5);
   // philtrum
   if (y < -54 && y > -67.5) { const f = sstep(-67.5, -64.5, y) * (1 - sstep(-57.5, -54.5, y)); z -= 0.8 * f * g1(ax, 2.5); z += 0.3 * f * g1(ax - 4.1, 1.8); }
   // lips
@@ -118,23 +112,23 @@ export function Zf(x, y, info) {
     const eU = b - lidUpper(uc), eL = lidLower(uc) - b;
     const eS = Math.max(-u, u - 1) * (EYE.aOut - EYE.aIn);
     const e = Math.max(eU, eL, eS);
-    const wgt = 1 - sstep(1.5, 10, e);
-    if (wgt > 0) z -= wgt * Math.max(0, z - (zl - 1.6));
-    z = smax(z, zl, 3.0);
+    const wgt = 1 - sstep(-2, 26, e);
+    if (wgt > 0) z -= wgt * wgt * Math.max(0, z - (zl - 0.9));
+    z = smax(z, zl, 5.0);
     lid = (1 - sstep(4, 9, e));
     // upper lid crease
-    if (u > -0.05 && u < 1.12) {
+    if (u > 0.1 && u < 1.1) {
       const bc = lidUpper(uc) + 6.0 + 3.5 * uc;
-      const env = sstep(-0.05, 0.12, u) * (1 - sstep(1.0, 1.12, u));
-      z -= 0.7 * env * g1(b - bc, 1.6);
+      const env = sstep(0.1, 0.32, u) * (1 - sstep(0.94, 1.1, u));
+      z -= 0.6 * env * g1(b - bc, 1.7);
     }
   }
-  if (info) { info.lip = L[1]; info.lid = lid; }
+  if (info) { info.lip = L[1]; info.lid = lid; info.line = (1 - sstep(MOUTH.hw - 2.5, MOUTH.hw + 0.5, ax)) * g1(y - lipLine(ax), 0.55); }
   return z;
 }
 
 // ---------------- implicit head ----------------
-const CR = { c: [0, 20, -7], r: [84, 98, 100] };
+const CR = { c: [0, 16, -7], r: [84, 92, 100] };
 const NA = [0, -55, -12], NB = [0, -250, -36], NR = 36.5, NSX = 0.95;
 export function neckDist(x, y, z) {
   const px = x / NSX - NA[0], py = y - NA[1], pz = z - NA[2];
@@ -157,7 +151,7 @@ export function headDist(x, y, z, info) {
   const zf = Zf(x, y, info);
   const gx = (Zf(x + e, y) - Zf(x - e, y)) / (2 * e), gy = (Zf(x, y + e) - Zf(x, y - e)) / (2 * e);
   let dF = (z - zf) / Math.sqrt(1 + gx * gx + gy * gy);
-  dF = smax(Math.max(dF, y - 110), (ZBACK(y) - z) * 0.9, 9);
+  dF = smax(Math.max(dF, y - 102), (ZBACK(y) - z) * 0.9, 9);
   let d = smin(dCr, dF, 9);
   d = smin(d, neckDist(x, y, z), 15);
   // soften the back corner of the jaw into the neck

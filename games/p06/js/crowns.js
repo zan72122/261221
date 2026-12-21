@@ -118,17 +118,14 @@ export function mFace(theta, y, r, slope = 0, s = 1, sy = s, sz = s) {
 /** Tube along sampled points with varying (elliptic) radius. rad(t,i) -> r | [rN, rB]. Parallel transport frames. */
 export function tubeGeo(pts, rad, radial = 10, o = {}) {
   const n = pts.length, pos = [], idx = [];
-  const T = new V3(), B = new V3(), Nn = new V3(), prevT = new V3(), q = new THREE.Quaternion(), ax = new V3();
+  const T = new V3(), B = new V3(), Nn = new V3(), prevT = new V3(), q = new THREE.Quaternion();
   for (let i = 0; i < n; i++) {
     const a = pts[Math.max(i - 1, 0)], b = pts[Math.min(i + 1, n - 1)];
     T.subVectors(b, a).normalize();
     if (i === 0) {
       if (o.binormal) B.copy(o.binormal); else { B.set(0, 1, 0); if (Math.abs(T.y) > 0.9) B.set(1, 0, 0); }
       Nn.crossVectors(B, T).normalize(); B.crossVectors(T, Nn).normalize();
-    } else {
-      ax.crossVectors(prevT, T); const sl = ax.length();
-      if (sl > 1e-7) { ax.multiplyScalar(1 / sl); q.setFromAxisAngle(ax, Math.asin(Math.min(1, sl)) * (prevT.dot(T) < 0 ? -1 : 1) + (prevT.dot(T) < 0 ? Math.PI : 0)); Nn.applyQuaternion(q); B.applyQuaternion(q); }
-    }
+    } else { q.setFromUnitVectors(prevT, T); Nn.applyQuaternion(q); B.applyQuaternion(q); }
     prevT.copy(T);
     const t = i / (n - 1);
     let r = typeof rad === 'function' ? rad(t, i) : rad; if (typeof r === 'number') r = [r, r];
@@ -140,12 +137,12 @@ export function tubeGeo(pts, rad, radial = 10, o = {}) {
   }
   for (let i = 0; i < n - 1; i++) for (let j = 0; j < radial; j++) {
     const a = i * radial + j, b = i * radial + (j + 1) % radial, c = a + radial, d = b + radial;
-    idx.push(a, c, b, b, c, d);
+    idx.push(a, b, c, b, d, c);
   }
   if (o.cap) {
     const s0 = pos.length / 3; pos.push(pts[0].x, pts[0].y, pts[0].z);
     const s1 = s0 + 1; pos.push(pts[n - 1].x, pts[n - 1].y, pts[n - 1].z);
-    for (let j = 0; j < radial; j++) { idx.push(s0, j, (j + 1) % radial); idx.push(s1, (n - 1) * radial + (j + 1) % radial, (n - 1) * radial + j); }
+    for (let j = 0; j < radial; j++) { idx.push(s0, (j + 1) % radial, j); idx.push(s1, (n - 1) * radial + j, (n - 1) * radial + (j + 1) % radial); }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
@@ -156,28 +153,21 @@ export function crv(points, n, closed = false) {
 }
 /** Seamless lathe. profile: [[r, y, sharp?], ...] bottom->top (or any order), mod(theta, r, y) -> radius multiplier */
 export function latheGeo(profile, seg = 32, mod = null) {
-  const pos = [], idx = [], rings = [];
+  const pos = [], idx = [], rings = [], conn = [];
   for (let k = 0; k < profile.length; k++) {
     const [r, y, sharp] = profile[k];
     const reps = sharp ? 2 : 1;
     for (let q = 0; q < reps; q++) {
-      rings.push(pos.length / 3);
+      rings.push(pos.length / 3); conn.push(!(sharp && q === 0));
       for (let j = 0; j < seg; j++) {
         const th = j / seg * TAU; const rr = mod ? r * mod(th, r, y) : r;
         pos.push(Math.sin(th) * rr, y, Math.cos(th) * rr);
       }
     }
-    if (sharp && k < profile.length - 1) rings.push(-1);   // marker: break between duplicated rings
   }
-  // connect consecutive rings, skipping the zero-length strip between duplicated (sharp) rings
-  const seq = []; for (const r of rings) seq.push(r);
-  for (let k = 0; k < seq.length - 1; k++) {
-    let a0 = seq[k], b0 = seq[k + 1];
-    if (a0 < 0) continue;
-    if (b0 < 0) continue;
-    if (k + 2 < seq.length && seq[k + 2] === -1 && false) continue;
-    // a duplicated pair looks like [ringA, ringA', -1]: ringA->ringA' is degenerate, skip it
-    if (k + 2 < seq.length && seq[k + 2] < 0) continue;
+  for (let k = 0; k < rings.length - 1; k++) {
+    if (!conn[k]) continue;
+    const a0 = rings[k], b0 = rings[k + 1];
     for (let j = 0; j < seg; j++) {
       const a = a0 + j, b = a0 + (j + 1) % seg, c = b0 + j, d = b0 + (j + 1) % seg;
       idx.push(a, b, c, b, d, c);
@@ -263,54 +253,51 @@ function tessellate(src, maxU, maxY) {
 const spl2 = (pts, n) => new THREE.SplineCurve(pts.map((p) => new THREE.Vector2(p[0], p[1]))).getPoints(n).map((p) => [p.x, p.y]);
 
 /**
- * o: { n, R0, y0, yb, thick, bevel, flare(y)->dR, dflare(y)->slope, point(i) -> { half: [[s,y]...] base(right)->tip, holes: [[[s,y]...]] }, maxU }
- * returns BufferGeometry (non-indexed) wrapped around +Y, point floor(n/2) faces +Z, seam at the back.
+ * Crown points: o = { n, R0, yb, thick, flare(y)->dR, dflare(y)->slope, point(i) -> { half: [[s,y]...] base(right)->tip, holes: [[[s,y]...]] } | null, maxU, maxY }
+ * Each point outline is extruded, tessellated and wrapped around +Y on a flared cone. Point floor(n/2) faces +Z.
  */
 function sheetGeo(o) {
-  const L = TAU * o.R0, W = L / o.n, y0 = o.y0 || 0, yb = o.yb;
-  const pts = [[0, y0], [L, y0], [L, yb]];
-  const holes = [];
-  const push = (u, y) => { const q = pts[pts.length - 1]; if (Math.abs(q[0] - u) + Math.abs(q[1] - y) > 1e-5) pts.push([u, y]); };
-  for (let i = o.n - 1; i >= 0; i--) {
-    const uc = (i + 0.5) * W, P = o.point(i);
-    if (!P) continue;
-    const h = P.half;
-    for (let k = 0; k < h.length; k++) push(uc + h[k][0], yb + h[k][1]);
-    for (let k = h.length - 1; k >= 0; k--) if (h[k][0] > 1e-6) push(uc - h[k][0], yb + h[k][1]);
-    if (P.holes) for (const H of P.holes) holes.push(H.map((p) => new THREE.Vector2(uc + p[0], yb + p[1])));
-  }
-  push(0, yb);
-  if (o.bandHoles) for (const H of o.bandHoles) holes.push(H.map((p) => new THREE.Vector2(p[0], p[1])));
-  const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p[0], p[1])));
-  for (const H of holes) shape.holes.push(new THREE.Path(H));
-  const bev = o.bevel === undefined ? 0.0012 : o.bevel, th = o.thick || 0.006;
-  const eg = new THREE.ExtrudeGeometry(shape, { depth: th - 2 * bev, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelOffset: -bev, bevelSegments: 1, curveSegments: 4, steps: 1 });
-  const tris = tessellate(eg.attributes.position.array, o.maxU || 0.013, o.maxY || 0.03);
-  eg.dispose();
-  const theta0 = -(Math.floor(o.n / 2) + 0.5) * TAU / o.n;
-  const pos = new Float32Array(tris.length * 9), nor = new Float32Array(tris.length * 9);
+  const yb = o.yb, th = o.thick || 0.006, sink = o.sink === undefined ? 0.004 : o.sink;
   const fl = o.flare || (() => 0), dfl = o.dflare || (() => 0);
-  for (let i = 0; i < tris.length; i++) {
-    const t = tris[i];
-    // flat normal in unrolled space
-    const ux = t[3] - t[0], uy = t[4] - t[1], uz = t[5] - t[2], vx = t[6] - t[0], vy = t[7] - t[1], vz = t[8] - t[2];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const nl = Math.hypot(nx, ny, nz); if (nl > 1e-12) { nx /= nl; ny /= nl; nz /= nl; } else { nx = 0; ny = 0; nz = 1; }
-    for (let k = 0; k < 3; k++) {
-      const u = t[k * 3], y = t[k * 3 + 1], z = t[k * 3 + 2] + bev - th / 2;
-      const thA = theta0 + u / o.R0, sn = Math.sin(thA), cs = Math.cos(thA);
-      const R = o.R0 + fl(y) + z, s = dfl(y), kk = 1 / Math.hypot(1, s);
-      const j = i * 9 + k * 3;
-      pos[j] = sn * R; pos[j + 1] = y; pos[j + 2] = cs * R;
-      // tangent (cs,0,-sn), up' = (s*sn, 1, s*cs)*kk, out' = (sn, -s, cs)*kk
-      nor[j] = nx * cs + ny * s * sn * kk + nz * sn * kk;
-      nor[j + 1] = ny * kk - nz * s * kk;
-      nor[j + 2] = -nx * sn + ny * s * cs * kk + nz * cs * kk;
+  const P_ = [], N_ = [];
+  for (let i = 0; i < o.n; i++) {
+    const P = o.point(i);
+    if (!P) continue;
+    const h = P.half, pts = [];
+    const push = (u, y) => { const q = pts[pts.length - 1]; if (!q || Math.abs(q[0] - u) + Math.abs(q[1] - y) > 1e-5) pts.push([u, y]); };
+    push(h[0][0], -sink);
+    for (let k = 0; k < h.length; k++) push(h[k][0], h[k][1]);
+    for (let k = h.length - 1; k >= 0; k--) if (h[k][0] > 1e-6) push(-h[k][0], h[k][1]);
+    push(-h[0][0], -sink);
+    const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p[0], p[1])));
+    if (P.holes) for (const H of P.holes) shape.holes.push(new THREE.Path(H.map((p) => new THREE.Vector2(p[0], p[1]))));
+    const eg = new THREE.ExtrudeGeometry(shape, { depth: th, bevelEnabled: false, curveSegments: 4, steps: 1 });
+    const tris = tessellate(eg.attributes.position.array, o.maxU || 0.017, o.maxY || 0.045);
+    eg.dispose();
+    const thc = (i - Math.floor(o.n / 2)) * TAU / o.n;
+    for (let q = 0; q < tris.length; q++) {
+      const t = tris[q];
+      const ux = t[3] - t[0], uy = t[4] - t[1], uz = t[5] - t[2], vx = t[6] - t[0], vy = t[7] - t[1], vz = t[8] - t[2];
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const nl = Math.hypot(nx, ny, nz); if (nl > 1e-14) { nx /= nl; ny /= nl; nz /= nl; } else { nx = 0; ny = 0; nz = 1; }
+      for (let k = 0; k < 3; k++) {
+        const u = t[k * 3], y = yb + t[k * 3 + 1], z = t[k * 3 + 2] - th / 2;
+        const thA = thc + u / o.R0, sn = Math.sin(thA), cs = Math.cos(thA);
+        const R = o.R0 + fl(y) + z, s = dfl(y), kk = 1 / Math.hypot(1, s);
+        P_.push(sn * R, y, cs * R);
+        // tangent (cs,0,-sn), up' = (s*sn, 1, s*cs)*kk, out' = (sn, -s, cs)*kk
+        N_.push(nx * cs + ny * s * sn * kk + nz * sn * kk, ny * kk - nz * s * kk, -nx * sn + ny * s * cs * kk + nz * cs * kk);
+      }
     }
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P_, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N_, 3));
   return g;
+}
+/** plain band (ring wall) from y0 to y1 */
+function bandGeo(R0, y0, y1, th = 0.006, seg = 56) {
+  const a = R0 - th / 2, b = R0 + th / 2, e = 0.0012;
+  return latheGeo([[a, y0 + e, 1], [a + e, y0, 1], [b - e, y0, 1], [b, y0 + e, 1], [b, y1 - e, 1], [b - e, y1, 1], [a + e, y1, 1], [a, y1 - e, 1], [a, y0 + e, 1]], seg);
 }
 /** extruded + bevelled flat ornament from a polyline (XY plane, thickness along Z centred on 0) */
 function plateGeo(poly, thick, bev = 0.0012, holes = null) {
@@ -346,14 +333,15 @@ float ermineSpot(vec2 c){
   float d = length(vec2(f.x * 2.7 * (1.0 + 1.1 * (f.y + 0.2)), f.y * 1.35));
   return 1.0 - smoothstep(0.25, 0.33, d);
 }
+#ifndef SHADOW_PASS
 void furSurf(inout Surf s, vec3 op, vec3 base, vec3 loc, float spots){
   vec3 q = op * 170.0;
   vec3 dn = vec3(vnoise3(q), vnoise3(q + 19.0), vnoise3(q + 47.0)) - 0.5;
   s.N = normalize(s.N + dn * 0.6);
   float n1 = vnoise3(op * 260.0);
-  s.albedo = base * (0.8 + 0.28 * n1);
+  s.albedo = base * (0.74 + 0.26 * n1);
   if (spots > 0.5) s.albedo = mix(s.albedo, vec3(0.012, 0.01, 0.012), ermineSpot(loc.xy));
-  s.rough = 0.95; s.wrap = 0.55; s.sheen = vec3(0.22) * base; s.spec = 0.25; s.metal = 0.0;
+  s.rough = 0.95; s.wrap = 0.5; s.sheen = vec3(0.10) * base; s.spec = 0.2; s.metal = 0.0;
 }
 void velvetSurf(inout Surf s, vec3 op, vec3 base){
   float n1 = vnoise3(op * 420.0);
@@ -361,15 +349,18 @@ void velvetSurf(inout Surf s, vec3 op, vec3 base){
   s.rough = 0.9; s.wrap = 0.22; s.spec = 0.25; s.metal = 0.0;
   s.sheen = (base * 2.2 + 0.035) * (0.75 + 0.5 * n1);
 }
+#endif
 `;
 const MULTI_SURF = /* glsl */`
   int ty = int(vPar.x + 0.5);
   s.albedo = vCol; s.rough = vPar.y; s.metal = vPar.z; s.ao = vPar.w;
   if (ty == 1) {
-    vec3 q = vOP * 330.0;
+    // polished jewellery metal: keeps a little diffuse body colour so that it reads as gold/silver even in the dark hall
+    vec3 q = vOP * 140.0;
     vec3 dn = vec3(vnoise3(q), vnoise3(q + 31.7), vnoise3(q + 73.1)) - 0.5;
-    s.N = normalize(s.N + dn * 0.085);
-    s.ao *= 0.9 + 0.1 * vnoise3(vOP * 90.0);
+    s.N = normalize(s.N + dn * 0.035);
+    s.metal = 0.62; s.albedo = vCol; s.spec = 1.25;
+    s.sheen = vCol * 0.35;
   } else if (ty == 2) {
     velvetSurf(s, vOP, vCol);
   } else if (ty == 3) {
@@ -404,8 +395,7 @@ const MULTI_SURF = /* glsl */`
     float hl = smoothstep(0.985, 0.994, dot(s.N, hd));
     s.emissive = vec3(1.0, 0.97, 0.9) * hl * 0.9;
   } else if (ty == 7) {
-    float st = smoothstep(0.46, 0.5, abs(fract(vLoc.x) - 0.5) * 2.0 * 0.5 + 0.25 * 0.0 + 0.0);
-    st = step(0.5, fract(vLoc.x));
+    float st = step(0.5, fract(vLoc.x));
     vec3 base = mix(vCol, vec3(0.9, 0.88, 0.84), st);
     float weave = vnoise3(vOP * 500.0);
     s.albedo = base * (0.85 + 0.25 * weave);
@@ -476,14 +466,14 @@ function gem(gg, geo, m, col) { const s = _gemSeed++; gg.add(geo, { m, col, par:
 const _geoCache = {};
 const unit = (name, fn) => _geoCache[name] || (_geoCache[name] = fn());
 const gBrill = () => unit('brill', GEM_BRILLIANT), gDrop = () => unit('drop', GEM_DROP);
-const gBall = () => unit('gball', () => new THREE.IcosahedronGeometry(1, 1));
+const gBall = () => unit('gball', () => { const g = new THREE.IcosahedronGeometry(1, 1); g.computeVertexNormals(); return g; });
 const sph = (w, h) => unit('sph' + w + '_' + h, () => new THREE.SphereGeometry(1, w, h));
 const tor = (R, r, rs, ts) => new THREE.TorusGeometry(R, r, rs, ts).rotateX(Math.PI / 2);   // ring around +Y
 
 /** gem in a metal bezel on a ring surface. s = [sx (tangent), sy (out), sz (up)] */
 function bezelGem(gb, gg, metal, col, theta, y, r, slope, sx, sz, geo = gBrill()) {
   gem(gg, geo, mOut(theta, y, r, slope, sx, sx * 0.8, sz), col);
-  gb.add(unit('bezel', () => new THREE.TorusGeometry(1.04, 0.2, 5, 14).rotateX(Math.PI / 2)), { m: mOut(theta, y, r - sx * 0.05, slope, sx, sx, sz), col: metal, par: P_METAL });
+  gb.add(unit('bezel', () => new THREE.TorusGeometry(1.04, 0.2, 4, 10).rotateX(Math.PI / 2)), { m: mOut(theta, y, r - sx * 0.05, slope, sx, sx, sz), col: metal, par: P_METAL });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -492,18 +482,19 @@ function bezelGem(gb, gg, metal, col, theta, y, r, slope, sx, sz, geo = gBrill()
 function k0_grandGold() {
   const gb = new GB(), gg = new GB();
   // ermine roll
-  const erm = lumpyTorus(0.139, 0.0245, 0.0285, 56, 12, 0.14, 9.0, 1.0);
+  const erm = lumpyTorus(0.139, 0.0245, 0.0285, 48, 10, 0.14, 9.0, 1.0);
   gb.add(erm, { m: TRS(0, 0.028, 0), col: [0.9, 0.88, 0.84], par: P_FUR, loc: (x, y, z) => [Math.atan2(x, z) / TAU * 11, y / 0.05 - 0.06, Math.hypot(x, z) > 0.139 ? 1 : 0] });
   // gold band + 8 points
   const R0 = 0.127, y0 = 0.04, yb = 0.09;
   const fl = (y) => { const d = Math.max(0, y - yb); return 0.20 * d + 0.9 * d * d; }, dfl = (y) => { const d = Math.max(0, y - yb); return d > 0 ? 0.20 + 1.8 * d : 0; };
-  const tall = spl2([[0.049, 0], [0.03, 0.012], [0.017, 0.034], [0.0135, 0.052], [0.021, 0.07], [0.017, 0.085], [0.0055, 0.098]], 22); tall.push([0, 0.1]);
-  const low = spl2([[0.049, 0], [0.034, 0.008], [0.022, 0.024], [0.013, 0.04], [0.005, 0.05]], 14); low.push([0, 0.052]);
+  const tall = spl2([[0.049, 0], [0.03, 0.012], [0.017, 0.034], [0.0135, 0.052], [0.021, 0.07], [0.017, 0.085], [0.0055, 0.098]], 14); tall.push([0, 0.1]);
+  const low = spl2([[0.049, 0], [0.034, 0.008], [0.022, 0.024], [0.013, 0.04], [0.005, 0.05]], 9); low.push([0, 0.052]);
   const sg = sheetGeo({ n: 8, R0, y0, yb, thick: 0.0065, flare: fl, dflare: dfl, point: (i) => ({ half: i % 2 === 0 ? tall : low }) });
   gb.add(sg, { col: GOLD, par: P_METAL });
+  gb.add(bandGeo(R0, y0, yb, 0.0065), { col: GOLD, par: P_METAL });
   const Rat = (y) => R0 + fl(y);
-  gb.add(tor(R0 + 0.0045, 0.0042, 6, 56), { m: TRS(0, yb, 0), col: GOLD, par: P_METAL });
-  gb.add(tor(R0 + 0.0045, 0.0042, 6, 56), { m: TRS(0, 0.058, 0), col: GOLD, par: P_METAL });
+  gb.add(tor(R0 + 0.0045, 0.0042, 5, 48), { m: TRS(0, yb, 0), col: GOLD, par: P_METAL });
+  gb.add(tor(R0 + 0.0045, 0.0042, 5, 48), { m: TRS(0, 0.058, 0), col: GOLD, par: P_METAL });
   for (let i = 0; i < 8; i++) {
     const th = (i - 4) / 8 * TAU;
     if (i % 2 === 0) {
@@ -532,7 +523,7 @@ function k0_grandGold() {
       const ox = -dy / dl, oy = dx / dl; // outward normal in the (r, y) half plane (flip if pointing inward/down)
       const sgn = (ox * p[0] + oy * (p[1] - 0.15)) > 0 ? 1 : -1;
       const pr = p[0] + ox * sgn * 0.006, py = p[1] + oy * sgn * 0.006;
-      gb.add(sph(8, 6), { m: TRS(sn * pr, py, cs * pr, 0, 0, 0, 0.0062), col: PEARL, par: P_PEARL });
+      gb.add(sph(7, 5), { m: TRS(sn * pr, py, cs * pr, 0, 0, 0, 0.0062), col: PEARL, par: P_PEARL });
     }
   }
   // monde (big ruby ball) + cross
@@ -550,13 +541,14 @@ function k1_silverFleur() {
   const fl = (y) => { const d = Math.max(0, y - yb); return 0.17 * d + 0.8 * d * d; }, dfl = (y) => { const d = Math.max(0, y - yb); return d > 0 ? 0.17 + 1.6 * d : 0; };
   // fleur-de-lis half outline (right side, base -> tip)
   const fleur = [[0.018, 0], [0.0145, 0.014], [0.0135, 0.03], [0.024, 0.033], [0.024, 0.046], [0.014, 0.05]]
-    .concat(spl2([[0.014, 0.05], [0.034, 0.046], [0.054, 0.058], [0.063, 0.082], [0.058, 0.104], [0.047, 0.108], [0.045, 0.094], [0.036, 0.08], [0.021, 0.083]], 26).slice(1))
-    .concat(spl2([[0.021, 0.083], [0.031, 0.108], [0.033, 0.13], [0.024, 0.158], [0.011, 0.182], [0.0, 0.203]], 20).slice(1));
+    .concat(spl2([[0.014, 0.05], [0.034, 0.046], [0.054, 0.058], [0.063, 0.082], [0.058, 0.104], [0.047, 0.108], [0.045, 0.094], [0.036, 0.08], [0.021, 0.083]], 16).slice(1))
+    .concat(spl2([[0.021, 0.083], [0.031, 0.108], [0.033, 0.13], [0.024, 0.158], [0.011, 0.182], [0.0, 0.203]], 11).slice(1));
   const spike = spl2([[0.019, 0], [0.011, 0.008], [0.007, 0.03], [0.0035, 0.056]], 10); spike.push([0, 0.058]);
   const sg = sheetGeo({ n: 10, R0, y0: 0, yb, thick: 0.0062, flare: fl, dflare: dfl, point: (i) => ({ half: i % 2 === 1 ? fleur : spike }) });
   gb.add(sg, { col: SILVER, par: [T_METAL, 0.17, 1, 1] });
+  gb.add(bandGeo(R0, 0, yb, 0.0062), { col: SILVER, par: [T_METAL, 0.17, 1, 1] });
   const Rat = (y) => R0 + fl(y);
-  for (const y of [0.004, yb]) gb.add(tor(R0 + 0.0042, 0.0043, 6, 56), { m: TRS(0, y, 0), col: SILVER, par: P_METAL });
+  for (const y of [0.004, yb]) gb.add(tor(R0 + 0.0042, 0.0043, 5, 48), { m: TRS(0, y, 0), col: SILVER, par: P_METAL });
   for (let i = 0; i < 10; i++) {
     const th = (i - 5) / 10 * TAU;
     if (i % 2 === 1) {
@@ -577,27 +569,28 @@ function k2_roseHearts() {
   const R0 = 0.1195, yb = 0.05;
   const fl = (y) => { const d = Math.max(0, y - yb); return 0.16 * d + 0.7 * d * d; }, dfl = (y) => { const d = Math.max(0, y - yb); return d > 0 ? 0.16 + 1.4 * d : 0; };
   const HW = 0.102;                       // heart width
-  const hp = heartPoly(44, HW);           // bottom tip at y = 0, top lobes at ~0.9*HW
+  const hp = heartPoly(32, HW);           // bottom tip at y = 0, top lobes at ~0.9*HW
   const hc = 0.5 * HW;                    // scaling centre height
   const mk2 = (stem) => {
     const base = stem - 0.012;            // heart bottom tip height (sunk into the stem)
     const half = spl2([[0.05, 0], [0.03, 0.006], [0.0135, 0.02], [0.0105, 0.04]], 8); half.push([0.0105, stem - 0.004]);
     // right half of heart: t from PI (bottom tip) down to 0 (cleft); heartPoly index i -> t = i/n*TAU; right half = i in [0..n/2]
-    for (let i = 22; i >= 0; i--) { const p = hp[i]; if (p[0] > 0.011 || i < 10) half.push([Math.max(p[0], 0), base + p[1]]); }
+    for (let i = 16; i >= 0; i--) { const p = hp[i]; if (p[0] > 0.011 || i < 8) half.push([Math.max(p[0], 0), base + p[1]]); }
     half[half.length - 1][0] = 0;
-    const hole = hp.map((p) => [p[0] * 0.6, base + hc + (p[1] - hc) * 0.6]);
+    const hole = heartPoly(20, HW).map((p) => [p[0] * 0.66, base + hc + (p[1] - hc) * 0.66]);
     return { half, holes: [hole], base };
   };
   const tallP = mk2(0.108), lowP = mk2(0.05);
   const sg = sheetGeo({ n: 6, R0, y0: 0, yb, thick: 0.0068, flare: fl, dflare: dfl, point: (i) => (i % 2 === 1 ? tallP : lowP) });
   gb.add(sg, { col: ROSEGOLD, par: [T_METAL, 0.2, 1, 1] });
+  gb.add(bandGeo(R0, 0, yb, 0.0068), { col: ROSEGOLD, par: [T_METAL, 0.2, 1, 1] });
   const Rat = (y) => R0 + fl(y);
-  for (const y of [0.004, yb]) gb.add(tor(R0 + 0.0043, 0.0045, 6, 56), { m: TRS(0, y, 0), col: ROSEGOLD, par: P_METAL });
-  const heartGem = unit('heartGem', () => plateGeo(heartPoly(18, HW).map((p) => [p[0] * 0.68, hc + (p[1] - hc) * 0.68]), 0.0052, 0.0022));
+  for (const y of [0.004, yb]) gb.add(tor(R0 + 0.0043, 0.0045, 5, 48), { m: TRS(0, y, 0), col: ROSEGOLD, par: P_METAL });
+  const heartGem = unit('heartGem', () => plateGeo(heartPoly(18, HW).map((p) => [p[0] * 0.73, hc + (p[1] - hc) * 0.73]), 0.0052, 0.0022));
   for (let i = 0; i < 6; i++) {
     const th = (i - 3) / 6 * TAU, P = i % 2 === 1 ? tallP : lowP;
     const yc = yb + P.base + hc;
-    const s = dfl(yc), k = 1 / Math.hypot(1, s);
+    const s = dfl(yc);
     // heart-shaped pink gem filling the pierced heart (placed so that local (0, hc) maps to the ring point)
     const m = mFace(th, yc, Rat(yc), s).multiply(new M4().makeTranslation(0, -hc, 0));
     gem(gg, heartGem, m, PINK);
@@ -606,7 +599,6 @@ function k2_roseHearts() {
     gb.add(sph(10, 8), { m: TRS(Math.sin(th2) * (R0 + 0.002), yb + 0.014, Math.cos(th2) * (R0 + 0.002), 0, 0, 0, 0.0125), col: PEARL, par: P_PEARL });
     bezelGem(gb, gg, ROSEGOLD, PINK, th, 0.027, R0 + 0.0043, 0, i === 3 ? 0.015 : 0.011, i === 3 ? 0.015 : 0.011);
     bezelGem(gb, gg, ROSEGOLD, DIAM, th2, 0.027, R0 + 0.0043, 0, 0.007, 0.007);
-    void k;
   }
   return { gb, gg, height: 0.05 + tallP.base + 0.9 * HW, radius: 0.175, stack: 0.11 };
 }
@@ -618,21 +610,22 @@ function k3_emeraldSpire() {
   const hOf = (i) => { const th = (i - 4) / n * TAU; return 0.105 + 0.155 * Math.pow((1 + Math.cos(th)) / 2, 1.3); };
   const pt = (i) => {
     const h = hOf(i);
-    const half = spl2([[0.045, 0], [0.027, 0.012], [0.02, 0.1 * h + 0.012], [0.0265, 0.42 * h], [0.016, 0.72 * h], [0.0045, 0.97 * h]], 22); half.push([0, h]);
+    const half = spl2([[0.045, 0], [0.027, 0.012], [0.02, 0.1 * h + 0.012], [0.0265, 0.42 * h], [0.016, 0.72 * h], [0.0045, 0.97 * h]], 13); half.push([0, h]);
     const holes = [];
     if (h > 0.15) {
       const cy = 0.44 * h, hh = 0.17 * h, hw = 0.0125, H = [];
-      for (let k = 0; k < 16; k++) { const a = k / 16 * TAU; const sy = Math.cos(a), sx = Math.sin(a); H.push([sx * hw * (1 - 0.35 * sy), cy + sy * hh]); }
+      for (let k = 0; k < 12; k++) { const a = k / 12 * TAU; const sy = Math.cos(a), sx = Math.sin(a); H.push([sx * hw * (1 - 0.35 * sy), cy + sy * hh]); }
       holes.push(H);
     }
     return { half, holes, h };
   };
   const sg = sheetGeo({ n, R0, y0: 0, yb, thick: 0.0062, flare: fl, dflare: dfl, point: pt, maxY: 0.05 });
   gb.add(sg, { col: LEMON, par: [T_METAL, 0.18, 1, 1] });
+  gb.add(bandGeo(R0, 0, yb, 0.0062), { col: LEMON, par: [T_METAL, 0.18, 1, 1] });
   const Rat = (y) => R0 + fl(y);
   // green enamel band + rims
   gb.add(latheGeo([[R0 + 0.0032, 0.009, 1], [R0 + 0.0052, 0.012], [R0 + 0.0052, 0.039], [R0 + 0.0032, 0.042, 1]], 56), { col: C(0x0a7a3c), par: [T_PLAIN, 0.12, 0, 1] });
-  for (const y of [0.0045, 0.0465]) gb.add(tor(R0 + 0.0045, 0.0046, 6, 56), { m: TRS(0, y, 0), col: LEMON, par: P_METAL });
+  for (const y of [0.0045, yb]) gb.add(tor(R0 + 0.0045, 0.0046, 5, 48), { m: TRS(0, y, 0), col: LEMON, par: P_METAL });
   for (let i = 0; i < n; i++) {
     const th = (i - 4) / n * TAU, h = hOf(i);
     if (h > 0.15) {
@@ -653,7 +646,8 @@ function k4_pearlCoronet() {
   const bump = spl2([[0.046, 0], [0.036, 0.004], [0.028, 0.016], [0.016, 0.026], [0.006, 0.03]], 10); bump.push([0, 0.0305]);
   const sg = sheetGeo({ n: 8, R0, y0: 0, yb, thick: 0.0064, point: () => ({ half: bump }) });
   gb.add(sg, { col: CHAMP, par: [T_METAL, 0.2, 1, 1] });
-  for (const y of [0.004, yb]) gb.add(tor(R0 + 0.0043, 0.0044, 6, 56), { m: TRS(0, y, 0), col: CHAMP, par: P_METAL });
+  gb.add(bandGeo(R0, 0, yb, 0.0064), { col: CHAMP, par: [T_METAL, 0.2, 1, 1] });
+  for (const y of [0.004, yb]) gb.add(tor(R0 + 0.0043, 0.0044, 5, 48), { m: TRS(0, y, 0), col: CHAMP, par: P_METAL });
   for (let i = 0; i < 8; i++) {
     const th = i / 8 * TAU;
     gb.add(sph(12, 8), { m: TRS(Math.sin(th) * (R0 + 0.001), yb + 0.043, Math.cos(th) * (R0 + 0.001), 0, 0, 0, 0.0155), col: PEARL, par: P_PEARL });
@@ -672,7 +666,7 @@ function k4_pearlCoronet() {
     let acc = 0, next = 0.03;
     for (let k = 1; k < prof.length - 3; k++) {
       acc += Math.hypot(prof[k][0] - prof[k - 1][0], prof[k][1] - prof[k - 1][1]);
-      if (acc >= next) { next += 0.0215; gb.add(sph(8, 6), { m: TRS(sn * prof[k][0], prof[k][1], cs * prof[k][0], 0, 0, 0, 0.0102), col: PEARL, par: P_PEARL }); }
+      if (acc >= next) { next += 0.0215; gb.add(sph(7, 5), { m: TRS(sn * prof[k][0], prof[k][1], cs * prof[k][0], 0, 0, 0, 0.0102), col: PEARL, par: P_PEARL }); }
     }
   }
   // top: amethyst ball, gold collar, star

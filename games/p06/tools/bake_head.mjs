@@ -4,6 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { headDist, Zf } from './head_shape.mjs';
 import { clamp, sstep, g2, spline, writeBin } from './lib/util.mjs';
+import { surfaceNets } from './lib/mesher.mjs';
+import { earDist, EAR_BOUNDS } from './ear_shape.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith(`--${k}=`)); return a ? a.slice(k.length + 3) : d; };
@@ -102,13 +104,13 @@ for (let j = 0; j < NU; j++) { nrm[j * 3] = 0; nrm[j * 3 + 1] = 1; nrm[j * 3 + 2
 // ---- paint: lip, blush, scalp, thickness, AO ; skin weights ----
 const hairlineY = spline([[0, 71], [20, 70], [38, 64], [52, 50], [62, 30], [70, 8], [76, -14], [84, -22], [92, -8], [100, 6], [112, -6], [125, -38], [140, -60], [160, -72], [180, -76]]);
 const paint = new Uint8Array(NU * NV * 4), paint2 = new Uint8Array(NU * NV * 4);
-const info = {};
+const info = {}; const lineA = new Uint8Array(NU * NV);
 for (let v = 0; v < NU * NV; v++) {
   const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
   const nx = nrm[v * 3], ny = nrm[v * 3 + 1], nz = nrm[v * 3 + 2];
-  info.lip = 0; info.lid = 0;
+  info.lip = 0; info.lid = 0; info.line = 0;
   let lip = 0, lid = 0;
-  if (z > 40) { const zf = Zf(x, y, info); if (Math.abs(z - zf) < 6) { lip = info.lip; lid = info.lid; } }
+  if (z > 40) { const zf = Zf(x, y, info); if (Math.abs(z - zf) < 6) { lip = info.lip; lid = info.lid; lineA[v] = Math.round(clamp(info.line, 0, 1) * 255); } }
   const ax = Math.abs(x);
   let blush = 0;
   if (z > 30) blush = 0.95 * g2(ax - 40, y + 45, 19, 13) + 0.5 * g2(ax, y + 49, 9, 8) + 0.3 * g2(ax, y + 98, 12, 8);
@@ -145,5 +147,16 @@ for (let v = 0; v < NU * NV; v++) for (let c = 0; c < 3; c++) {
   qn[v * 3 + c] = Math.round(clamp(nrm[v * 3 + c], -1, 1) * 127);
 }
 const out = path.join(here, '..', 'assets', arg('out', 'head.bin'));
-const bytes = writeBin(out, { kind: 'head', NU, NV, min: mn.map((v) => v / 1000), max: mx.map((v) => v / 1000) }, { pos: qp, nrm: qn, paint, paint2 });
+// ---- ear (one side, head space metres) ----
+const ear = surfaceNets((x, y, z) => Math.max(earDist(x, y, z), -headDist(x, y, z) - 2.0), EAR_BOUNDS.min, EAR_BOUNDS.max, 0.55 / Math.min(Q, 1));
+console.log('ear', ear.stats);
+const earPos = new Float32Array(ear.pos.length); for (let i = 0; i < earPos.length; i++) earPos[i] = ear.pos[i] / 1000;
+const earNrm = new Int8Array(ear.nrm.length); for (let i = 0; i < earNrm.length; i++) earNrm[i] = Math.round(clamp(ear.nrm[i], -1, 1) * 127);
+const earAO = new Uint8Array(ear.pos.length / 3);
+for (let v = 0; v < earAO.length; v++) {
+  const x = ear.pos[v * 3], y = ear.pos[v * 3 + 1], z = ear.pos[v * 3 + 2], nx = ear.nrm[v * 3], ny = ear.nrm[v * 3 + 1], nz = ear.nrm[v * 3 + 2];
+  let occ = 0; for (const [h, w] of [[1.2, 0.4], [3, 0.35], [6, 0.25]]) { const d = Math.min(earDist(x + nx * h, y + ny * h, z + nz * h), headDist(x + nx * h, y + ny * h, z + nz * h)); occ += w * clamp((h - d) / h, 0, 1); }
+  earAO[v] = Math.round(clamp(1 - occ * 1.2, 0, 1) * 255);
+}
+const bytes = writeBin(out, { kind: 'head', NU, NV, min: mn.map((v) => v / 1000), max: mx.map((v) => v / 1000) }, { pos: qp, nrm: qn, paint, paint2, line: lineA, earPos, earNrm, earIdx: ear.idx, earAO });
 console.log('wrote', out, (bytes / 1e6).toFixed(2), 'MB', 'bbox', mn.map((v) => v.toFixed(1)), mx.map((v) => v.toFixed(1)));

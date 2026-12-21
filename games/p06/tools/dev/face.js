@@ -18,7 +18,7 @@ export async function build(engine, P) {
   const skeleton = new THREE.Skeleton([chest, neck, headB]);
   const head = await loadHead('../assets/' + (q.get('hb') || 'head.bin'));
   const hm = buildHeadMeshes(head, skeleton);
-  for (const m of [hm.mesh, hm.proxy]) { root.add(m); m.bind(skeleton, new THREE.Matrix4()); }
+  for (const m of hm.all) { root.add(m); m.bind(skeleton, new THREE.Matrix4()); }
   const eyes = buildEyes(head, headB, skeleton);
   for (const m of [...eyes.lashes, ...eyes.brows]) { root.add(m); m.bind(skeleton, new THREE.Matrix4()); }
   const orb = new THREE.Mesh(new THREE.SphereGeometry(0.02, 16, 12), makeGlow({ surface: `col = vec3(8.0, 6.0, 3.0);` }));
@@ -48,6 +48,7 @@ export async function build(engine, P) {
     turn: (y, x = 0, z = 0) => { headB.rotation.set(x, y, z); engine.frame(0); },
     light: (x, y, z, k) => { G.uOrbPos.value[0].set(x, y, z); if (k) G.uOrbCol.value[0].copy(lin(0xfff0dc, k)); engine.frame(0); },
   };
+  PU.uLid.value.set(0.13, 0.22, 0.13, 0.22);
   api.view('front');
   return api;
 }

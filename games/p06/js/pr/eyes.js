@@ -264,13 +264,13 @@ function browGeometry(head, side, rng) {
     return best;
   };
   // brow centre line: starts near the nose bridge, arches, tapers towards the temple
-  const N = 520; const P = [], Nn = [], idx = [], si = [], sw = [], aB = [];
+  const N = 1000; const P = [], Nn = [], idx = [], si = [], sw = [], aB = [];
   const SEG = 4, SIDES = 3;
   for (let i = 0; i < N; i++) {
     const t = Math.pow(rng(), 0.9);                      // 0 = inner end, 1 = tail
     const cx = 0.0135 + t * 0.0475;
-    const arch = 0.0085 + 0.0062 * Math.sin(Math.min(t / 0.66, 1) * Math.PI * 0.5) - 0.0075 * Math.pow(Math.max(t - 0.66, 0) / 0.34, 1.5);
-    const halfW = 0.0027 * (1 - 0.86 * Math.pow(t, 2.2)) + 0.0003;
+    const arch = 0.0062 + 0.0062 * Math.sin(Math.min(t / 0.66, 1) * Math.PI * 0.5) - 0.0075 * Math.pow(Math.max(t - 0.66, 0) / 0.34, 1.5);
+    const halfW = 0.0033 * (1 - 0.86 * Math.pow(t, 2.2)) + 0.0003;
     const off = (rng() * 2 - 1);
     const y = arch + off * halfW * (1.0 - 0.3 * rng());
     const v = surf(cx, y); if (v < 0) continue;
@@ -278,12 +278,12 @@ function browGeometry(head, side, rng) {
     const nx = nrm[v * 3], ny = nrm[v * 3 + 1], nz = nrm[v * 3 + 2];
     // growth direction: inner hairs point up, the rest sweep outward along the arch; upper-row hairs lean down, lower-row up (they meet at the spine)
     const sweep = Math.min(1, t * 2.2);
-    let dx = sg * (0.25 + 0.75 * sweep), dy = (1 - sweep) * 0.95 + 0.28 * Math.cos(t * 2.6) - off * 0.38 * sweep - 0.55 * Math.max(t - 0.6, 0);
+    let dx = sg * (0.45 + 0.55 * sweep), dy = (1 - sweep) * 0.75 + 0.26 * Math.cos(t * 2.6) - off * 0.36 * sweep - 0.55 * Math.max(t - 0.6, 0);
     let dz = 0;
     // project onto the tangent plane
     const dn = dx * nx + dy * ny + dz * nz; dx -= dn * nx; dy -= dn * ny; dz -= dn * nz;
     const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
-    const len = (0.0050 + rng() * 0.0030) * (1 - 0.40 * t);
+    const len = (0.0036 + rng() * 0.0022) * (1 - 0.35 * t);
     const r0 = 0.00014 + rng() * 0.00005;
     const base = P.length / 3;
     // side vector
@@ -321,7 +321,7 @@ function makeBrowMat() {
     vertMain: /* glsl */`vRnd = aB.w; transformed += exprDeform(aB.xyz - uHeadC);`,
     fragPars: /* glsl */`varying float vRnd;`,
     surface: /* glsl */`
-      s.albedo = mix(vec3(0.20, 0.105, 0.045), vec3(0.34, 0.20, 0.085), vRnd); s.rough = 0.4; s.spec = 0.5; s.wrap = 0.4;
+      s.albedo = mix(vec3(0.26, 0.15, 0.06), vec3(0.42, 0.27, 0.11), vRnd); s.rough = 0.4; s.spec = 0.5; s.wrap = 0.4;
     `,
   });
 }

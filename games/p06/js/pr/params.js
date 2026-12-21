@@ -6,9 +6,9 @@ export const EYE = {
   rEye: 0.0250,                          // eyeball radius
   rLid: 0.0264,                          // outer radius of the closed lid shell
   // almond opening in eye-spherical angles (a: azimuth, + = temporal side; b: elevation), degrees
-  aIn: -45, aOut: 47, bIn: -5, bOut: 3.5,
-  hU: 29, eU: 0.62, skU: 0.35,
-  hL: 15, eL: 0.80, skL: 0.40,
+  aIn: -49, aOut: 48, bIn: -5.5, bOut: 3.5,
+  hU: 31, eU: 0.60, skU: 0.35,
+  hL: 16, eL: 0.78, skL: 0.40,
   irisR: 0.0093,
 };
 export function lidU(aDeg) { return (aDeg - EYE.aIn) / (EYE.aOut - EYE.aIn); }

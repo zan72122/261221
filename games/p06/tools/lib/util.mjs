@@ -6,7 +6,8 @@ export const smax = (a, b, k) => -smin(-a, -b, k);
 export const g1 = (d, s) => Math.exp(-(d * d) / (s * s));
 export const g2 = (dx, dy, sx, sy) => Math.exp(-(dx * dx) / (sx * sx) - (dy * dy) / (sy * sy));
 // C1 cubic Hermite spline through sorted [x,y] points (finite-difference tangents), linear extrapolation outside
-export function spline(pts) {
+export function spline(pts0) {
+  const pts = pts0.slice().sort((a, b) => a[0] - b[0]);
   const n = pts.length; const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   const m = new Array(n);
   for (let i = 0; i < n; i++) {
