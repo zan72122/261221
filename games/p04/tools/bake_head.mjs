@@ -150,12 +150,12 @@ function buildLashes() {
       tubes.push({ pts, anchor: eyePoint(side, r, a, lc.eu), color: LASHC, up: f.alp, kind: 'eye' });
     }
     // lower lashes (short, sparse, outer half)
-    for (let i = 0; i < 12; i++) {
-      const s = mix(-0.1, 0.96, (i + 0.5) / 12);
+    for (let i = 0; i < 7; i++) {
+      const s = mix(0.2, 0.96, (i + 0.5) / 7);
       const a = aOfS(s); lidCurves(a, lc);
       const e = lc.el - 0.01, r = EYE.R + EYE.lid * 0.9;
       const root = eyePoint(side, r, a, e), f = eyeFrame(side, a, e);
-      const L = 0.2 + 0.14 * sstep(0, 0.9, s) + 0.06 * rnd();
+      const L = 0.12 + 0.1 * sstep(0, 0.9, s) + 0.04 * rnd();
       const pts = [];
       for (let k = 0; k <= 4; k++) {
         const t = k / 4;

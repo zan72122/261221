@@ -198,15 +198,16 @@ export function createPrincess(ctx) {
   patchMaterial(liningMat, {
     key: 'lining',
     color: /* glsl */ `{
-      // soft knife pleats down the petticoat + eyelet lace band at the hem
-      float v = vUv0.y, u = vUv0.x * 56.0;
+      // petticoat: three ruffle tiers, each shaded under the one above and finished with a scalloped lace edge
+      float v = vUv0.y;
       float pl = sin(vUv0.x * 6.2831853 * 42.0);
-      diffuseColor.rgb *= 0.9 + 0.1 * pl * smoothstep(0.1, 0.5, v);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.9, 0.9), 0.35 * smoothstep(0.3, 1.0, v));
-      float band = smoothstep(0.86, 0.88, v);
-      float hole = smoothstep(0.26, 0.2, length(vec2(fract(u) - 0.5, (v - 0.93) * 14.0)));
-      diffuseColor.rgb *= 1.0 - 0.35 * hole * band;
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.85, 0.88), band * 0.25);
+      vec3 c = mix(vec3(1.0, 0.93, 0.9), vec3(1.0, 0.8, 0.86), smoothstep(0.15, 1.0, v));
+      float tv = v * 3.0 + 0.05 * sin(vUv0.x * 6.2831853 * 28.0);
+      float tf = fract(tv);
+      c *= 0.74 + 0.26 * smoothstep(0.0, 0.4, tf);
+      c = mix(c, vec3(1.0, 0.97, 0.95), smoothstep(0.85, 0.9, tf) * 0.85);
+      c *= 0.92 + 0.08 * pl;
+      diffuseColor.rgb = c;
     }`,
   });
   const skirtMeshes = [];
@@ -238,7 +239,7 @@ export function createPrincess(ctx) {
   const v3 = new THREE.Vector3(), m4 = new THREE.Matrix4();
   const colPts = {
     head: [[0, 1.6, -0.9, 9.5], [0, -3.4, 3.2, 7.3]],
-    torso: [[0, -13.5, -1.6, 3.9], [0, -31, -1.0, 10.8], [10.5, -24.5, -2.4, 6.4], [-10.5, -24.5, -2.4, 6.4], [0, -45, -1.6, 8.6], [0, -21, 7.5, 7.5]],
+    torso: [[0, -13.5, -1.6, 3.9], [0, -31, -1.0, 10.8], [10.5, -24.5, -2.4, 6.4], [-10.5, -24.5, -2.4, 6.4], [0, -45, -1.6, 8.6], [0, -21, 7.5, 7.5], [9.0, -21.5, 3.6, 6.2], [-9.0, -21.5, 3.6, 6.2]],
   };
 
   function placeWaist() {
@@ -339,6 +340,7 @@ export function createPrincess(ctx) {
     for (let c = 0; c < silk.cols; c += 4) { const i = (hemRow + c) * 3; hy += silk.p[i + 1]; hr += Math.hypot(silk.p[i] - silk.axis.x, silk.p[i + 2] - silk.axis.z); }
     const nSample = silk.cols / 4; hy /= nSample; hr /= nSample;
     hair.cone = { x: silk.axis.x, z: silk.axis.z, topY: silk.axis.y, topR: 0.1, botY: hy, botR: hr + 0.02 };
+    { const te = torso.matrixWorld.elements, fl = Math.hypot(te[8], te[10]) || 1; hair.wall = { ax: te[12], az: te[14], fx: te[8] / fl, fz: te[10] / fl, y0: root.position.y }; }
     hair.step(h, env);
     hair.updateMesh();
     // gems twinkle

@@ -8,7 +8,7 @@ const rad = (d) => (d * Math.PI) / 180;
 export const EYE = {
   x: 3.42, y: 0.0, z: 5.55, R: 2.62, lid: 0.3,
   a0: rad(4), awIn: rad(38), awOut: rad(40),
-  EU: rad(26.5), EL: rad(21.5), tilt: rad(5.0),
+  EU: rad(24.5), EL: rad(21.5), tilt: rad(5.0),
   irisR: 1.3, pupilR: 0.5,
 };
 // lid curves in eye angular coordinates. a = azimuth (rad, + = temporal)
@@ -28,7 +28,7 @@ const _lc = { s: 0, eu: 0, el: 0 };
 
 // ------------------------------------------------------------------ mouth curves
 // Lip curves are snapped onto the lip-less face surface so they wrap around the muzzle.
-export const MW = 2.3; // half width of mouth
+export const MW = 1.95; // half width of mouth
 const lipU = [], lipL = [], lipM = [];
 let lipsBuilt = false;
 const mouthCorner = [0, 0, 0];
@@ -52,11 +52,11 @@ function buildLips() {
     lipM.push([xm, ym, zm + 0.12 - 0.06 * au, 0.085 + 0.02 * au]);
     // upper lip: cupid's bow (two lobes) tapering to the corners
     const x = u * MW;
-    const ru = 0.33 * Math.pow(Math.max(0, 1 - Math.pow(au, 2.2)), 0.8) * (1 - 0.15 * gauss(u, 0.15)) + 0.012;
+    const ru = 0.35 * Math.pow(Math.max(0, 1 - Math.pow(au, 2.2)), 0.8) * (1 - 0.15 * gauss(u, 0.15)) + 0.012;
     const yu = -5.98 + 0.42 * u * u + 0.05 * gauss(au - 0.22, 0.18);
     lipU.push([x, yu, snapSurfZ(sdFaceNoLips, x, yu, 10) + 0.02 + 0.06 * gauss(u, 0.5) - ru * 0.25, ru]);
     // lower lip: fuller
-    const rl = 0.43 * Math.pow(Math.max(0, 1 - Math.pow(au, 2.0)), 0.85) + 0.012;
+    const rl = 0.46 * Math.pow(Math.max(0, 1 - Math.pow(au, 2.0)), 0.85) + 0.012;
     const yl = -6.68 + 0.76 * u * u;
     lipL.push([x, yl, snapSurfZ(sdFaceNoLips, x, yl, 10) - 0.02 - rl * 0.3, rl]);
   }
@@ -111,14 +111,14 @@ export function sdHeadBase(x, y, z) {
   let d = sdEllipsoid(x, y, z, 0, 2.5, -1.4, 7.95, 8.45, 9.3);
   d = smin(d, sdEllipsoid(x, y, z, 0, 3.6, 2.9, 6.5, 5.6, 5.75), 2.6);
   // face mass: egg-shaped, narrowing toward the chin (heart-shaped face)
-  const tp = mix(0.76, 1.05, sstep(-10.2, -0.5, y));
+  const tp = mix(0.66, 1.05, sstep(-9.6, -0.5, y));
   const ys = y - 0.5 * Math.max(0, 6.0 - z);
-  d = smin(d, sdEllipsoid(x / tp, ys, z, 0, -3.0, 2.75, 6.2, 6.5, 5.95) * 0.8, 3.0);
+  d = smin(d, sdEllipsoid(x / tp, ys, z, 0, -3.0, 2.75, 6.2, 6.05, 5.95) * 0.8, 3.0);
   // cheeks (explicit pair so the midline stays smooth)
   const ch = smin(sdEllipsoid(x, y, z, 3.6, -2.45, 5.65, 2.75, 2.45, 2.7), sdEllipsoid(x, y, z, -3.6, -2.45, 5.65, 2.75, 2.45, 2.7), 1.5);
   d = smin(d, ch, 2.8);
   // chin
-  d = smin(d, sdEllipsoid(x, y, z, 0, -8.15, 6.0, 1.9, 1.45, 1.75), 2.2);
+  d = smin(d, sdEllipsoid(x, y, z, 0, -7.8, 6.05, 1.55, 1.3, 1.6), 2.2);
   // jaw angle under the ear
   d = smin(d, sdSphere(ax, y, z, 3.9, -3.8, 0.6, 1.5), 3.0);
   return d;
@@ -190,7 +190,7 @@ function carveEyes(d, ax, y, z) {
 }
 
 export function sdNeck(x, y, z) {
-  return sdCone(x, y, z, 0, -6.5, -0.9, 0, -20.5, -2.3, 2.95, 3.15);
+  return sdCone(x, y, z, 0, -6.5, -0.9, 0, -20.5, -2.3, 2.62, 2.9);
 }
 
 // Full head skin (head + ears + neck)
@@ -252,7 +252,7 @@ export function skinColor(x, y, z, nx, ny, nz, o) {
   const warm = gauss(y + 2.5, 5.0) * sstep(4, 9, z);
   c[1] -= 0.012 * warm; c[2] -= 0.02 * warm;
   // blush
-  const bl = gauss(Math.hypot(ax - 4.1, (y + 2.9) * 1.25, (z - 7.6) * 0.6), 2.2) * 0.5;
+  const bl = gauss(Math.hypot(ax - 4.1, (y + 2.9) * 1.25, (z - 7.6) * 0.6), 2.2) * 0.3;
   lerp3(c, BLUSH, bl, c);
   // nose tip + chin + ear + knuckle warmth
   const nt = gauss(Math.hypot(x, y + 3.3, z - 10.2), 1.0) * 0.22 + gauss(Math.hypot(x, y + 8.6, z - 8.0), 1.4) * 0.1;
@@ -281,6 +281,9 @@ export function skinColor(x, y, z, nx, ny, nz, o) {
     lerp3(c, LASH, lashline, c);
     gloss = mix(gloss, 0.5, wall);
   }
+  // soft shadow under the jaw and down the front of the neck, so the chin reads against the neck
+  const uj = sstep(-8.3, -10.2, y) * sstep(8.0, 3.5, z) * sstep(-21, -13.5, y);
+  lerp3(c, [0.82, 0.56, 0.5], uj * 0.34, c);
   // eyebrows underpaint
   if (z > 5.5 && y > 1.2) {
     const bd = browDist(ax, y);

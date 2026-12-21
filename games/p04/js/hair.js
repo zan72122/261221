@@ -69,29 +69,29 @@ export class Hair {
       const x = PART_X - t * 0.9;
       for (const side of [1, -1]) {
         const jp = (rnd() - 0.5) * 0.03;
-        const front = t < 0.24 && i % 2 === 0;
+        const front = (i === 0 || i === 3);
         add([SKULL_C[0] + x + side * 0.3, SKULL_C[1] + Math.cos(phi + jp) * 10, SKULL_C[2] + Math.sin(phi + jp) * 10], side, 1.15 + rnd() * 0.3, {
-          free: front ? 30 + rnd() * 10 : 62 + rnd() * 12 + t * 8, lift: 1, sweep: (side < 0 ? 1.25 : 0.95) * (front ? 1.25 : 1),
-          fwd: front ? 0.2 : 0, kind: front ? 1 : 0, width: 2.3,
+          free: front ? 22 + rnd() * 8 : 62 + rnd() * 12 + t * 8, lift: 1, sweep: (side < 0 ? 1.25 : 0.95) * (front ? 1.25 : 1),
+          fwd: front ? 0.2 : 0, kind: front ? 1 : 0, width: front ? 2.6 : 3.7,
         });
       }
     }
     // (b) crown fan toward the back
-    for (let i = 0; i < 22; i++) {
-      const a = ((i + 0.5) / 22 - 0.5) * Math.PI * 1.25;
-      add([PART_X - 0.9 + Math.sin(a) * 1.2, 12, -3.8 - Math.cos(a) * 0.8], Math.sin(a) >= 0 ? 1 : -1, 1.2 + rnd() * 0.3, { free: 72 + rnd() * 10, lift: 0.9, sweep: Math.abs(Math.sin(a)) * 0.9, yRel: -4.5, width: 2.4 });
+    for (let i = 0; i < 18; i++) {
+      const a = ((i + 0.5) / 18 - 0.5) * Math.PI * 1.25;
+      add([PART_X - 0.9 + Math.sin(a) * 3.4, 12, -4.6 - Math.cos(a) * 2.4], Math.sin(a) >= 0 ? 1 : -1, 1.2 + rnd() * 0.3, { free: 72 + rnd() * 10, lift: 0.9, sweep: Math.abs(Math.sin(a)) * 0.9, yRel: -4.5, width: 3.8 });
     }
     // (c) under layer: ring of roots half way down
     for (let i = 0; i < 44; i++) {
       const a = (i / 44) * Math.PI * 2 + 0.07;
       const sx = Math.sin(a), cz = Math.cos(a);
       if (cz > 0.55) continue;      // not on the forehead
-      add([sx * 7.2, 6.2 + rnd() * 1.2, -1.4 + cz * 8.5], sx >= 0 ? 1 : -1, 0.75 + rnd() * 0.25, { free: 66 + rnd() * 14, lift: 0.45, sweep: 0.35, width: 2.3, yRel: cz > 0 ? -0.5 : -4.0 });
+      add([sx * 7.2, 6.2 + rnd() * 1.2, -1.4 + cz * 8.5], sx >= 0 ? 1 : -1, 0.75 + rnd() * 0.25, { free: 66 + rnd() * 14, lift: 0.45, sweep: 0.35, width: 3.6, yRel: cz > 0 ? -0.5 : -4.0 });
     }
     // (d) nape layer
     for (let i = 0; i < 26; i++) {
       const a = ((i + 0.5) / 26 - 0.5) * Math.PI * 1.15 + Math.PI;
-      add([Math.sin(a) * 7.0, -0.5 + rnd() * 1.5, -1.4 + Math.cos(a) * 8.6], Math.sin(a) >= 0 ? 1 : -1, 0.45 + rnd() * 0.2, { free: 60 + rnd() * 16, lift: 0.1, sweep: 0.2, width: 2.2, yRel: -6.0, step: 1.3 });
+      add([Math.sin(a) * 7.0, -0.5 + rnd() * 1.5, -1.4 + Math.cos(a) * 8.6], Math.sin(a) >= 0 ? 1 : -1, 0.45 + rnd() * 0.2, { free: 60 + rnd() * 16, lift: 0.1, sweep: 0.2, width: 3.4, yRel: -6.0, step: 1.3 });
     }
     this.strands = strands;
     const NS = (this.NS = strands.length);
@@ -112,7 +112,10 @@ export class Hair {
         else {
           // rest pose continues the combed direction, bending to vertical
           const j = k - np + 1, b = Math.min(1, j / 4);
-          const ex = dx * (1 - b), ey = dy * (1 - b) - b, ez = dz * (1 - b);
+          // strands that leave the head at the sides are tucked back behind the shoulders
+          const back = st.kind ? 0 : Math.max(0, Math.min(1, (last[2] + 7.5) / 6)) * Math.max(0, 1 - (j - 1) / 7);
+          const inw = st.kind ? 0 : -Math.sign(last[0]) * 0.22 * back;
+          const ex = dx * (1 - b) + inw, ey = dy * (1 - b) - b, ez = dz * (1 - b) - 0.38 * back;
           const el = Math.hypot(ex, ey, ez);
           this.local[i] = this.local[i - 3] + (ex / el) * segF; this.local[i + 1] = this.local[i - 2] + (ey / el) * segF; this.local[i + 2] = this.local[i - 1] + (ez / el) * segF;
         }
@@ -122,6 +125,7 @@ export class Hair {
     this.colliders = [];     // world-space spheres [x,y,z,r] filled each frame by the princess
     this.capsules = [];      // world-space capsules [ax,ay,az,bx,by,bz,r]
     this.cone = null;        // skirt cone {x,z,topY,topR,botY,botR}
+    this.wall = null;        // {ax, az, fx, fz, y0}: body axis + facing direction
     this._buildMesh();
     this.first = true;
   }
@@ -133,8 +137,8 @@ export class Hair {
     const uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3);
     const idx = new Uint32Array(NS * (NP - 1) * SIDES * 6);
     let ii = 0;
-    const base = new THREE.Color(0.86, 0.6, 0.2).convertSRGBToLinear();   // golden blonde
-    const light = new THREE.Color(1.0, 0.86, 0.5).convertSRGBToLinear();
+    const base = new THREE.Color(0.78, 0.5, 0.15).convertSRGBToLinear();   // golden blonde
+    const light = new THREE.Color(1.0, 0.83, 0.44).convertSRGBToLinear();
     for (let s = 0; s < NS; s++) {
       const st = this.strands[s];
       for (let k = 0; k < NP; k++) for (let a = 0; a < SIDES; a++) {
@@ -142,7 +146,7 @@ export class Hair {
         uv[v * 2] = a / SIDES + st.curl * 0.1; uv[v * 2 + 1] = k / (NP - 1);
         const t = k / (NP - 1);
         const m = THREE.MathUtils.clamp((st.shade - 0.86) / 0.3 * 0.75 + t * 0.35, 0, 1);
-        const rootDark = 0.78 + 0.22 * THREE.MathUtils.smoothstep(t, 0.0, 0.2);
+        const rootDark = (0.74 + 0.26 * THREE.MathUtils.smoothstep(t, 0.0, 0.2)) * (0.6 + 0.4 * Math.min(1, st.lift + 0.15));
         col[v * 3] = THREE.MathUtils.lerp(base.r, light.r, m) * rootDark; col[v * 3 + 1] = THREE.MathUtils.lerp(base.g, light.g, m) * rootDark; col[v * 3 + 2] = THREE.MathUtils.lerp(base.b, light.b, m) * rootDark;
         if (k < NP - 1) {
           const b = (s * NP + k) * SIDES + ((a + 1) % SIDES), c = v + SIDES, d = b + SIDES;
@@ -174,7 +178,7 @@ export class Hair {
             #ifdef USE_TANGENT
               normal = normalize(normal + normalize(vTangent) * fib * 0.42);
             #endif
-            diffuseColor.rgb *= 0.86 + 0.2 * fib;
+            diffuseColor.rgb *= 0.8 + 0.3 * fib;
           }`)
         .replace('#include <lights_fragment_end>', /* glsl */ `#include <lights_fragment_end>
           {
@@ -183,7 +187,7 @@ export class Hair {
               vec3 Lh = directionalLights[0].direction;
               float tr = pow(saturate(dot(geometryViewDir, -Lh) * 0.5 + 0.5), 3.0);
               float rim = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 2.5);
-              reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * (tr * 0.5 + rim * 0.22 * (0.4 + tr));
+              reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * (tr * 0.28 + rim * 0.2 * (0.4 + tr));
             #endif
           }`);
     };
@@ -201,7 +205,7 @@ export class Hair {
     const g = (env.gravity ?? 9.8) * dt * dt;
     const damp = Math.pow(0.02, dt);            // strong air damping (hair is light)
     const dragK = Math.min(1, 2.2 * dt);
-    const sph = this.colliders, caps = this.capsules, cone = this.cone;
+    const sph = this.colliders, caps = this.capsules, cone = this.cone, wall = this.wall;
     const first = this.first; this.first = false;
     for (let s = 0; s < NS; s++) {
       const np = this.pinN[s], st = this.strands[s];
@@ -219,8 +223,8 @@ export class Hair {
         p[i] += vx; p[i + 1] += vy - g; p[i + 2] += vz;
         // shape memory near the root keeps the volume / the combed direction
         const j = k - np;
-        if (j < 5) {
-          const m = 0.32 * (1 - j / 5) * (1 - j / 5);
+        if (j < 9) {
+          const m = 0.3 * (1 - j / 9) * (1 - j / 9);
           p[i] += (wx - p[i]) * m; p[i + 1] += (wy - p[i + 1]) * m; p[i + 2] += (wz - p[i + 2]) * m;
         }
       }
@@ -261,6 +265,15 @@ export class Hair {
               const dx = x - cone.x, dz = z - cone.z, rr = Math.hypot(dx, dz);
               if (rr < rm && y > cone.botY - 0.05) { const f = rm / (rr + 1e-6); x = cone.x + dx * f; z = cone.z + dz * f; }
             }
+            // long hair stays behind the shoulders: a soft wall that turns with the body (front locks are exempt)
+            if (wall && !st.kind) {
+              const yy = y - wall.y0;
+              if (yy < 1.32) {
+                const lim = yy > 1.2 ? -0.045 + ((yy - 1.2) / 0.12) * 0.15 : -0.045;
+                const f = (x - wall.ax) * wall.fx + (z - wall.az) * wall.fz;
+                if (f > lim) { const d = (f - lim) * 0.7; x -= wall.fx * d; z -= wall.fz * d; }
+              }
+            }
             if (y < 0.02) y = 0.02;
             p[i] = x; p[i + 1] = y; p[i + 2] = z;
           }
@@ -278,7 +291,7 @@ export class Hair {
     const axx = e[12] + e[4] * 2 * 1, axz = e[14] + e[6] * 2 * 1;
     const hcx = e[0] * 0 + e[4] * 2.5 + e[8] * -1.4 + e[12], hcy = e[1] * 0 + e[5] * 2.5 + e[9] * -1.4 + e[13], hcz = e[2] * 0 + e[6] * 2.5 + e[10] * -1.4 + e[14];
     for (let s = 0; s < NS; s++) {
-      const st = this.strands[s], W = st.width * S, T = W * 0.3;
+      const st = this.strands[s], W = st.width * S, T = W * 0.26;
       for (let k = 0; k < NP; k++) {
         const i = (s * NP + k) * 3;
         const a = (s * NP + Math.max(0, k - 1)) * 3, b = (s * NP + Math.min(NP - 1, k + 1)) * 3;
@@ -295,7 +308,7 @@ export class Hair {
         const nx = by * tz - bz * ty, ny = bz * tx - bx * tz, nz = bx * ty - by * tx;
         const v = k / (NP - 1);
         const tp = Math.min(1, 0.35 + v * 6) * (1 - 0.8 * Math.max(0, (v - 0.7) / 0.3) ** 1.5);
-        const w = W * tp, th = T * tp;
+        const w = W * tp, th = T * tp * (k < this.pinN[s] ? 0.55 : 1);
         for (let sd = 0; sd < SIDES; sd++) {
           const ph = (sd / SIDES) * Math.PI * 2, cs = Math.cos(ph), sn = Math.sin(ph);
           const o = ((s * NP + k) * SIDES + sd) * 3;
