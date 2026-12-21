@@ -64,7 +64,9 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
   // ---------------- カメラ
   const shots = {
     intro: { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 34 },
-    charge: { pos: new THREE.Vector3(-1.55, 1.45, 2.25), look: new THREE.Vector3(-0.85, 1.86, -0.1), fov: 52 },
+    charge: { pos: new THREE.Vector3(-1.55, 1.45, 2.25), look: new THREE.Vector3(-0.85, 1.86, -0.1), fov: 52 },   // 姫とレンズを一緒に
+    chargeA: { pos: new THREE.Vector3(-1.58, 1.40, 1.15), look: new THREE.Vector3(-1.45, 1.42, -0.30), fov: 46 }, // 髪を手にした姫（ともす前）
+    chargeMix: { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 50 },
     search: { pos: L.CAM.clone(), look: L.CAM.clone().add(new THREE.Vector3(0, -Math.tan(6 * DEG), -1).multiplyScalar(10)), fov: 50 },
     close: { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 40 },
     finale: { pos: new THREE.Vector3(-1.42, 1.50, 1.25), look: new THREE.Vector3(-0.55, 1.80, -8.0), fov: 48 },
@@ -238,7 +240,11 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
     // ---- カメラ
     let sh = shots.search; camRate = 1.6;
     if (S.phase === 'intro') { sh = shots.intro; camRate = 3; }
-    else if (S.phase === 'charge') { sh = shots.charge; camRate = 1.5; }
+    else if (S.phase === 'charge') { // 髪を持つ姫から、光の脈を追ってレンズへ引いていく
+      const k = ss(0.06, 0.75, S.charge); sh = shots.chargeMix;
+      sh.pos.lerpVectors(shots.chargeA.pos, shots.charge.pos, k); sh.look.lerpVectors(shots.chargeA.look, shots.charge.look, k); sh.fov = shots.chargeA.fov + (shots.charge.fov - shots.chargeA.fov) * k;
+      camRate = 1.8;
+    }
     else if (S.phase === 'ignite') { sh = S.pt < 0.9 ? shots.charge : shots.search; camRate = 1.3; }
     else if (S.phase === 'finale' && S.pt > 1.5 && S.pt < 13) { sh = shots.finale; camRate = 0.9; }
     goal.pos.copy(sh.pos); goal.look.copy(sh.look); goal.fov = sh.fov;
