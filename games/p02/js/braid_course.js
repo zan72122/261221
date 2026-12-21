@@ -491,13 +491,14 @@ export function createCourse(G, opts = {}) {
       sweep(pts, 0.01, false);
     }
     // 三つ編みを締める帯
+    const bandA = pos.length / 3; let bandB = bandA;
     {
       const pts = [], NP = 40;
       for (let i = 0; i < NP; i++) {
         const be = TAU * i / NP, y = ay * Math.cos(be), z = az * Math.sin(be);
         pts.push({ p: new V3(0, y, z), n: new V3(0, y / (ay * ay), z / (az * az)).normalize(), b: new V3(1, 0, 0), w: 0.066 });
       }
-      sweep(pts, 0.012, true);
+      sweep(pts, 0.012, true); bandB = pos.length / 3;
     }
     // 結び目
     {
@@ -508,6 +509,8 @@ export function createCourse(G, opts = {}) {
       }
       for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { const a = base + j * NU + i, b = base + j * NU + (i + 1) % NU, c = a + NU, d = b + NU; idx.push(a, b, c, b, d, c); }
     }
+    // 蝶結び（輪・たれ・結び目）は帯より大きく: 遠くからでもリボンと分かるように
+    { const BK = 1.75; for (let v = 0; v < pos.length / 3; v++) { if (v >= bandA && v < bandB) continue; pos[v * 3] *= BK; pos[v * 3 + 1] *= BK; pos[v * 3 + 2] = zK + (pos[v * 3 + 2] - zK) * BK; } }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('aTail', new THREE.Float32BufferAttribute(tail, 1));

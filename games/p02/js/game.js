@@ -199,7 +199,7 @@ export async function createGame(G) {
   }
   function makeStars() {
     // 飛び込んだ場所（Σへ写す）が星になり、次のコースの絡み先になる
-    const p = sledS.pos, U0 = surf.uMin + 4.5, U1 = surf.uMax - 6, Y0 = 1.2, Y1 = surf.yMax - 3.5;
+    const p = sledS.pos, U0 = surf.uMin + 4.5, U1 = surf.uMax - 6, Y0 = 1.2, Y1 = surf.yMax - 5.0;
     const u0 = clamp((p.x - surf.Q.x) * surf.d.x + (p.z - surf.Q.z) * surf.d.z, U0, U1);
     const out = [], n = 1 + (S.rides % 2);
     const olds = (env.anchors || []).concat(fx.stars.anchors ? fx.stars.anchors() : []);
@@ -278,7 +278,7 @@ export async function createGame(G) {
   }
 
   // ------------------------------------------------------------ 毎フレーム
-  const relWind = new V3(), sledCols = [{ type: 'plane', p: new V3(), n: new V3(0, 1, 0) }];
+  const relWind = new V3(), floorCol = { type: 'plane', p: new V3(), n: new V3(0, 1, 0) }, seatCol = { type: 'disc', c: new V3(), n: new V3(0, 1, 0), r: 0.27 }, sledCols = [floorCol];
   function update(dt) {
     const rdt = G.rawDt || dt;
     S.t += dt; S.idle += rdt;
@@ -425,8 +425,8 @@ export async function createGame(G) {
     // ---- コース・姫
     course.update(dt);
     relWind.copy(G.wind);
-    if (riding) { sledCols[0].p.copy(sledS.pos).add(_a.set(0, -0.03, 0)); sledCols[0].n.set(0, 1, 0).applyQuaternion(sledS.q); }
-    else { sledCols[0].p.set(0, 0, 0); sledCols[0].n.set(0, 1, 0); }
+    if (riding) { seatCol.n.set(0, 1, 0).applyQuaternion(sledS.q); seatCol.c.copy(sledS.pos).addScaledVector(seatCol.n, -0.012); sledCols[0] = seatCol; }
+    else sledCols[0] = floorCol;
     princess.update(dt, { wind: relWind, colliders: sledCols });
     G.shadowFocus.copy(princess.root.position).add(_a.set(0, 0.9, 0));
     camera(dt, rdt);

@@ -12,7 +12,7 @@ export function makeSkinMaterial(shared, rigid = false) {
     specularIntensity: 0.55, envMapIntensity: 0.6,
   });
   const deform = rigid ? `vExt = aExt;` : /* glsl */`
-    vExt = aExt;
+    vExt = aExt; vRestP = position;
     float jw = aExt.z*uFace.x; float cj = cos(jw), sj = sin(jw);
     objectNormal.yz = vec2(cj*objectNormal.y - sj*objectNormal.z, sj*objectNormal.y + cj*objectNormal.z);
     float wN = smoothstep(uNeckRange.x, uNeckRange.y, position.y);
@@ -22,7 +22,7 @@ export function makeSkinMaterial(shared, rigid = false) {
     { vec3 rj = transformed - vec3(transformed.x, uHinge.x, uHinge.y);
       transformed.yz = uHinge.xy + vec2(cj*rj.y - sj*rj.z, sj*rj.y + cj*rj.z);
       float sd = position.x < 0.0 ? -1.0 : 1.0;
-      vec3 dc = position - vec3(sd*0.0172, -0.0484, 0.0775);
+      vec3 dc = position - vec3(sd*0.0152, -0.0486, 0.0786);
       float gc = exp(-dot(dc,dc)/(0.0165*0.0165));
       transformed += gc*(uFace.y*vec3(sd*0.0036, 0.0040, -0.0022) + uFace.z*vec3(-sd*0.0042, -0.0008, 0.0016));
       vec3 dk = position - vec3(sd*0.040, -0.026, 0.066);
@@ -32,13 +32,18 @@ export function makeSkinMaterial(shared, rigid = false) {
   patchStd(mat, {
     uniforms: shared,
     vertPars: /* glsl */`
-      attribute vec4 aExt; varying vec4 vExt;
+      attribute vec4 aExt; varying vec4 vExt; varying vec3 vRestP;
       uniform vec4 uHeadQ; uniform vec3 uNeckPivot; uniform vec2 uNeckRange; uniform vec4 uFace; uniform vec2 uHinge;
       vec3 qrot(vec4 q, vec3 v){ return v + 2.0*cross(q.xyz, cross(q.xyz, v) + q.w*v); }`,
     vertNormal: deform,
     vertPos: deformPos,
-    fragPars: /* glsl */`varying vec4 vExt; uniform float uMagic; uniform vec3 uHairGlow;`,
-    fragDiffuse: /* glsl */`diffuseColor.rgb *= mix(vec3(0.66, 0.40, 0.36), vec3(1.0), vExt.x);`,
+    fragPars: /* glsl */`varying vec4 vExt; varying vec3 vRestP; uniform float uMagic; uniform vec3 uHairGlow;`,
+    fragDiffuse: /* glsl */`diffuseColor.rgb *= mix(vec3(0.66, 0.40, 0.36), vec3(1.0), vExt.x);` + (rigid ? '' : /* glsl */`
+      { // 頬の赤み（やわらかい桃色）と、鼻先・あごのほんのりした血色
+        vec3 dq = vec3(abs(vRestP.x), vRestP.y, vRestP.z) - vec3(0.037, -0.031, 0.068);
+        float bl = exp(-dot(dq*vec3(1.0, 1.25, 0.8), dq*vec3(1.0, 1.25, 0.8))/(0.021*0.021));
+        vec3 dn = vRestP - vec3(0.0, -0.030, 0.105); bl += 0.35*exp(-dot(dn, dn)/(0.011*0.011));
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*vec3(1.0, 0.66, 0.68), clamp(bl, 0.0, 1.0)*0.4); }`),
     fragRough: /* glsl */`roughnessFactor = mix(0.60, 0.22, vExt.w);`,
     fragEmissive: /* glsl */`{
       vec3 Lv = normalize((viewMatrix*vec4(uSunDir, 0.0)).xyz); float ndl = dot(normal, Lv);
@@ -58,7 +63,7 @@ export function makeSkinMaterial(shared, rigid = false) {
 
 // ------------------------------------------------------------ 眼球
 function makeEyeball(P) {
-  const R = P.EYE.R * CM, ri = 0.0131, depth = 0.0027;   // 大きめの虹彩（おとぎ話の姫らしい、やさしい目）
+  const R = P.EYE.R * CM, ri = 0.0147, depth = 0.0029;   // 大きめの虹彩（おとぎ話の姫らしい、やさしい目）
   const NA = 72, NR = 56;
   const pos = [], idx = [];
   const thI = Math.asin(ri / R), zl = R * Math.cos(thI);
@@ -71,7 +76,7 @@ function makeEyeball(P) {
   for (let j = 0; j < NR; j++) for (let i = 0; i < NA; i++) { const a = j * (NA + 1) + i, b = a + 1, c = a + NA + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   const mat = new THREE.ShaderMaterial({
-    uniforms: { ...atmo.u, uR: { value: R }, uRi: { value: ri }, uGaze: { value: new THREE.Matrix3() }, uLid: { value: new THREE.Vector2(0.44, -0.44) }, uPupil: { value: 0.34 }, uFill: { value: new THREE.Color(0.3, 0.3, 0.3) }, uIrisA: { value: new THREE.Color('#d2b756') }, uIrisB: { value: new THREE.Color('#5fa652') }, uIrisC: { value: new THREE.Color('#1c5642') }, uHairGlow: { value: new THREE.Color(1, 0.8, 0.4) } },
+    uniforms: { ...atmo.u, uR: { value: R }, uRi: { value: ri }, uGaze: { value: new THREE.Matrix3() }, uLid: { value: new THREE.Vector2(0.44, -0.44) }, uPupil: { value: 0.34 }, uFill: { value: new THREE.Color(0.3, 0.3, 0.3) }, uIrisA: { value: new THREE.Color('#a3a548') }, uIrisB: { value: new THREE.Color('#3f8f48') }, uIrisC: { value: new THREE.Color('#113c31') }, uHairGlow: { value: new THREE.Color(1, 0.8, 0.4) } },
     vertexShader: /* glsl */`
       uniform mat3 uGaze; uniform vec3 uSunDir; varying vec3 vL; varying vec3 vH; varying vec3 vN; varying vec3 vW; varying vec3 vLl;
       void main(){ vL = position; vH = uGaze*position; vN = normalize(mat3(modelMatrix)*normal); vLl = transpose(mat3(modelMatrix))*uSunDir;
@@ -90,7 +95,7 @@ function makeEyeball(P) {
         vec3 sclera = mix(vec3(0.94, 0.925, 0.91), vec3(0.88, 0.74, 0.72), edge*0.5);
         // 虹彩: 瞳孔のまわりは金、中ほどは若葉色、外周は深い緑。放射状の繊維
         float fib = vnoise(vec3(ang*9.0, rho*2.2, 1.7))*0.6 + vnoise(vec3(ang*26.0, rho*5.0, 4.1))*0.4;
-        vec3 iris = mix(uIrisA, uIrisB, smoothstep(uPupil+0.02, uPupil+0.34, rho + (fib-0.5)*0.14));
+        vec3 iris = mix(uIrisA, uIrisB, smoothstep(uPupil+0.0, uPupil+0.24, rho + (fib-0.5)*0.14));
         iris = mix(iris, uIrisC, smoothstep(0.66, 1.0, rho + (fib-0.5)*0.1));
         iris *= 0.72 + 0.62*fib;
         iris *= 1.0 - 0.72*smoothstep(0.84, 1.0, rho);                         // 外周の濃い輪
@@ -99,10 +104,11 @@ function makeEyeball(P) {
         // 光: 白目はやわらかく、虹彩は光と反対側が明るむ（お椀状の集光）
         float ndl = dot(N, uSunDir);
         vec3 amb = mix(uAmbGround, uAmbSky, N.y*0.5+0.5);
-        vec3 lightS = (uSunCol*clamp(ndl*0.5+0.5, 0.0, 1.0)*0.95 + amb*1.25 + uFill)*0.3183;
+        vec3 ambS = mix(amb, vec3(dot(amb, vec3(0.3333))), 0.65);   // 白目は空の色に染まりすぎない
+        vec3 lightS = (uSunCol*clamp(ndl*0.5+0.5, 0.0, 1.0)*0.95 + ambS*1.25 + uFill)*0.3183;
         vec2 l2 = normalize(vLl.xy + vec2(1e-4));
         float caust = clamp(dot(normalize(vL.xy+vec2(1e-5)), -l2), 0.0, 1.0)*smoothstep(uPupil, 0.9, rho);
-        vec3 lightI = (uSunCol*(0.5 + 1.0*caust) + amb*1.5 + uFill*2.0)*0.3183;
+        vec3 lightI = (uSunCol*(0.36 + 0.8*caust) + amb*1.1 + uFill*1.4)*0.3183;
         vec3 col = mix(sclera*lightS, iris*lightI, inIris);
         // まぶたの影（頭に固定した向きで判定）と目尻・目頭の陰り
         float el = asin(clamp(vH.y/uR, -1.0, 1.0));
@@ -340,7 +346,7 @@ export function createHead(bin, shared) {
     // 頭の向き(胸基準)。yaw:左右 pitch:上下 roll
     setHeadRotation(yaw, pitch, roll = 0) { _e.set(pitch, yaw, roll, 'YXZ'); st.headQ.setFromEuler(_e); },
     // 視線(頭基準, rad)
-    setGaze(yaw, pitch) { st.tYaw = clamp(yaw, -0.5, 0.5); st.tPitch = clamp(pitch, -0.32, 0.36); },
+    setGaze(yaw, pitch) { st.tYaw = clamp(yaw, -0.3, 0.3); st.tPitch = clamp(pitch, -0.22, 0.26); },   // 大きな虹彩が目尻に隠れない範囲
     express(t) { Object.assign(st.target, t); },
     blinkNow() { if (st.blinkPhase < 0) st.blinkPhase = 0; },
     update(dt) {

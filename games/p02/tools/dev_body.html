@@ -1,6 +1,6 @@
 <!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#888;overflow:hidden}canvas{display:block}</style></head><body><canvas id="c"></canvas>
 <script type="module">
-// 体の確認用: ?pose=stand|conduct|wave|sit|sitLean|sitCheer|sitReach &views=front,q,side,back &zoom=1 &cy= &tod= &wind= &speed= &head=0 &mat=clay &aim=x,y,z
+// 体の確認用: ?pose=stand|conduct|wave|sit|sitLean|sitCheer|sitReach &views=front,q,side,back,low,hi,qr,sideR &zoom=1 &cy= &cx= &cz= &tod= &wind= &speed= &head=0 &mat=clay &aim=x,y,z &aimSide=L|R &from=姿勢&dur=秒 &live
 import { THREE, G, atmo } from '../js/core.js';
 import { loadBin } from '../js/assets.js';
 import { createBody } from '../js/body.js';
@@ -22,17 +22,19 @@ if (Q.get('head') !== '0') {
   const bin = await loadBin('../assets/' + (Q.get('bin') || 'princess.bin'));
   const H = await import('../js/head.js'); head = H.createHead(bin, shared);
 }
-const body = await createBody(G, shared, { pose });
+const from = Q.get('from');      // ?from=stand&dur=1.2 : その姿勢から始めて、0.3秒後に pose へ移る（つなぎの確認）
+const FOOT = (Q.get('foot') || '-0.12,0.30').split(',').map(Number);   // ?foot=y,z : 足置きの位置を変えて試す
+const body = await createBody(G, shared, { pose: from || pose, foot: [0, FOOT[0], FOOT[1]] });
 scene.add(body.root);
-if (head) body.chest.add(head.root);
+if (head) { body.chest.add(head.root); const hs = body.P.headScale || 1, ho = body.P.headOffset || [0, 0, 0]; head.root.scale.setScalar(hs); head.root.position.set(ho[0], ho[1], ho[2]); }   // 本編(princess.js)と同じ頭の拡大
 if (Q.get('mat') === 'clay') { const m = new THREE.MeshStandardMaterial({ color: 0xd9c2b4, roughness: 0.6 }); for (const k in body.meshes) body.meshes[k].material = m; }
 window.__body = body; window.__head = head;
 // 床 / そりの代わりの台（座面・足置き・取っ手）
 const propMat = new THREE.MeshStandardMaterial({ color: 0xb9c4d2, roughness: 0.8 });
 const colliders = [];
 if (sitting) {
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.05, 0.46), propMat); seat.position.set(0, -0.025, 0.0); seat.receiveShadow = true; scene.add(seat);
-  const foot = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.03, 0.10), propMat); foot.position.set(0, -0.135, 0.30); scene.add(foot);
+  const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.05, 40), propMat); seat.position.set(0, -0.025, 0.0); seat.receiveShadow = true; scene.add(seat);
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.03, 0.10), propMat); foot.position.set(0, FOOT[0] - 0.015, FOOT[1]); scene.add(foot);
   for (const s of [1, -1]) { const h = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.09, 12), propMat); h.rotation.z = Math.PI / 2; h.position.set(s * 0.14, 0.16, 0.30); scene.add(h); }
   colliders.push({ type: 'disc', c: new THREE.Vector3(0, 0, 0), n: new THREE.Vector3(0, 1, 0), r: 0.26 });
 } else {
@@ -57,7 +59,9 @@ function render() {
     r.setViewport(i * w, 0, w, H); r.setScissor(i * w, 0, w, H); r.render(scene, cam);
   });
 }
-function step(dt) { G.time += dt; G.dt = dt; atmo.u.uTime.value = G.time; body.update(dt, ctx); if (head) head.update(dt); }
+let switched = !from;
+function step(dt) { if (!switched && G.time > 0.3) { switched = true; body.setPose(pose, parseFloat(Q.get('dur') || '1.2')); }
+  G.time += dt; G.dt = dt; atmo.u.uTime.value = G.time; body.update(dt, ctx); if (head) head.update(dt); }
 window.__p02 = { G, THREE, ready: true, step(sec, h = 1 / 60) { let n = Math.max(1, Math.round(sec / h)); while (n--) step(h); }, frame(sec) { this.step(sec || 0); render(); }, render, ctx };
 step(1 / 60); render();
 if (Q.has('live')) { let last = performance.now(); const loop = (now) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; step(dt); render(); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }

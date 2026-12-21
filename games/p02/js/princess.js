@@ -1,6 +1,7 @@
 // princess.js — 姫の組み立て: 体(body.js) + 頭(head.js) + 髪(hair.js) + 自分の三つ編み。視線・表情・しぐさの制御。
 import { THREE, G, atmo, LAYOUT, clamp, lerp, damp, sat, smoothstep, noise1, patchStd, DEG } from './core.js';
 import { loadBin } from './assets.js';
+import { SLED } from './sled.js';
 import { createHead } from './head.js';
 import { createHeadHair, Chain, hairU } from './hair.js';
 
@@ -22,7 +23,7 @@ export async function createPrincess(G, opts = {}) {
   const head = createHead(bin, shared);
   let body = null;
   if (!opts.noBody) {
-    try { const B = await import('./body.js'); body = await B.createBody(G, shared, {}); } catch (e) { console.warn('body.js 読み込み失敗', e); }
+    try { const B = await import('./body.js'); body = await B.createBody(G, shared, { foot: SLED.foot, handle: SLED.handle }); } catch (e) { console.warn('body.js 読み込み失敗', e); }
   }
   const root = body ? body.root : new THREE.Group();
   const chest = body ? body.chest : (() => { const g = new THREE.Group(); g.position.set(0, 1.22, 0); root.add(g); return g; })();
@@ -65,13 +66,13 @@ export async function createPrincess(G, opts = {}) {
     deco.add(bow);
     // ティアラ: 細い金の弧に真珠と星
     const arc = [];
-    for (let i = 0; i <= 24; i++) { const a = (i / 24 - 0.5) * 1.9; arc.push(new V3(Math.sin(a) * 0.066, 0.086 + 0.012 * Math.cos(a * 1.0) - 0.0165 * a * a, 0.030 + Math.cos(a) * 0.046 - 0.02)); }
-    const band = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arc), 48, 0.0016, 6), gold); band.castShadow = true; deco.add(band);
-    for (let i = 2; i <= 22; i += 4) { const p = arc[i]; const up = (i === 10 || i === 14) ? 0.007 : 0.0045; const s = new THREE.Mesh(new THREE.SphereGeometry(i === 10 || i === 14 ? 0.0042 : 0.003, 12, 8), pearl); s.position.set(p.x, p.y + up, p.z + 0.001); deco.add(s); }
+    for (let i = 0; i <= 24; i++) { const a = (i / 24 - 0.5) * 1.9; arc.push(new V3(Math.sin(a) * 0.069, 0.0925 + 0.012 * Math.cos(a * 1.0) - 0.0165 * a * a, 0.033 + Math.cos(a) * 0.048 - 0.02)); }
+    const band = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arc), 48, 0.0021, 8), gold); band.castShadow = true; deco.add(band);
+    for (let i = 2; i <= 22; i += 4) { const p = arc[i]; const up = (i === 10 || i === 14) ? 0.007 : 0.0045; const s = new THREE.Mesh(new THREE.SphereGeometry(i === 10 || i === 14 ? 0.005 : 0.0037, 12, 8), pearl); s.position.set(p.x, p.y + up, p.z + 0.001); deco.add(s); }
     { // 中央の小さな星
-      const sh = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + Math.PI / 2, r = i % 2 ? 0.0042 : 0.0095; if (i === 0) sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); else sh.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+      const sh = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + Math.PI / 2, r = i % 2 ? 0.0052 : 0.012; if (i === 0) sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); else sh.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
       const g = new THREE.ExtrudeGeometry(sh, { depth: 0.002, bevelEnabled: true, bevelThickness: 0.0012, bevelSize: 0.0012, bevelSegments: 2 });
-      const st = new THREE.Mesh(g, gold); const p = arc[12]; st.position.set(p.x, p.y + 0.012, p.z); st.rotation.x = -0.35; deco.add(st);
+      const st = new THREE.Mesh(g, gold); const p = arc[12]; st.position.set(p.x, p.y + 0.015, p.z); st.rotation.x = -0.35; deco.add(st);
     }
   }
 
@@ -132,14 +133,14 @@ export async function createPrincess(G, opts = {}) {
       _v.copy(tgt); chest.worldToLocal(_v); _v.y -= 0.0; // 胸のローカル=頭の座標系
       const yawT = Math.atan2(_v.x, Math.max(0.05, _v.z)), pitchT = Math.atan2(_v.y, Math.hypot(_v.x, _v.z));
       const behind = _v.z < 0.05 ? 0.4 : 1;
-      const hy = clamp(yawT * 0.62, -0.95, 0.95) * behind, hp = clamp(pitchT * 0.55, -0.4, 0.5);
+      const hy = clamp(yawT * 0.72, -0.95, 0.95) * behind, hp = clamp(pitchT * 0.55, -0.4, 0.5);
       const sway = noise1(st.t * 0.35) * 0.035, bob = noise1(st.t * 0.5 + 9) * 0.02;
       st.yaw = damp(st.yaw, hy + sway, 5, fdt); st.pitch = damp(st.pitch, hp + bob, 5, fdt);
       st.roll = damp(st.roll, -st.yaw * 0.12 + noise1(st.t * 0.27 + 4) * 0.03, 4, fdt);
       st.nod = Math.max(0, st.nod - fdt * 2.2);
       if (st.noBlink > 0) { st.noBlink -= fdt; head.st.blinkT = Math.max(head.st.blinkT, 0.5); if (head.st.blinkPhase >= 0) { head.st.blinkPhase = -1; head.st.blink = 0; } }
       head.setHeadRotation(st.yaw, -st.pitch + Math.sin(st.nod * Math.PI * 2) * 0.09 * st.nod, st.roll);
-      head.setGaze(clamp(yawT - st.yaw, -0.5, 0.5) * 0.9, clamp(pitchT - st.pitch, -0.3, 0.35) * 0.9);
+      head.setGaze(clamp(yawT - st.yaw, -0.34, 0.34) * 0.85, clamp(pitchT - st.pitch, -0.26, 0.3) * 0.85);
       head.update(fdt);
       // 魔法の輝き（髪と顔を照らす）
       st.magic = damp(st.magic, st.magicT, 4, dt); atmo.u.uMagic.value = st.magic;

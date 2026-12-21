@@ -335,7 +335,7 @@ function makeStars(G, group, rnd, store, sparkles) {
         float age = uTime-aBS.x; float seed = aBS.y;
         float k = clamp(age/0.9, 0.0, 1.0);
         float pop = 1.0+1.6*exp(-6.0*k)*sin(k*14.0);            // 生まれる時に弾む
-        float s = 0.2*smoothstep(0.0, 0.12, k)*pop*(0.9+0.2*fract(seed*3.3));
+        float s = 0.36*smoothstep(0.0, 0.12, k)*pop*(0.9+0.2*fract(seed*3.3));
         float ang = uTime*(0.45+0.3*fract(seed*5.1))+seed*20.0;
         vec3 tilt = normalize(vec3(0.25*sin(seed*30.0), 1.0, 0.25*cos(seed*17.0)));
         vec3 p = rotAxis(position, tilt, ang);
@@ -372,10 +372,10 @@ function makeStars(G, group, rnd, store, sparkles) {
       void main(){
         float k = clamp((uTime-aBS.x)/0.9, 0.0, 1.0);
         float tw = 0.8+0.2*sin(uTime*(1.7+1.5*fract(aBS.y*7.7))+aBS.y*50.0);
-        vCtr = aPos; vR = (0.46+0.4*exp(-4.0*k))*smoothstep(0.0, 0.15, k);
+        vCtr = aPos; vR = (0.82+0.6*exp(-4.0*k))*smoothstep(0.0, 0.15, k);
         vec4 wp = vec4(aPos+position*1.2585*vR, 1.0);
         vWP = wp.xyz;
-        vCol = vec3(1.0, 0.78, 0.4)*(0.2+0.06*uNight+0.9*exp(-4.0*k))*tw;
+        vCol = vec3(1.0, 0.78, 0.4)*(0.26+0.06*uNight+0.9*exp(-4.0*k))*tw;
         gl_Position = projectionMatrix*viewMatrix*wp;
       }`,
     fragmentShader: GLOW_FS,

@@ -5,13 +5,17 @@ import { skin as headSkin } from './head.mjs';
 
 export const EYE_H = 122.0;                 // 立ち姿の目の高さ(cm)。床は y = -EYE_H
 export const ROOT_OFF = [0, EYE_H, 2.0];    // 頭の座標 → 体の基準座標(骨盤の真下の床が原点) へ足す量
+// 組み立て側(princess.js)が頭のメッシュ（首・肩・胸の上部を含む）に掛ける拡大と移動。体はこの大きさの肩と胸に合わせて作る
+export const HEAD_S = 1.15, HEAD_T = [0, -0.8, 0.225];
+// 襟ぐり（四角）: 前の下端 yF, 後ろの下端 yB, 半幅 xs
+export const NECK = { yF: -27.4, yB: -23.8, xs: 6.9, z0: -5.6, z1: -1.6 };
 const AA = 42 * Math.PI / 180;
 export const dA = [Math.sin(AA), -Math.cos(AA), 0];      // 腕の向き（Aポーズ）
 export const nA = [dA[1], -dA[0], 0];                    // 左手のひらの向き（体側を向く）= 肘の蝶番軸
-const L_UP = 21.5, L_FO = 19.0;
+const L_UP = 20.3, L_FO = 18.6;
 export const J = {
   pelvis: [0, -50.5, -2.0], spine1: [0, -45.0, -2.2], spine2: [0, -37.0, -2.6], chest: [0, -30.0, -2.8],
-  shoulder: [10.2, -19.2, -3.3],
+  shoulder: [11.6, -22.6, -3.5],      // 拡大した頭メッシュの肩先に合わせる
   hip: [6.4, -54.0, -2.0], knee: [6.0, -86.5, -1.4], ankle: [5.6, -116.0, -2.6],
 };
 J.elbow = [J.shoulder[0] + dA[0] * L_UP, J.shoulder[1] + dA[1] * L_UP, J.shoulder[2]];
@@ -73,11 +77,12 @@ function handSDF(a, t, n) {      // 手の局所座標（縮尺前）
 }
 export function arm(x, y, z) {
   const [ta, tt, tn] = armLocal(x, y, z);
-  let d = rcone(ta, tt, tn, 0, 0, 0, L_UP, 0, 0, 2.9, 2.32);
-  let fo = rcone(ta, tt, tn, L_UP, 0, 0, WR - 1.5, 0, 0, 2.3, 1.72);
+  let d = rcone(ta, tt, tn, 0, 0, 0, L_UP, 0, 0, 3.2, 2.5);
+  d = smin(d, ellipsoid(ta, tt, tn, L_UP * 0.42, 0, 0.1, 6.5, 3.05, 3.0), 1.2);          // 上腕のやわらかな丸み
+  let fo = rcone(ta, tt, tn, L_UP, 0, 0, WR - 1.5, 0, 0, 2.42, 1.76);
   fo = smin(fo, ellipsoid(ta, tt, tn, L_UP + 5.2, 0.2, 0.25, 5.6, 2.5, 2.4), 1.2);     // 前腕のふくらみ
   d = smin(d, fo, 1.0);
-  d = smin(d, sphere(ta, tt, tn, L_UP, -0.55, -0.1, 2.25), 0.8);                       // 肘
+  d = smin(d, sphere(ta, tt, tn, L_UP, -0.55, -0.1, 2.38), 0.8);                       // 肘
   d = smin(d, ellipsoid(ta, tt, tn, WR - 0.3, 0, 0, 2.6, 2.02, 1.5), 0.9);             // 手首（平たい）
   d = smin(d, handSDF((ta - WR) / HS, tt / HS, tn / HS) * HS, 0.7);
   return d;
@@ -180,21 +185,21 @@ export function sleeveShade(x, y, z) {
 // ============================================================ 胴と身ごろ
 export function torsoCore(x, y, z) {
   const ax = Math.abs(x);
-  let d = headSkin(x, y, z);
+  let d = HEAD_S * headSkin((x - HEAD_T[0]) / HEAD_S, (y - HEAD_T[1]) / HEAD_S, (z - HEAD_T[2]) / HEAD_S);
   d = smin(d, ellipsoid(ax, y, z, 0, -40.0, -2.3, 8.3, 10.5, 5.9), 3.0);
   d = smin(d, ellipsoid(ax, y, z, 0, -52.5, -2.0, 10.3, 8.8, 7.4), 3.5);
   return d;
 }
 const surfFront = (y, off) => { let lo = -2, hi = 14; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (torsoCore(0, y, m) - off > 0) hi = m; else lo = m; } return (lo + hi) / 2; };
-const BTN_Y = [-27.2, -30.9, -34.6];
+const BTN_Y = [-31.0, -34.5, -38.0];
 const BTN = BTN_Y.map((y) => [0, y, surfFront(y, 0.38) + 0.12]);
 const BOW_Z = -9.0;
 function bodiceParts(x, y, z) {
   const ax = Math.abs(x);
   const dT = torsoCore(x, y, z);
   let cloth = dT - 0.38;
-  const xs = 6.0 + 0.05 * (y + 23.2);
-  const yN = mix(-20.0, -23.2, sstep(-5.0, -1.5, z));
+  const xs = NECK.xs + 0.05 * (y - NECK.yF);
+  const yN = mix(NECK.yB, NECK.yF, sstep(NECK.z0, NECK.z1, z));
   const dC = Math.max(ax - xs, yN - y);                           // <0: 襟ぐりの内側
   cloth = smax(cloth, -dC, 0.3);
   const pipe = Math.hypot(dC, dT - 0.44) - 0.3;                   // 襟ぐりの金の縁
@@ -324,8 +329,8 @@ export const LEN = { upper: L_UP, fore: L_FO, thigh: L_TH, shin: L_SH, hand: HS 
 export const BUTTONS = BTN;
 // 襟ぐりの縁の線（閉じた折れ線, 頭座標）
 export function necklinePath() {
-  const off = 0.5, yF = -23.2, yB = -20.0, y0 = -24.5, z0 = -3.0;
-  const xsAt = (y) => 6.0 + 0.05 * (y + 23.2);
+  const off = 0.5, yF = NECK.yF, yB = NECK.yB, y0 = NECK.yF - 1.4, z0 = -3.2;
+  const xsAt = (y) => NECK.xs + 0.05 * (y - NECK.yF);
   const bis = (f, lo, hi) => { for (let i = 0; i < 32; i++) { const m = (lo + hi) / 2; if (f(m) > 0) hi = m; else lo = m; } return (lo + hi) / 2; };
   const zF = (x, y) => bis((z) => torsoCore(x, y, z) - off, z0, 16);
   const zB = (x, y) => -bis((z) => torsoCore(x, y, -z) - off, -z0, 18);
@@ -338,7 +343,7 @@ export function necklinePath() {
     let y = y0, x = xsAt(y), rho = 0;
     for (let it = 0; it < 3; it++) { rho = bis((r) => torsoCore(x, y0 + r * sy, z0 + r * cz) - off, 0, 16); y = y0 + rho * sy; x = xsAt(y); }
     const z = z0 + rho * cz;
-    const yN = mix(yB, yF, sstep(-5.0, -1.5, z));
+    const yN = mix(yB, yF, sstep(NECK.z0, NECK.z1, z));
     if (y > yN + 0.35) side.push([x, y, z]);
   }
   for (const p of side) pts.push(p);

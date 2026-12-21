@@ -11,7 +11,7 @@ const THICK = 0.007, FLARE = 0.20, DROP = 0.53;
 export function makeSkirtMaterial(inner) {
   const mat = new THREE.MeshPhysicalMaterial({
     vertexColors: true, roughness: 0.62, metalness: 0, side: inner ? THREE.BackSide : THREE.FrontSide, shadowSide: THREE.DoubleSide,
-    sheen: inner ? 0.3 : 0.8, sheenRoughness: 0.45, sheenColor: new THREE.Color(inner ? 0xffffff : 0xffe2f0), envMapIntensity: 0.7,
+    sheen: inner ? 0.15 : 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(inner ? 0xf3d9ff : 0xf7b6e6), envMapIntensity: 0.5,
   });
   patchStd(mat, {
     vertPars: /* glsl */`attribute vec2 aUv; varying vec2 vUv2;`,
@@ -82,7 +82,16 @@ export function createSkirt(P) {
 
   const X = new Float32Array(N * 3), V = new Float32Array(N * 3), Xp = new Float32Array(N * 3), T = new Float32Array(N * 3);
   const contact = new Uint8Array(N), dv = new Float32Array(N * 3), dn = new Uint8Array(N), gust = new Float32Array(N * 3);
-  const cn = new Float32Array(N * 3), NEAR = 0.028, SLAB = 0.14;     // 体や座面のすぐ外にいる粒の「外向き」（そこでは内側からの風を受けない）
+  const cn = new Float32Array(N * 3), NEAR = 0.028, SLAB = 0.14;
+  // leakP: 内側から吹く風の通りやすさ。前（ひざ側）は体にさえぎられて弱く、後ろ半分は体の後ろの渦に引かれてよくなびく
+  const leakP = new Float32Array(N), guardW = new Float32Array(N), lapW = new Float32Array(N), pp = new Float32Array(N * 3), lapT = new Float32Array(NU);
+  for (let i = 0; i < NU; i++) lapT[i] = smoothstep(0.5, 0.85, Math.cos(i / NU * Math.PI * 2));
+  for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+    const v = j / (NV - 1), cth = Math.cos(i / NU * Math.PI * 2);
+    leakP[j * NU + i] = lerp(0.2 + 0.3 * v * v, 0.12 + 0.78 * Math.pow(v, 1.6), smoothstep(0.35, -0.45, cth));     // 腰まわり(上の段)は弱く、裾ほど強く
+    guardW[j * NU + i] = smoothstep(0.8, 0.9, v) * smoothstep(0.7, 0.9, cth);
+    lapW[j * NU + i] = smoothstep(-0.25, 0.25, cth);
+  }     // 体や座面のすぐ外にいる粒の「外向き」（そこでは内側からの風を受けない）
   let inited = false;
 
   // ---------------- 描画メッシュ
@@ -99,12 +108,12 @@ export function createSkirt(P) {
     return g;
   };
   const gOut = mkGeo(FV, nCol), gIn = mkGeo(FV, nCol), gFr = mkGeo(FR, FF + 1);
-  const cTop = new THREE.Color('#c3a9f2'), cMid = new THREE.Color('#e9b9ea'), cHem = new THREE.Color('#ffc3cb'), cW = new THREE.Color('#fbf7fb'), cW2 = new THREE.Color('#ffe9ef'), tc = new THREE.Color();
+  const cTop = new THREE.Color('#a583ea'), cMid = new THREE.Color('#d894e2'), cHem = new THREE.Color('#ff9fb6'), cW = new THREE.Color('#fbf7fb'), cW2 = new THREE.Color('#ffe9ef'), cL1 = new THREE.Color('#bda3ee'), cL2 = new THREE.Color('#f2b4d4'), tc = new THREE.Color();
   for (let b = 0; b < FV; b++) for (let a = 0; a < nCol; a++) {
     const p = b * nCol + a, v = b / (FV - 1);
     if (v < 0.5) tc.copy(cTop).lerp(cMid, smoothstep(0, 1, v * 2)); else tc.copy(cMid).lerp(cHem, smoothstep(0, 1, v * 2 - 1));
     gOut.attributes.color.setXYZ(p, tc.r, tc.g, tc.b); gOut.attributes.aUv.setXY(p, a / FU, v);
-    tc.copy(cW).lerp(cW2, v * 0.6); gIn.attributes.color.setXYZ(p, tc.r, tc.g, tc.b); gIn.attributes.aUv.setXY(p, a / FU, v);
+    tc.copy(cL1).lerp(cL2, v); gIn.attributes.color.setXYZ(p, tc.r, tc.g, tc.b); gIn.attributes.aUv.setXY(p, a / FU, v);      // 裏地は表より少し淡い同系色（白いのは裾のフリルだけ）
   }
   for (let k = 0; k < FR; k++) for (let a = 0; a <= FF; a++) { const p = k * (FF + 1) + a; tc.copy(cW).lerp(cW2, k / (FR - 1)); gFr.attributes.color.setXYZ(p, tc.r, tc.g, tc.b); gFr.attributes.aUv.setXY(p, a / FF, 0.2); }
   const matOut = makeSkirtMaterial(false), matIn = makeSkirtMaterial(true);
@@ -134,7 +143,8 @@ export function createSkirt(P) {
         const k = ws * 0.55 + 0.25;
         gust[o] = w[0] * (1 + 0.45 * g1) + g2 * k; gust[o + 1] = w[1] * (1 + 0.45 * g1) + g3 * k * 0.7; gust[o + 2] = w[2] * (1 + 0.45 * g1) + g1 * k;
       }
-      const g = env.gravity, shape = env.shape, cols = env.colliders;
+      const lapK = env.lap ? env.lap.w * (env.lap.k === undefined ? 0.012 : env.lap.k) : 0;
+      const g = env.gravity, shape = env.shape, cols = env.colliders, mu = env.mu === undefined ? 0.85 : env.mu, cdamp = env.cdamp || 0.8;
       for (let s = 0; s < ns; s++) {
         // 重力
         for (let p = NU; p < N; p++) { const o = p * 3; V[o] += g[0] * h; V[o + 1] += g[1] * h; V[o + 2] += g[2] * h; }
@@ -175,7 +185,7 @@ export function createSkirt(P) {
           // 形の記憶（ペチコートの張り）と付け根の整え
           for (let p = NU; p < N; p++) {
             const j = (p / NU) | 0, v = j / (NV - 1), o = p * 3;
-            const k = j === 1 ? 0.6 : j === 2 ? 0.25 : shape * lerp(0.055, 0.004, Math.pow(v, 0.6)) * Math.max(0, 1 - wts[o + 1] * env.raiseL * 1.6 - wts[o + 2] * env.raiseR * 1.6);
+            const k = j === 1 ? 0.6 : j === 2 ? 0.25 : shape * lerp(0.055, 0.004, Math.pow(v, 0.6)) * Math.max(0, 1 - wts[o + 1] * env.raiseL * 1.6 - wts[o + 2] * env.raiseR * 1.6) + lapK * lapT[p % NU];
             if (k <= 0) continue;
             Xp[o] += (T[o] - Xp[o]) * k; Xp[o + 1] += (T[o + 1] - Xp[o + 1]) * k; Xp[o + 2] += (T[o + 2] - Xp[o + 2]) * k;
           }
@@ -185,34 +195,47 @@ export function createSkirt(P) {
             const dx = Xp[o] - Xp[t], dy = Xp[o + 1] - Xp[t + 1], dz = Xp[o + 2] - Xp[t + 2], d = Math.hypot(dx, dy, dz);
             if (d > tether[p]) { const k = tether[p] / d; Xp[o] = Xp[t] + dx * k; Xp[o + 1] = Xp[t + 1] + dy * k; Xp[o + 2] = Xp[t + 2] + dz * k; }
           }
-          // 衝突
+          // 座っている時: 前の裾は、すねの前から後ろへ回らない（強い風でも膝から脱げない保険）
+          const gd = env.guard;
+          if (gd && gd.w > 0.01) for (let p = NU * 2; p < N; p++) {
+            const gw = guardW[p]; if (gw <= 0) continue;
+            const o = p * 3, d = (Xp[o] - gd.p[0]) * gd.n[0] + (Xp[o + 1] - gd.p[1]) * gd.n[1] + (Xp[o + 2] - gd.p[2]) * gd.n[2] - 0.05;
+            if (d < 0) { const k = d * gw * gd.w; Xp[o] -= gd.n[0] * k; Xp[o + 1] -= gd.n[1] * k; Xp[o + 2] -= gd.n[2] * k; }
+          }
+          // 座っている時: 前側の布は、両ももを渡る「ひざの面」より必ず上（前）を通る。腰が前かがみでも膝を開いても、脚の下へ回り込まない
+          const lp = env.lap;
+          if (lp && lp.w > 0.01) for (let p = NU * 2; p < N; p++) {
+            const lw = lapW[p]; if (lw <= 0) continue;
+            const o = p * 3, dx = Xp[o] - lp.o[0], dy = Xp[o + 1] - lp.o[1], dz = Xp[o + 2] - lp.o[2];
+            const sa = (dx * lp.a[0] + dy * lp.a[1] + dz * lp.a[2]) / lp.la; if (sa < -0.15 || sa > 1.02) continue;
+            const lat = dx * lp.u[0] + dy * lp.u[1] + dz * lp.u[2], hw = lp.hw0 + (lp.hw1 - lp.hw0) * (sa < 0 ? 0 : sa > 1 ? 1 : sa); if (lat > hw || lat < -hw) continue;
+            const need = lp.r * (sa < 0 ? 1 + sa / 0.15 : 1) - (dx * lp.n[0] + dy * lp.n[1] + dz * lp.n[2]);
+            if (need > 0) { const k = need * lw * lp.w; Xp[o] += lp.n[0] * k; Xp[o + 1] += lp.n[1] * k; Xp[o + 2] += lp.n[2] * k; }
+          }
+          // 衝突（押し出した量 pp を粒ごとに合計しておき、あとで摩擦に使う）
+          pp.fill(0);
           for (let ci = 0; ci < cols.length; ci++) {
             const c = cols[ci];
-            if (c.t === 0) {
-              const ax = c.a[0], ay = c.a[1], az = c.a[2], bx = c.b[0] - ax, by = c.b[1] - ay, bz = c.b[2] - az, l2 = bx * bx + by * by + bz * bz || 1e-9, r = c.r + THICK;
+            if (c.t === 0 || c.t === 2) {
+              const sph = c.t === 2, ax = sph ? c.c[0] : c.a[0], ay = sph ? c.c[1] : c.a[1], az = sph ? c.c[2] : c.a[2];
+              const bx = sph ? 0 : c.b[0] - ax, by = sph ? 0 : c.b[1] - ay, bz = sph ? 0 : c.b[2] - az, l2 = bx * bx + by * by + bz * bz || 1e-9, r = c.r + THICK, rn2 = (r + NEAR) * (r + NEAR);
               for (let p = NU * 2; p < N; p++) {
                 const o = p * 3, px = Xp[o] - ax, py = Xp[o + 1] - ay, pz = Xp[o + 2] - az;
-                let t = (px * bx + py * by + pz * bz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+                let t = sph ? 0 : (px * bx + py * by + pz * bz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
                 const dx = px - bx * t, dy = py - by * t, dz = pz - bz * t, d2 = dx * dx + dy * dy + dz * dz;
-                if (d2 < (r + NEAR) * (r + NEAR) && d2 > 1e-12) {
-                  let d = Math.sqrt(d2), ux = dx / d, uy = dy / d, uz = dz / d;
+                if (d2 >= rn2 || d2 < 1e-12) continue;
+                const d = Math.sqrt(d2); let ux = dx / d, uy = dy / d, uz = dz / d;
+                if (d < r) {
+                  let nx2 = Xp[o] + ux * (r - d), ny2 = Xp[o + 1] + uy * (r - d), nz2 = Xp[o + 2] + uz * (r - d);
                   if (d < r * 0.6) {
                     // 深くもぐった粒は「1歩前にいた側」へ押し戻す（軸を越えて反対側へ抜けるのを防ぐ）
                     const qx = X[o] - ax - bx * t, qy = X[o + 1] - ay - by * t, qz = X[o + 2] - az - bz * t, ql = Math.hypot(qx, qy, qz);
-                    if (ql > 1e-6 && qx * dx + qy * dy + qz * dz < 0.35 * ql * d) { ux = qx / ql; uy = qy / ql; uz = qz / ql; Xp[o] = ax + bx * t + ux * r; Xp[o + 1] = ay + by * t + uy * r; Xp[o + 2] = az + bz * t + uz * r; contact[p] = 1; d = r; }
+                    if (ql > 1e-6 && qx * dx + qy * dy + qz * dz < 0.35 * ql * d) { ux = qx / ql; uy = qy / ql; uz = qz / ql; nx2 = ax + bx * t + ux * r; ny2 = ay + by * t + uy * r; nz2 = az + bz * t + uz * r; }
                   }
-                  if (it) { cn[o] += ux; cn[o + 1] += uy; cn[o + 2] += uz; }
-                  if (d < r) { const k = r - d; Xp[o] += ux * k; Xp[o + 1] += uy * k; Xp[o + 2] += uz * k; contact[p] = 1; }
+                  pp[o] += nx2 - Xp[o]; pp[o + 1] += ny2 - Xp[o + 1]; pp[o + 2] += nz2 - Xp[o + 2];
+                  Xp[o] = nx2; Xp[o + 1] = ny2; Xp[o + 2] = nz2; contact[p] = 1;
                 }
-              }
-            } else if (c.t === 2) {
-              const r = c.r + THICK;
-              for (let p = NU * 2; p < N; p++) {
-                const o = p * 3, dx = Xp[o] - c.c[0], dy = Xp[o + 1] - c.c[1], dz = Xp[o + 2] - c.c[2], d2 = dx * dx + dy * dy + dz * dz;
-                if (d2 < (r + NEAR) * (r + NEAR) && d2 > 1e-12) {
-                  const d = Math.sqrt(d2); if (it) { cn[o] += dx / d; cn[o + 1] += dy / d; cn[o + 2] += dz / d; }
-                  if (d < r) { const k = (r - d) / d; Xp[o] += dx * k; Xp[o + 1] += dy * k; Xp[o + 2] += dz * k; contact[p] = 1; }
-                }
+                if (it) { cn[o] += ux; cn[o + 1] += uy; cn[o + 2] += uz; }
               }
             } else {
               const nx = c.n[0], ny = c.n[1], nz = c.n[2], px = c.t === 1 ? c.p[0] : c.c[0], py = c.t === 1 ? c.p[1] : c.c[1], pz = c.t === 1 ? c.p[2] : c.c[2];
@@ -226,26 +249,39 @@ export function createSkirt(P) {
                   if (e2 > rr * rr) continue;
                   if (d < 0) {
                     const prevAbove = (X[o] - px) * nx + (X[o + 1] - py) * ny + (X[o + 2] - pz) * nz - THICK > -0.012, el = Math.sqrt(e2);
-                    if (!prevAbove && rr - el < -d && el > 1e-6) { const k = (rr - el) / el; Xp[o] += ex * k; Xp[o + 1] += ey * k; Xp[o + 2] += ez * k; contact[p] = 1; if (it) { cn[o] += ex / el; cn[o + 1] += ey / el; cn[o + 2] += ez / el; } continue; }
+                    if (!prevAbove && rr - el < -d && el > 1e-6) {
+                      const k = (rr - el) / el; Xp[o] += ex * k; Xp[o + 1] += ey * k; Xp[o + 2] += ez * k; pp[o] += ex * k; pp[o + 1] += ey * k; pp[o + 2] += ez * k; contact[p] = 1;
+                      if (it) { cn[o] += ex / el; cn[o + 1] += ey / el; cn[o + 2] += ez / el; }
+                      continue;
+                    }
                   }
                 }
                 if (it) { cn[o] += nx; cn[o + 1] += ny; cn[o + 2] += nz; }
                 if (d >= 0) continue;
-                Xp[o] -= nx * d; Xp[o + 1] -= ny * d; Xp[o + 2] -= nz * d; contact[p] = 1;
+                Xp[o] -= nx * d; Xp[o + 1] -= ny * d; Xp[o + 2] -= nz * d; pp[o] -= nx * d; pp[o + 1] -= ny * d; pp[o + 2] -= nz * d; contact[p] = 1;
               }
             }
+          }
+          // 摩擦: 押し出しの向きを法線として、この1歩の「自分で動いた分」の横すべりを、押し出し量×mu まで打ち消す
+          if (mu > 0) for (let p = NU * 2; p < N; p++) {
+            if (!contact[p]) continue;
+            const o = p * 3, pl = Math.hypot(pp[o], pp[o + 1], pp[o + 2]); if (pl < 1e-7) continue;
+            const ux = pp[o] / pl, uy = pp[o + 1] / pl, uz = pp[o + 2] / pl;
+            const fx = Xp[o] - X[o] - pp[o], fy = Xp[o + 1] - X[o + 1] - pp[o + 1], fz = Xp[o + 2] - X[o + 2] - pp[o + 2], fn = fx * ux + fy * uy + fz * uz;
+            const tx = fx - ux * fn, ty = fy - uy * fn, tz = fz - uz * fn, lt = Math.hypot(tx, ty, tz); if (lt < 1e-9) continue;
+            const f = Math.min(1, mu * pl / lt); Xp[o] -= tx * f; Xp[o + 1] -= ty * f; Xp[o + 2] -= tz * f;
           }
         }
         // 速度の更新
         const damp = Math.exp(-0.9 * h);
         for (let p = 0; p < N; p++) {
           const o = p * 3;
-          let k = damp / h; if (contact[p]) k *= 0.55;
+          let k = damp / h; if (contact[p]) k *= cdamp;
           V[o] = (Xp[o] - X[o]) * k; V[o + 1] = (Xp[o + 1] - X[o + 1]) * k; V[o + 2] = (Xp[o + 2] - X[o + 2]) * k;
           X[o] = Xp[o]; X[o + 1] = Xp[o + 1]; X[o + 2] = Xp[o + 2];
           if (!(X[o] === X[o])) { inited = false; }     // NaN の保険
         }
-        if (!inited) { api.reset(env); return; }
+        if (!inited) { api.nanResets = (api.nanResets || 0) + 1; api.reset(env); return; }
       }
     },
     // 平行移動（瞬間移動など）
@@ -314,13 +350,37 @@ export function createSkirt(P) {
       out[0] = X[bi * 3]; out[1] = X[bi * 3 + 1]; out[2] = X[bi * 3 + 2]; out[3] = nx * il; out[4] = ny * il; out[5] = nz * il; return out;
     },
   };
-  const _h = [0, 0, 0], _d = [0, 0, 0], _n = [0, 0, 0];
+  const _h = [0, 0, 0], _d = [0, 0, 0], _n = [0, 0, 0], _k1 = [0, 0, 0], _k2 = [0, 0, 0];
   // 目標形: 付け根3段は腰の骨、ほかは骨盤に付いた釣鐘形。座面や床より下には置かない
   function targets(env) {
     for (let p = 0; p < N; p++) {
       const o = p * 3;
       if (p < NU * 3) { env.xfTop(rest, o, T, o); continue; }
       env.xfBody(rest, o, T, o);
+    }
+    // 座っている時の前側の目標: 腰 → ももの上 → 膝がしら → すねの前へ垂れる（布の長さに沿って折れ線をたどる）
+    const lp = env.lap, gd = env.guard;
+    if (lp && lp.w > 0.01) {
+      const O = lp.o, A = lp.a, U = lp.u, Nn = lp.n, SD = lp.sd, K1 = _k1, K2 = _k2;
+      for (let k = 0; k < 3; k++) { K1[k] = O[k] + A[k] * (lp.la - 0.01) + Nn[k] * (lp.r + 0.03); K2[k] = gd.p[k] + gd.n[k] * 0.09 + SD[k] * 0.02; }
+      const LB = Math.hypot(K2[0] - K1[0], K2[1] - K1[1], K2[2] - K1[2]) || 1e-6;
+      const hwT = lp.hw1 + 0.015;
+      for (let i = 0; i < NU; i++) {
+        const lt = lapT[i] * lp.w; if (lt <= 0) continue;
+        const w3 = i * 3, wl = (T[w3] - O[0]) * U[0] + (T[w3 + 1] - O[1]) * U[1] + (T[w3 + 2] - O[2]) * U[2];
+        const wx = T[w3] - U[0] * wl, wy = T[w3 + 1] - U[1] * wl, wz = T[w3 + 2] - U[2] * wl;
+        const LA = Math.hypot(K1[0] - wx, K1[1] - wy, K1[2] - wz) || 1e-6;
+        for (let j = 1; j < NV; j++) {
+          const p = j * NU + i, o = p * 3, len = tether[p] / 1.035;
+          const lat0 = (T[o] - O[0]) * U[0] + (T[o + 1] - O[1]) * U[1] + (T[o + 2] - O[2]) * U[2], lat = hwT * Math.tanh(lat0 / hwT);     // 横幅は両膝の幅に収める
+          let sx, sy, sz;
+          if (len <= LA) { const t = len / LA; sx = wx + (K1[0] - wx) * t; sy = wy + (K1[1] - wy) * t; sz = wz + (K1[2] - wz) * t; }
+          else if (len <= LA + LB) { const t = (len - LA) / LB; sx = K1[0] + (K2[0] - K1[0]) * t; sy = K1[1] + (K2[1] - K1[1]) * t; sz = K1[2] + (K2[2] - K1[2]) * t; }
+          else { const t = len - LA - LB; sx = K2[0] + SD[0] * t; sy = K2[1] + SD[1] * t; sz = K2[2] + SD[2] * t; }
+          const f = lt * (j < 3 ? j / 3 : 1);
+          T[o] += (sx + U[0] * lat - T[o]) * f; T[o + 1] += (sy + U[1] * lat - T[o + 1]) * f; T[o + 2] += (sz + U[2] * lat - T[o + 2]) * f;
+        }
+      }
     }
     const cols = env.colliders;
     for (let ci = 0; ci < cols.length; ci++) {
@@ -340,7 +400,9 @@ export function createSkirt(P) {
     let nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x; const nl = Math.hypot(nx, ny, nz); if (nl < 1e-9) return;
     nx /= nl; ny /= nl; nz /= nl;
     const rx = gust[oa] - (V[oa] + V[ob] + V[oc]) / 3, ry = gust[oa + 1] - (V[oa + 1] + V[ob + 1] + V[oc + 1]) / 3, rz = gust[oa + 2] - (V[oa + 2] + V[ob + 2] + V[oc + 2]) / 3;
-    const vn = rx * nx + ry * ny + rz * nz;
+    let vn = rx * nx + ry * ny + rz * nz;
+    // 外向きの法線に対して内側から吹く風（＝体や反対側の布にさえぎられている）は弱い。裾に近いほど少し入り込む
+    if (vn > 0) vn *= leakP[a];
     const k = 1 - Math.exp(-(1.6 + 3.2 * Math.abs(vn)) * h);
     const fx = nx * vn * k + rx * 0.02 * h, fy = ny * vn * k + ry * 0.02 * h, fz = nz * vn * k + rz * 0.02 * h;
     dv[oa] += fx; dv[oa + 1] += fy; dv[oa + 2] += fz; dn[a]++;

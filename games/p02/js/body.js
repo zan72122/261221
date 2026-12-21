@@ -68,7 +68,7 @@ function makeClothMaterial(o = {}) {
       float aa = fwidth(vRest.x) + fwidth(vRest.y) + 1e-5;
       float sash = max(1.0 - smoothstep(0.0204-aa, 0.0204+aa, abs(yh + 0.434)), step(0.25, vExt.z));
       if (zz > -0.01) {
-        float pw = mix(0.021, 0.037, clamp((yh + 0.414)/0.182, 0.0, 1.0));
+        float pw = mix(0.021, 0.040, clamp((yh + 0.414)/${(0.414 + (o.neckY ?? -0.232)).toFixed(4)}, 0.0, 1.0));
         float inP = 1.0 - smoothstep(pw-aa, pw+aa, ax);
         base = mix(base, vec3(0.42, 0.30, 0.80), inP);
         // 飾り布の細い斜め格子
@@ -106,6 +106,10 @@ const SPREAD = [12, 5, 0, -5, -11];
 // pelvis: [x,y,z, pitch,yaw,roll]  spine: 3関節 × [pitch,yaw,roll]（pitch>0 = 前へ倒す）
 // 腕: sp = どの骨に付いた点か('root'|'pelvis'|'spine1'|'chest'), wrist/pole/palm/fing は基準(立ち姿)座標で書く
 // 脚: ankle は root 座標
+// 座りの寸法（root 座標 = 座面の中央）。createBody の opts.foot / opts.handle（そりの SLED.foot / SLED.handle と同じ形）で差し替えられる
+const SIT = { fy: -0.12, fz: 0.30, hx: 0.14, hy: 0.16, hz: 0.30 };
+const sitLeg = (s, px = 0, pz = 0.30) => ({ ankle: [s * 0.054, SIT.fy + 0.062, SIT.fz - 0.025], pole: [s * px, 1, pz], toe: [s * 0.08, -0.22, 1], up: [0, 1, 0.25] });
+const sitGrip = (s, px, py, pz) => ({ sp: 'root', wrist: [s * (SIT.hx + 0.010), SIT.hy + 0.018, SIT.hz - 0.048], pole: [s * px, py, pz], palm: [0, -1, 0.12], fing: [0, -0.12, 1], hand: 'grip' });
 const POSES = {
   stand: () => ({
     pelvis: [0.012, 0.712, 0.0, 0.0, 0.0, 0.045], spine: [0.0, 0, -0.030, -0.02, 0, -0.022, 0.0, 0, -0.008],
@@ -136,43 +140,44 @@ const POSES = {
   },
   sit: () => ({
     pelvis: [0, 0.09, -0.03, -0.24, 0, 0], spine: [0.20, 0, 0, 0.16, 0, 0, 0.06, 0, 0],
-    legL: { ankle: [0.066, -0.058, 0.275], pole: [0.07, 1, 0.30], toe: [0.10, -0.22, 1], up: [0, 1, 0.25] },
-    legR: { ankle: [-0.066, -0.058, 0.275], pole: [-0.07, 1, 0.30], toe: [-0.10, -0.22, 1], up: [0, 1, 0.25] },
-    armL: { sp: 'root', wrist: [0.142, 0.178, 0.252], pole: [0.75, -0.6, -0.3], palm: [0, -1, 0.12], fing: [0, -0.12, 1], hand: 'grip' },
-    armR: { sp: 'root', wrist: [-0.142, 0.178, 0.252], pole: [-0.75, -0.6, -0.3], palm: [0, -1, 0.12], fing: [0, -0.12, 1], hand: 'grip' },
+    legL: sitLeg(1), legR: sitLeg(-1),
+    armL: sitGrip(1, 0.75, -0.6, -0.3), armR: sitGrip(-1, 0.75, -0.6, -0.3),
     skirt: 0.12,
   }),
   sitLean: () => ({
     pelvis: [0, 0.092, -0.05, -0.02, 0, 0], spine: [0.22, 0, 0, 0.20, 0, 0, 0.12, 0, 0],
-    legL: { ankle: [0.066, -0.058, 0.275], pole: [0.12, 1, 0.25], toe: [0.10, -0.22, 1], up: [0, 1, 0.25] },
-    legR: { ankle: [-0.066, -0.058, 0.275], pole: [-0.12, 1, 0.25], toe: [-0.10, -0.22, 1], up: [0, 1, 0.25] },
-    armL: { sp: 'root', wrist: [0.142, 0.178, 0.252], pole: [0.9, -0.2, -0.35], palm: [0, -1, 0.12], fing: [0, -0.12, 1], hand: 'grip' },
-    armR: { sp: 'root', wrist: [-0.142, 0.178, 0.252], pole: [-0.9, -0.2, -0.35], palm: [0, -1, 0.12], fing: [0, -0.12, 1], hand: 'grip' },
+    legL: sitLeg(1, 0.02, 0.25), legR: sitLeg(-1, 0.02, 0.25),
+    armL: sitGrip(1, 0.9, -0.2, -0.35), armR: sitGrip(-1, 0.9, -0.2, -0.35),
     skirt: 0.12,
   }),
+  // 座りのばんざい: 脚は sit と同じ（足は足置きの上）。胸を少し反らせ、両腕を上へ
   sitCheer: (t) => {
     const k = 0.012 * Math.sin(t * 5.0);
     return {
-      pelvis: [0, 0.088, -0.02, -0.26, 0, 0], spine: [0.10, 0, 0, -0.02, 0, 0, -0.10, 0, 0],
-      legL: { ankle: [0.090, -0.01 + k, 0.325], pole: [0.25, 1, 0.45], toe: [0.12, 0.25, 1], up: [0, 1, -0.2] },
-      legR: { ankle: [-0.090, -0.01 - k, 0.325], pole: [-0.25, 1, 0.45], toe: [-0.12, 0.25, 1], up: [0, 1, -0.2] },
-      armL: { sp: 'chest', wrist: [0.235 + k, 1.385, 0.03], pole: [0.9, -0.5, -0.25], palm: [-0.1, 0.1, 1], fing: [0.28, 1, 0.05], hand: 'open' },
-      armR: { sp: 'chest', wrist: [-0.235 + k, 1.385, 0.03], pole: [-0.9, -0.5, -0.25], palm: [0.1, 0.1, 1], fing: [-0.28, 1, 0.05], hand: 'open' },
+      pelvis: [0, 0.09, -0.03, -0.26, 0, 0], spine: [0.12, 0, 0, 0.02, 0, 0, -0.08, 0, 0],
+      legL: sitLeg(1), legR: sitLeg(-1),
+      armL: { sp: 'chest', wrist: [0.25 + k, 1.325, 0.02], pole: [0.9, -0.5, -0.25], palm: [-0.1, 0.1, 1], fing: [0.28, 1, 0.05], hand: 'open' },
+      armR: { sp: 'chest', wrist: [-0.25 + k, 1.325, 0.02], pole: [-0.9, -0.5, -0.25], palm: [0.1, 0.1, 1], fing: [-0.28, 1, 0.05], hand: 'open' },
       skirt: 0.12,
     };
   },
+  // 座ったまま両手を前の上へ伸ばす（脚は sit と同じ）
   sitReach: () => ({
-    pelvis: [0, 0.09, -0.03, -0.20, 0.10, 0.03], spine: [0.16, 0.08, 0.02, 0.08, 0.10, 0.03, 0.0, 0.08, 0.02],
-    legL: { ankle: [0.066, -0.058, 0.275], pole: [0.07, 1, 0.30], toe: [0.10, -0.22, 1], up: [0, 1, 0.25] },
-    legR: { ankle: [-0.066, -0.058, 0.275], pole: [-0.07, 1, 0.30], toe: [-0.10, -0.22, 1], up: [0, 1, 0.25] },
-    armL: { sp: 'chest', wrist: [0.30, 1.30, 0.24], pole: [0.6, -0.75, -0.3], palm: [0.2, 0.55, 0.8], fing: [0.45, 0.75, 0.5], hand: 'open' },
-    armR: { sp: 'root', wrist: [-0.142, 0.178, 0.252], pole: [-0.75, -0.6, -0.3], palm: [0, -1, 0.12], fing: [0, -0.12, 1], hand: 'grip' },
+    pelvis: [0, 0.09, -0.03, -0.20, 0, 0], spine: [0.18, 0, 0, 0.10, 0, 0, 0.02, 0, 0],
+    legL: sitLeg(1), legR: sitLeg(-1),
+    armL: { sp: 'chest', wrist: [0.215, 1.265, 0.225], pole: [0.7, -0.7, -0.2], palm: [0.15, 0.45, 0.88], fing: [0.25, 0.78, 0.58], hand: 'open' },
+    armR: { sp: 'chest', wrist: [-0.215, 1.265, 0.225], pole: [-0.7, -0.7, -0.2], palm: [-0.15, 0.45, 0.88], fing: [-0.25, 0.78, 0.58], hand: 'open' },
     skirt: 0.12,
   }),
 };
 
 // ------------------------------------------------------------ 本体
 export async function createBody(Gc, shared = {}, opts = {}) {
+  { // 座りの寸法の差し替え（配列 [x,y,z] でも Vector3 でも可）
+    const v3 = (v) => (Array.isArray(v) ? v : [v.x, v.y, v.z]);
+    if (opts.foot) { const f = v3(opts.foot); SIT.fy = f[1]; SIT.fz = f[2]; }
+    if (opts.handle) { const h = v3(opts.handle); SIT.hx = Math.abs(h[0]); SIT.hy = h[1]; SIT.hz = h[2]; }
+  }
   const { geos, P, tris: bakedTris } = await loadBody(opts.url || new URL('../assets/body.bin', import.meta.url).href);
   shared.uHairGlow = shared.uHairGlow || { value: new THREE.Color(1.0, 0.78, 0.36) };
   const root = new THREE.Group(); root.name = 'body';
@@ -193,7 +198,7 @@ export async function createBody(Gc, shared = {}, opts = {}) {
   }
   // ---- メッシュ
   const skinMat = makeSkinMaterial(shared, true);
-  const dressMat = makeClothMaterial({ sheen: 0.7, sheenColor: 0xd8c8ff }), bodiceMat = makeClothMaterial({ sheen: 0.7, sheenColor: 0xd8c8ff, bodice: true, eyeH: P.eyeH }), whiteMat = makeClothMaterial({ sheen: 0.5, sheenColor: 0xffffff });
+  const dressMat = makeClothMaterial({ sheen: 0.7, sheenColor: 0xd8c8ff }), bodiceMat = makeClothMaterial({ sheen: 0.7, sheenColor: 0xd8c8ff, bodice: true, eyeH: P.eyeH, neckY: P.neck ? P.neck.yF : -0.232 }), whiteMat = makeClothMaterial({ sheen: 0.5, sheenColor: 0xffffff });
   const meshes = {};
   const addSkinned = (name, mat) => { const m = new THREE.SkinnedMesh(geos[name], mat); m.name = name; m.bind(skeleton, new M4()); m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; root.add(m); meshes[name] = m; return m; };
   addSkinned('arm', skinMat); addSkinned('sleeve', dressMat); addSkinned('bodice', bodiceMat); addSkinned('bloomers', whiteMat); addSkinned('leg', whiteMat);
@@ -371,11 +376,14 @@ export async function createBody(Gc, shared = {}, opts = {}) {
     return o;
   }
   // 順番が大事: 後ろの当たりほど優先される（手 → 胴と脚 → 座面など外の物）。手と膝に挟まれた布は、膝の外側に残る
+  let armLift = 0;       // 座る動きの間、腕の当たりを上から降ろす量
   function buildClothColliders(ctx, k = 1) {
     clothCols.length = 0; let n = 0;
-    if (k >= 1) for (const s of ['L', 'R']) {
-      const c = cc(n++); c.t = 0; toSim(bp[I['foreArm' + s]], c.a); toSim(bp[I['hand' + s]], c.b); c.r = 0.031; clothCols.push(c);
-      const h = cc(n++); h.t = 2; xf(I['hand' + s], R[s].palm, _v4); toSim(_v4, h.c); h.r = 0.037; clothCols.push(h);
+    // 置き直しの終わりごろ、腕は上から降りてくる（布は手の下・内側に収まる）
+    if (k > 0.55) for (const s of ['L', 'R']) {
+      const up = k < 1 ? (1 - smoothstep(0.55, 1, k)) * 0.3 : armLift;
+      const c = cc(n++); c.t = 0; toSim(bp[I['foreArm' + s]], c.a); toSim(bp[I['hand' + s]], c.b); c.a[1] += up; c.b[1] += up; c.r = 0.031; clothCols.push(c);
+      const h = cc(n++); h.t = 2; xf(I['hand' + s], R[s].palm, _v4); toSim(_v4, h.c); h.c[1] += up; h.r = 0.037; clothCols.push(h);
     }
     for (const d of bodyCapDefs) { const c = cc(n++); c.t = 0; toSim(jointPos(d[0], k), c.a); toSim(jointPos(d[1], k), c.b); c.r = d[2]; clothCols.push(c); }
     // 両ももの間・両すねの間のすき間をふさぐ（膝をそろえている時。布が間へ引き込まれて脚を抜けるのを防ぐ）
@@ -412,7 +420,8 @@ export async function createBody(Gc, shared = {}, opts = {}) {
     return (src, so, dst, d) => { const x = src[so], y = src[so + 1], z = src[so + 2]; dst[d] = m[0] * x + m[1] * y + m[2] * z + m[3]; dst[d + 1] = m[4] * x + m[5] * y + m[6] * z + m[7]; dst[d + 2] = m[8] * x + m[9] * y + m[10] * z + m[11]; };
   };
   const knot = new V3(...(P.bowKnot || [0, 0.79, -0.085])), _ra = [[0, 0, 0], [0, 0, 0]], _rd = [[0, 0, 0], [0, 0, 0]];
-  const env = { xfTop: null, xfBody: null, raiseL: 0, raiseR: 0, gravity: [0, -9.8, 0], wind: [0, 0, 0], shape: 1, colliders: clothCols, time: 0 };
+  const env = { xfTop: null, xfBody: null, raiseL: 0, raiseR: 0, gravity: [0, -9.8, 0], wind: [0, 0, 0], shape: 1, colliders: clothCols, time: 0, guard: { p: [0, 0, 0], n: [0, 0, 1], w: 0 },
+    lap: { o: [0, 0, 0], a: [0, 0, 1], u: [1, 0, 0], n: [0, 1, 0], sd: [0, -1, 0], la: 0.3, hw0: 0.1, hw1: 0.12, r: 0.062, w: 0 } };
 
   const api = {
     root, chest, bones, eyeHeight: P.eyeH, poseNames: Object.keys(POSES), meshes, skeleton, skirt, P, tris, st, rig: R, _clothCols: clothCols,
@@ -498,15 +507,27 @@ export async function createBody(Gc, shared = {}, opts = {}) {
       env.xfTop = simXf(I.spine1); env.xfBody = simXf(I.pelvis);
       // 太ももの上がり具合（骨盤に対する角度 25°→70° で 0→1）
       for (const s of ['L', 'R']) { const a = 2 * Math.acos(Math.min(1, Math.abs(_q.copy(bq[I.pelvis]).invert().multiply(bq[I['thigh' + s]]).w))); env['raise' + s] = smoothstep(25 * DEG, 70 * DEG, a); }
+      { // すねの前面（両膝の中点を通り、すねの向きに沿う面）
+        const kl = bp[I.shinL], kr = bp[I.shinR];
+        _v.copy(bp[I.footL]).sub(kl).add(bp[I.footR]).sub(kr).normalize(); toSim(_v, env.lap.sd); _v2.copy(kl).sub(kr); _v3.crossVectors(_v, _v2).normalize();
+        _v4.copy(kl).add(kr).multiplyScalar(0.5); toSim(_v4, env.guard.p); toSim(_v3, env.guard.n); env.guard.w = Math.min(env.raiseL, env.raiseR);
+        // ひざの面（両ももの軸を通る面。法線は上・前側）
+        const hl = bp[I.thighL], hr = bp[I.thighR], lp = env.lap;
+        _v.copy(hl).add(hr).multiplyScalar(0.5); toSim(_v, lp.o); _v2.copy(_v4).sub(_v); lp.la = _v2.length() || 1e-3; _v2.multiplyScalar(1 / lp.la); toSim(_v2, lp.a);
+        _v3.copy(hl).sub(hr); lp.hw0 = _v3.length() * 0.5 + 0.034; _v3.addScaledVector(_v2, -_v3.dot(_v2)).normalize(); toSim(_v3, lp.u);
+        _v.crossVectors(_v2, _v3).normalize(); toSim(_v, lp.n); lp.hw1 = kl.distanceTo(kr) * 0.5 + 0.034; lp.w = env.guard.w; }
       if (skirtNeedsReset && ctx._init) skirt.reset(env);
       else if (skirtNeedsReset) {
         // 置き直し: 立ち姿の脚から今の脚へ動かしながら数十歩だけ進め、脚の上に正しく掛ける
         buildClothColliders(ctx, 0); skirt.reset(env);
-        const w0 = env.wind.slice(), g0 = env.gravity.slice(); env.wind.fill(0); env.gravity[0] = 0; env.gravity[1] = -9.8; env.gravity[2] = 0;
-        for (let i = 0; i < 60; i++) { buildClothColliders(ctx, smoothstep(0, 1, i / 40)); skirt.step(1 / 60, env); }
+        const w0 = env.wind.slice(), g0 = env.gravity.slice(), gw0 = env.guard.w, lw0 = env.lap.w; env.guard.w = 0; env.mu = 0; env.cdamp = 0.55; env.wind.fill(0); env.gravity[0] = 0; env.gravity[1] = -9.8; env.gravity[2] = 0;
+        for (let i = 0; i < 70; i++) { const k = i / 50 >= 1 ? 1 : smoothstep(0, 1, i / 50) * 0.999; env.lap.w = lw0 * smoothstep(0.75, 1, k); buildClothColliders(ctx, k); skirt.step(1 / 60, env); }
         env.wind[0] = w0[0]; env.wind[1] = w0[1]; env.wind[2] = w0[2]; env.gravity[0] = g0[0]; env.gravity[1] = g0[1]; env.gravity[2] = g0[2];
-        skirtNeedsReset = false;
+        env.guard.w = gw0; env.cdamp = 0.8; st.still = 0.4; skirtNeedsReset = false;
       }
+      // 摩擦は、姿勢が落ち着いてから効かせる（動いている脚に布が貼り付いて突き抜けるのを防ぐ）
+      st.still = st.blend < 1 ? 0 : Math.min(1, (st.still || 0) + dt); env.mu = 0.85 * smoothstep(0.3, 0.9, st.still);
+      armLift = sitting && st.blend < 1 ? (1 - smoothstep(0.5, 1, st.blend)) * 0.3 : 0;
       buildClothColliders(ctx, 1);
       if (dt > 0) skirt.step(dt, env);
       _rot3.setFromMatrix4(_m4.makeRotationFromQuaternion(_rootQ)); _rot3i.copy(_rot3).transpose();

@@ -78,7 +78,7 @@ function H_sat(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
   out.arrays.scalp = { off: addBlob(st), len: st.length, stride: 14 * 3 };
   out.params.GATHER = HR.GATHER;
 }
-{ const b = H.brows(H.skin, 720); out.arrays.brows = { off: addBlob(b), len: b.length, stride: 8 }; }
+{ const b = H.brows(H.skin, 960); out.arrays.brows = { off: addBlob(b), len: b.length, stride: 8 }; }
 Object.assign(out.params, { BUST_DY: H.BUST_DY, EYE: H.EYE, MOUTH: H.MOUTH, JAW_HINGE: H.JAW_HINGE, ALMOND: H.ALMOND, preview });
 const json = Buffer.from(JSON.stringify(out)); const jpad = (4 - (json.length % 4)) % 4;
 const head = Buffer.alloc(8); head.write('P02B', 0); head.writeUInt32LE(json.length + jpad, 4);

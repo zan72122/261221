@@ -2,7 +2,7 @@
 // 三つ編み(半径 R)の中心は原点の真下 BELOW m。両脇の金のレールが三つ編みをまたぐ。
 import { THREE, patchStd, mulberry32, TAU } from './core.js';
 
-export const SLED = { below: 0.27, foot: new THREE.Vector3(0, -0.12, 0.30), handle: new THREE.Vector3(0.14, 0.16, 0.30) };
+export const SLED = { below: 0.27, foot: new THREE.Vector3(0, -0.15, 0.44), handle: new THREE.Vector3(0.14, 0.16, 0.30) };
 
 function loft(rings, closed = false) {   // rings: [[x,y,z]...] の配列（各リング同じ点数）→ 面
   const n = rings.length, m = rings[0].length, pos = [], idx = [];

@@ -5,7 +5,7 @@ import { scalp, skin } from './head.mjs';
 export const GATHER = [0, -5.6, -9.4];     // うなじの結び目（ここから三つ編みが下がる）
 const PART_X = 1.7;                         // 分け目（姫の左寄り）
 // 生え際の高さ: phi=正面からの方位角(度, 0=正面 180=後ろ)
-const HL = [[0, 6.45], [30, 6.2], [52, 5.2], [66, 3.6], [75, 2.1], [80, 1.1], [85, 1.5], [100, 1.8], [108, -1.0], [116, -4.0], [135, -6.2], [180, -7.2]];
+const HL = [[0, 5.75], [30, 5.6], [52, 4.85], [66, 3.5], [75, 2.1], [80, 1.1], [85, 1.5], [100, 1.8], [108, -1.0], [116, -4.0], [135, -6.2], [180, -7.2]];
 export function hairlineY(x, z) {
   const phi = Math.atan2(Math.abs(x), z) * 180 / Math.PI;
   let i = 0; while (i < HL.length - 2 && phi >= HL[i + 1][0]) i++;
@@ -85,6 +85,8 @@ export function strands(n, pts) {
       // 目標の高さ（根元から立ち上がり、キャップの表面付近を流れる）
       const h = Math.min(thick(x, y, z) * (0.72 + jit * 0.42), 0.08 + len * 1.1);
       for (let i = 0; i < 2; i++) { const g = grad(scalp, x, y, z), d = scalp(x, y, z) - h; x -= g[0] * d; y -= g[1] * d; z -= g[2] * d; }
+      // 生え際より下（顔の上）へは流れ落ちない: 生え際に沿って後ろへ回る
+      { const hy = hairlineY(x, z) + 0.25; if (y < hy) { y = hy; for (let i = 0; i < 2; i++) { const g = grad(scalp, x, y, z), d = scalp(x, y, z) - h; x -= g[0] * d; z -= g[2] * d; } } }
       const dg = Math.hypot(x - GATHER[0], y - GATHER[1], z - GATHER[2]);
       path.push([x, y, z]);
       if (dg < 3.4) break;

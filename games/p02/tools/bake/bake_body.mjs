@@ -74,19 +74,25 @@ function addMesh(name, m0, sdf, shade, weights, opt = {}) {
   console.log(`  ${name}: ${nv} verts, ${m.idx.length / 3} tris${opt.mirror ? ' (x2 鏡映)' : ''}`);
 }
 
+// 腕に沿った箱（ta0..ta1, 親指方向 ±rt, 手のひら方向 ±rn）を囲む範囲
+function armBox(ta0, ta1, rt, rn) {
+  const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+  for (const a of [ta0, ta1]) for (const t of [-rt, rt]) for (const n of [-rn, rn]) { const p = B.armWorld(a, t, n); for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], p[k]); mx[k] = Math.max(mx[k], p[k]); } }
+  return { min: mn.map((v) => v - 0.6), max: mx.map((v) => v + 0.6) };
+}
 // ---------------- 腕と手
 console.log('arm...');
 {
   const WR = B.LEN.upper + B.LEN.fore, HF = 0.23 * Q, HC = 0.4 * Q;
   const ta = (x, y, z) => B.armLocal(x, y, z)[0];
-  const fine = mesh(B.arm, { min: [32.5, -64.0, -8.6], max: [50.5, -43.5, 6.2], h: HF }, (x, y, z) => ta(x, y, z) > WR - 1.5);
-  const coarse = mesh(B.arm, { min: [7.5, -56.5, -8.2], max: [44.5, -16.0, 1.8], h: HC }, (x, y, z) => { const t = ta(x, y, z); return t > 2.0 && t < WR - 1.5 + HC * 1.3; });
+  const fine = mesh(B.arm, { ...armBox(WR - 2.5, WR + 13.5, 6.2, 3.6), h: HF }, (x, y, z) => ta(x, y, z) > WR - 1.5);
+  const coarse = mesh(B.arm, { ...armBox(0.5, WR + 0.5, 4.6, 4.6), h: HC }, (x, y, z) => { const t = ta(x, y, z); return t > 2.0 && t < WR - 1.5 + HC * 1.3; });
   addMesh('arm', concat(fine, coarse), B.arm, B.armShade, B.armWeights, { mirror: true, skin: true });
 }
 console.log('sleeve...');
-addMesh('sleeve', mesh(B.sleeve, { min: [5.0, -33.0, -10.4], max: [23.0, -13.4, 3.8], h: 0.42 * Q }), B.sleeve, B.sleeveShade, B.sleeveWeights, { mirror: true });
+addMesh('sleeve', mesh(B.sleeve, { ...armBox(-3.8, 12.2, 7.4, 7.9), h: 0.42 * Q }), B.sleeve, B.sleeveShade, B.sleeveWeights, { mirror: true });
 console.log('bodice...');
-addMesh('bodice', mesh(B.bodice, { min: [-15.8, -48.8, -12.6], max: [15.8, -13.0, 6.6], h: 0.46 * Q }), B.bodice, B.bodiceShade, B.bodiceWeights, {});
+addMesh('bodice', mesh(B.bodice, { min: [-17.6, -48.8, -14.4], max: [17.6, -15.7, 8.4], h: 0.48 * Q }), B.bodice, B.bodiceShade, B.bodiceWeights, {});
 console.log('bloomers...');
 addMesh('bloomers', mesh(B.bloomers, { min: [-19.5, -67.5, -11.8], max: [19.5, -45.2, 7.8], h: 0.8 * Q }), B.bloomers, B.bloomersShade, B.bloomersWeights, {});
 console.log('leg...');
@@ -101,6 +107,7 @@ console.log('leg...');
 const J = B.J;
 out.params = {
   preview, eyeH: B.EYE_H / 100, rootOff: B.ROOT_OFF.map((v) => v / 100),
+  headScale: B.HEAD_S, headOffset: B.HEAD_T.map((v) => v / 100), neck: { yF: B.NECK.yF / 100, yB: B.NECK.yB / 100, xs: B.NECK.xs / 100 },
   bones,
   joints: Object.fromEntries(Object.entries(J).map(([k, v]) => [k, toRoot(v)])),
   dA: B.dA, nA: B.nA, palm: toRoot(B.PALM),
