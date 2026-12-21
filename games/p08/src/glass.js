@@ -92,6 +92,8 @@ export function glassMaterial(tex) {
         }
         // はまった瞬間の光
         col += uCell.y * (tint * 2.6 + vec3(1.0, 0.85, 0.5) * (edgeF * 2.0 + 0.25));
+        // 床で待っているかけらは、ふちからやさしく光って場所を知らせる
+        col += uCell.z * (tint * 1.1 + vec3(1.0, 0.86, 0.55) * (edgeF * 1.5 + 0.06));
       }
     `,
   });

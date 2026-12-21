@@ -13,4 +13,4 @@ export const ROOM = { CZ: 3.12, R: 3.00, H: 3.6 };
 export const wallZ = (x) => ROOM.CZ - Math.sqrt(Math.max(0.01, ROOM.R * ROOM.R - x * x));
 export const PRINCESS = { pos: new THREE.Vector3(-0.98, 0, 0.62), yaw: 0.50, seat: 0.40 };
 // かけらが落ちる床の範囲（世界座標）
-export const FLOOR_AREA = { x0: -0.44, x1: 0.62, z0: 0.30, z1: 0.84 };
+export const FLOOR_AREA = { x0: -0.30, x1: 0.66, z0: 0.30, z1: 0.70 };

@@ -10,7 +10,7 @@ const FAR = 1e8;
 
 export function goldMaterial() {
   return makeMat({
-    name: 'gold', shadow: false,
+    name: 'gold', shadow: false, doubleSided: true,
     uniforms: { uPass: { value: 0 }, uCool: { value: 3.2 } },
     vertHead: /* glsl */`attribute float aFill; attribute vec2 aBead; uniform float uCool; varying float vAge; varying vec2 vBead;`,
     vert: /* glsl */`
@@ -37,8 +37,8 @@ export function goldMaterial() {
         vec3 Rf = reflect(-V, Nn);
         lit += textureCubeLodEXT_(uEnv, Rf, 0.6) * uEnvGain * s.albedo * 0.55 * (1.0 - melt);
         vec3 glow = mix(vec3(1.0, 0.10, 0.015), vec3(1.0, 0.42, 0.07), smoothstep(0.12, 0.45, T));
-        glow = mix(glow, vec3(1.0, 0.86, 0.58), smoothstep(0.50, 0.92, T));
-        float inten = pow(T, 1.5) * 11.0 * (0.85 + 0.3 * vnoise3(vWP * 90.0 + uTime * 2.0));
+        glow = mix(glow, vec3(1.0, 0.82, 0.50), smoothstep(0.62, 0.97, T));
+        float inten = pow(T, 1.7) * 5.5 * (0.85 + 0.3 * vnoise3(vWP * 90.0 + uTime * 2.0));
         col = lit * (1.0 - 0.7 * melt) + glow * inten;
       }
     `,
@@ -70,7 +70,7 @@ export class Gold {
           const nx = bx * c * hgt, ny = by * c * hgt, nz = sn * ww, nl = Math.hypot(nx, ny, nz) || 1;
           nrm.push(nx / nl, ny / nl, nz / nl); fill.push(FAR); bead.push(c, rnd);
         }
-        if (k < n - 1) for (let q = 0; q < NS - 1; q++) { const a0 = base + k * NS + q, a1 = a0 + 1, b0 = a0 + NS, b1 = b0 + 1; idx.push(a0, b0, b1, a0, b1, a1); }
+        if (k < n - 1) for (let q = 0; q < NS - 1; q++) { const a0 = base + k * NS + q, a1 = a0 + 1, b0 = a0 + NS, b1 = b0 + 1; idx.push(a0, b1, b0, a0, a1, b1); }
       }
       return { e, n, base, t: new Float32Array(n).fill(FAR), c: new Uint8Array(n), done: 0, full: false };
     });
@@ -115,7 +115,7 @@ export class Gold {
       const k = Math.round((r.s / E.e.len) * (E.n - 1));
       if (this._filled(E, k, time)) continue;
       this._mark(E, k, time);
-      this.fronts.push({ E, k: k, f: 0, dir: 1, v: 0.3 }, { E, k: k, f: 0, dir: -1, v: 0.3 });
+      this.fronts.push({ E, k: k, f: 0, dir: 1, v: 0.16 }, { E, k: k, f: 0, dir: -1, v: 0.16 });
       n++;
     }
     return n;
@@ -133,7 +133,7 @@ export class Gold {
   }
 
   // tip: 毛先の位置（窓の面の座標, null 可）。近くの流れは速く、遠くはゆっくり自分で広がる
-  update(time, dt, tip, vSlow = 0.024, vFast = 0.5) {
+  update(time, dt, tip, vSlow = 0.020, vFast = 0.24) {
     this.hot.length = 0;
     const p = [0, 0];
     for (let i = this.fronts.length - 1; i >= 0; i--) {
@@ -141,7 +141,7 @@ export class Gold {
       const s = (fnt.k / (E.n - 1)) * E.e.len;
       pointOnEdge(E.e, s, p);
       let target = vSlow;
-      if (tip) { const d = Math.hypot(p[0] - tip[0], p[1] - tip[1]); target = lerp(vFast, vSlow, clamp((d - 0.10) / 0.22, 0, 1)); }
+      if (tip) { const d = Math.hypot(p[0] - tip[0], p[1] - tip[1]); target = lerp(vFast, vSlow, clamp((d - 0.05) / 0.16, 0, 1)); }
       fnt.v += (target - fnt.v) * Math.min(1, dt * 5);
       const ringLen = E.e.len / (E.n - 1);
       fnt.f += (fnt.v * dt) / ringLen;

@@ -125,9 +125,14 @@ vec3 winLight(vec3 P){
   float lod = log2(1.0 + tt * 2.4);
   vec3 c = texture2DLodEXT_(uWinGobo, uv2, lod);
   float curv = (texture2D(uWinAux, uv2).b - 0.5) * 2.0;
-  float focus = 1.0 / clamp(1.0 + curv * 0.50 * tt, 0.55, 2.2);
+  float focus = 1.0 / clamp(1.0 + curv * 0.36 * tt, 0.6, 2.0);
   float shimmer = 1.0 + 0.05 * uWobble * sin(uTime * 1.7 + q.x * 21.0 + q.y * 17.0);
-  return uWinCol * c * focus * shimmer * winShadow(P, t) * winTint(P);
+  // 壁の厚み（窓の穴のふち）にさえぎられる分
+  float rev = 1.0;
+  { float zw = 3.12 - sqrt(max(0.01, 9.0 - P.x * P.x)) - 0.008;   // 壁の内面の奥行き（world.js の ROOM と同じ値）
+    float tr = t + zw / min(dn, -0.05);
+    vec3 Q2 = P + uWinDir * max(tr, 0.0); rev = smoothstep(1.055, 1.02, length(vec2(dot(Q2 - uWinC, uWinX), dot(Q2 - uWinC, uWinY))) / uWinR); }
+  return uWinCol * c * focus * shimmer * rev * winShadow(P, t) * winTint(P);
 }
 
 struct Surf { vec3 P; vec3 N; vec3 V; vec3 albedo; float rough; float metal; vec3 wrap; float ao; float specK; };

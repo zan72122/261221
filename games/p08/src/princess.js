@@ -9,6 +9,7 @@ import { rng, lerp, clamp, smooth, damp } from './util.js';
 
 const PIV_H = new THREE.Vector3(0, -0.070, -0.010), PIV_N = new THREE.Vector3(0, -0.140, -0.028);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const HEAD_S = 1.12;   // 絵本の姫らしく、頭を少し大きめに
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 export async function buildPrincess(scene, q = 0.85) {
@@ -67,7 +68,7 @@ export async function buildPrincess(scene, q = 0.85) {
       let yawT = Math.atan2(dx, Math.max(0.05, dz) + (dz < 0.05 ? 0 : 0)), pitT = Math.atan2(dy, Math.hypot(dx, dz));
       if (dz < 0.05) yawT = dx > 0 ? Math.PI * 0.5 + Math.atan2(-dz, Math.abs(dx)) * 0.6 : -Math.PI * 0.5 - Math.atan2(-dz, Math.abs(dx)) * 0.6;
       yawT = clamp(yawT, -1.5, 1.75); pitT = clamp(pitT, -0.75, 0.6);
-      const hy = clamp(yawT * 0.66, -0.95, 1.12), hp = clamp(pitT * 0.60, -0.42, 0.34);
+      const hy = clamp(yawT * 0.58, -0.90, 0.98), hp = clamp(pitT * 0.60, -0.42, 0.34);
       st.yaw = damp(st.yaw, hy + 0.025 * Math.sin(time * 0.37), 3.2, dt);
       st.pitch = damp(st.pitch, hp + 0.02 * Math.sin(time * 0.53 + 1), 3.2, dt);
       st.roll = damp(st.roll, -0.10 * st.yaw * 0 + 0.07 * st.joy * Math.sin(time * 1.1) + 0.035 * Math.sin(time * 0.29) + 0.06 * hy, 2.5, dt);
@@ -83,7 +84,7 @@ export async function buildPrincess(scene, q = 0.85) {
       _m1.makeTranslation(PIV_N.x, PIV_N.y, PIV_N.z).multiply(_m2.makeRotationFromEuler(_e)).multiply(_m3.makeTranslation(-PIV_N.x, -PIV_N.y, -PIV_N.z));
       FU.uNeckM.value.copy(_m1);
       _e.set(-st.pitch * 0.6, st.yaw * 0.6, st.roll * 0.6, 'YXZ');
-      _m1.multiply(_m2.makeTranslation(PIV_H.x, PIV_H.y, PIV_H.z)).multiply(_m3.makeRotationFromEuler(_e)).multiply(_m2.makeTranslation(-PIV_H.x, -PIV_H.y, -PIV_H.z));
+      _m1.multiply(_m2.makeTranslation(PIV_H.x, PIV_H.y, PIV_H.z)).multiply(_m3.makeRotationFromEuler(_e)).multiply(_m2.makeScale(HEAD_S, HEAD_S, HEAD_S)).multiply(_m2.makeTranslation(-PIV_H.x, -PIV_H.y, -PIV_H.z));
       FU.uHeadM.value.copy(_m1);
       face.headGroup.matrix.copy(_m1); face.headGroup.matrixWorldNeedsUpdate = true;
       // --- 腕: ひざの上 / 髪をみちびく（左手を毛先へ） / よろこび（胸の前で手を合わせる）

@@ -112,6 +112,8 @@ export function makeShafts(post, camera) {
         vec3 c = textureLod(uWinGobo, uv, 1.5 + min(t, 4.0) * 0.5).rgb;
         vec4 lp = uWinVP * vec4(P, 1.0); vec3 q = lp.xyz / lp.w * 0.5 + 0.5;
         float sh = (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0 || q.z > 1.0) ? 1.0 : step(q.z - 0.002, texture2D(uWinDepth, q.xy).r);
+        { float zw = 3.12 - sqrt(max(0.01, 9.0 - P.x * P.x)) - 0.008; float tr = t + zw / min(dn, -0.05);
+          vec3 Q2 = P + uWinDir * max(tr, 0.0); sh *= smoothstep(1.055, 1.02, length(vec2(dot(Q2 - uWinC, uWinX), dot(Q2 - uWinC, uWinY))) / uWinR); }
         return c * sh;
       }
       void main(){

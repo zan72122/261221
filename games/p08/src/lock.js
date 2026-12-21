@@ -88,10 +88,16 @@ export class DynLock {
     if (d <= maxStep) T.lerp(target, 1 - Math.exp(-dt * 14));
     this.carry += (carry - this.carry) * Math.min(1, dt * 6);
     const len = A.distanceTo(T);
-    // 根もとからは上へ立ち上がり、先は上（床のとき）か手前（窓のとき）から近づく
-    const hi = smooth(0.45, 1.25, T.y);
-    this._c1.set(A.x + (T.x - A.x) * 0.12, A.y + 0.30 + 0.38 * len + 0.25 * hi, A.z + (T.z - A.z) * 0.12 + 0.22 + 0.10 * hi);
-    this._c2.set(T.x - 0.10 * (1 - hi), T.y + lerp(0.34, -0.06, hi) + 0.08 * len, T.z + lerp(0.10, 0.42, hi));
+    // 床のかけらへは低くすべりこみ、宙では下から持ち上げ、窓へは部屋の側から近づく
+    const hi = smooth(0.45, 1.25, T.y), fl = smooth(0.34, 0.12, T.y);
+    let hx = T.x - A.x, hz = T.z - A.z; const hl = Math.hypot(hx, hz) || 1; hx /= hl; hz /= hl;
+    const rise = lerp(0.26 + 0.30 * len, 0.13 + 0.10 * len, fl) + 0.22 * hi;
+    this._c1.set(A.x + hx * hl * 0.28, A.y + rise, A.z + hz * hl * 0.28 + 0.14 * (1 - fl) + 0.10 * hi);
+    const m = (1 - hi) * (1 - fl);
+    this._c2.set(
+      T.x - hx * (0.26 * hl * fl + 0.07 * m),
+      T.y + 0.10 * fl - 0.20 * m - 0.07 * hi,
+      T.z - hz * (0.26 * hl * fl + 0.07 * m) + 0.05 * m + 0.38 * hi);
     const nodes = this.nodes;
     for (let i = 0; i < NN; i++) {
       const u = i / (NN - 1), u1 = 1 - u;

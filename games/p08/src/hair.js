@@ -69,7 +69,9 @@ const dirBack = (be, ga) => [Math.sin(ga), Math.cos(ga) * Math.cos(be), -Math.co
 export const HAIR_GLSL_FRAG = /* glsl */`
   // 毛束の表面を細い毛の集まりに見せる
   float around = vLock.x, lrnd = vLock.y;
+  float under = 1.0;
   if (lrnd < -0.5) {
+    under = 0.50;   // 毛束の下にかくれる分だけ暗い
     // 頭皮をおおう下地の髪: 毛の並びを位置から作る
     lrnd = 0.37;
     float backW = step(0.042 + 0.012 * sin(vOP.x * 180.0), -vOP.z) * step(abs(vOP.x), 0.062);
@@ -129,7 +131,9 @@ export const HAIR_GLSL_FRAG = /* glsl */`
     vec3 R = reflect(-V, Nh);
     acc += textureCubeLodEXT_(uEnv, R, 4.5) * uEnvGain * 0.05 * (0.5 + srnd);
   }
-  col = acc * gap * vShade;
+  // 魔法の髪は、暗がりでもほのかに金色を帯びる
+  acc += base * vec3(1.0, 0.84, 0.50) * 0.085;
+  col = acc * gap * vShade * under;
   // 魔法の光（毛先が金に光る）
   col += uHairCol * vec3(1.6, 1.25, 0.6) * vGlow * (0.6 + 0.6 * srnd);
 `;

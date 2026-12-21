@@ -197,9 +197,9 @@ export function buildRoom(scene) {
       // 炎に近い上のほうは内側から光る
       emissive = vec3(1.0, 0.55, 0.18) * 0.9 * uFlick * smoothstep(0.10, 0.0, vUv.y) ;`,
   });
-  const flameMat = makeMat({
+  const flameMatFor = (seed) => makeMat({
     name: 'flame', shadow: false, noLight: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uSeed: { value: 0 } },
+    uniforms: { uSeed: { value: seed } },
     vertHead: `uniform float uSeed; varying float vH;`,
     vert: /* glsl */`
       vH = uv.y;
@@ -224,7 +224,7 @@ export function buildRoom(scene) {
     const wick = new THREE.Mesh(new THREE.CylinderGeometry(0.0012, 0.0012, 0.012, 6).translate(x, y + hgt + 0.006, z), stdMat({ name: 'wick', shadow: false, surf: `albedo = vec3(0.03);` }));
     scene.add(wick);
     const fprof = []; for (let i = 0; i <= 14; i++) { const t = i / 14; fprof.push([0.0085 * Math.sin(Math.PI * Math.pow(t, 0.62)) * (1 - 0.25 * t) + 0.0002, t * 0.048]); }
-    const fm = flameMat.clone(); fm.uniforms = Object.assign({}, flameMat.uniforms, { uSeed: { value: seed } });
+    const fm = flameMatFor(seed);
     const fl = new THREE.Mesh(lathe(fprof, 14).translate(x, y + hgt + 0.008, z), fm); fl.frustumCulled = false;
     scene.add(fl); out.flames.push(fl);
     return new THREE.Vector3(x, y + hgt + 0.035, z);

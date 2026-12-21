@@ -138,10 +138,10 @@ export function buildFace(q = 1) {
   mesh.name = 'bustSkin';
 
   // ---------- 目 ----------
-  const eyeMat = makeMat({
+  const eyeMatFor = (side) => makeMat({
     name: 'eye',
     shadow: false,
-    uniforms: Object.assign({}, FU, { uSide: { value: 1 } }),
+    uniforms: Object.assign({}, FU, { uSide: { value: side } }),
     vertHead: /* glsl */`
       uniform vec3 uGaze; uniform float uSide;
       varying vec3 vSd; varying vec3 vLocal; varying vec3 vLN;
@@ -227,9 +227,9 @@ export function buildFace(q = 1) {
       col += iris * inIris * (1.0 - pupil) * 0.10 * (uAmbTop + uAmbBot + uWinCol * 0.2) * 2.0;   // 虹彩が沈まないように
       // きらめき（主・副）: 視線に対して決まった位置に置く
       vec2 ipS = vec2(dot(pl0, rtv) * ${f(E.rx)}, dot(pl0, upv) * ${f(E.ry)}) / ${f(E.irisR)};
-      float h1 = smoothstep(0.27, 0.19, length(ipS - vec2(-0.40 * uSide, 0.42)));
-      float h2 = smoothstep(0.125, 0.07, length(ipS - vec2(0.36 * uSide, -0.40)));
-      vec3 hl = (uWinCol * 0.9 + uAmbTop * 3.0 + vec3(0.55)) * (h1 * 1.5 + h2 * 0.75) * (1.0 - lidSh);
+      float h1 = smoothstep(0.200, 0.135, length((ipS - vec2(-0.36 * uSide, 0.44)) * vec2(1.0, 1.15)));
+      float h2 = smoothstep(0.095, 0.050, length(ipS - vec2(0.40 * uSide, -0.42)));
+      vec3 hl = (min(uWinCol, vec3(2.0)) * 0.22 + uAmbTop * 1.5 + vec3(0.50)) * (h1 * 1.25 + h2 * 0.55) * (1.0 - lidSh);
       col += hl;
     `,
   });
@@ -254,8 +254,9 @@ export function buildFace(q = 1) {
     return g2;
   }
   const eg = eyeGeo();
+  const eyeMat = eyeMatFor(1);
   const eyeL = new THREE.Mesh(eg, eyeMat);
-  const eyeMatR = eyeMat.clone(); eyeMatR.uniforms = Object.assign({}, eyeMat.uniforms, { uSide: { value: -1 } });
+  const eyeMatR = eyeMatFor(-1);
   eyeMatR.side = THREE.BackSide; // x 反転で面の向きが変わる
   const eyeR = new THREE.Mesh(eg, eyeMatR);
   eyeL.frustumCulled = eyeR.frustumCulled = false;

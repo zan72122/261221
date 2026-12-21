@@ -17,7 +17,7 @@ const L_MOON = V(0.07, 0.914, -0.40).normalize();
 const L_DAWN = [L_MOON, V(0.34, 0.70, -0.62).normalize(), V(0.60, 0.56, -0.57).normalize(), V(0.86, 0.33, -0.39).normalize(), V(0.70, 0.50, -0.51).normalize()];
 const C_NIGHT = new THREE.Color(0.52, 0.70, 1.12).multiplyScalar(2.3), C_DAWN = new THREE.Color(1.55, 1.02, 0.60).multiplyScalar(3.0);
 const SHOTS = {
-  work: { pos: V(-0.20, 1.95, 2.85), tgt: V(-0.30, 0.95, 0.15), fov: 50 },
+  work: { pos: V(-0.22, 1.92, 2.80), tgt: V(-0.30, 0.93, 0.15), fov: 50 },
   crack: { pos: V(-0.18, 1.72, 2.30), tgt: V(-0.26, 1.22, 0.10), fov: 48 },
   dawn: { pos: V(-0.34, 2.15, 3.30), tgt: V(-0.50, 0.92, 0.30), fov: 50 },
 };
@@ -145,7 +145,7 @@ export class Game {
     if (this.gold) {
       let tipW = null;
       if (this.phase === 'cracks' && P) { const tp = P.lock.tip; if (tp.z < 0.09) tipW = [tp.x - WIN.C.x, tp.y - WIN.C.y]; }
-      if (tipW && this.pt > 0.6) { const n = this.gold.ignite(tipW[0], tipW[1], 0.075, t); if (n) { this._v.set(tipW[0] + WIN.C.x, tipW[1] + WIN.C.y, 0.02); this.fx.burst(this._v, 5, 0.5, new THREE.Color(3.0, 1.6, 0.4), 0.5, 0.004, 0.2, 1.5); } }
+      if (tipW && this.pt > 0.6) { const n = this.gold.ignite(tipW[0], tipW[1], 0.055, t); if (n) { this._v.set(tipW[0] + WIN.C.x, tipW[1] + WIN.C.y, 0.02); this.fx.burst(this._v, 5, 0.5, new THREE.Color(3.0, 1.6, 0.4), 0.5, 0.004, 0.2, 1.5); } }
       const moving = this.gold.update(t, dt, tipW);
       if (moving) this.light.goboDirty = true;
       // 流れの先頭を光らせる（2か所まで）
@@ -155,6 +155,11 @@ export class Game {
         if (k >= 0) { const h = hot[(k + Math.floor(t * 3)) % hot.length]; U.uPLPos.value[3 + i].set(h[0] + WIN.C.x, h[1] + WIN.C.y, 0.045); U.uPLCol.value[3 + i].set(1.5, 0.62, 0.16, 0.30); if (!quiet && Math.random() < dt * 5) { this._v.set(h[0] + WIN.C.x, h[1] + WIN.C.y, 0.02); this.fx.burst(this._v, 1, 0.35, new THREE.Color(3.2, 1.5, 0.35), 0.6, 0.0035, 0.3, 1.6); } }
         else U.uPLCol.value[3 + i].set(0, 0, 0, 1);
       }
+    }
+    // 床のかけらの上に、ときどき小さなきらめきが立ちのぼる
+    if (!quiet && this.phase === 'pieces') for (const c of win.cells) if (c.state === 'floor' && Math.random() < dt * 1.6) {
+      win.worldPos(c, this._v); this._v.x += (Math.random() - 0.5) * 0.08; this._v.z += (Math.random() - 0.5) * 0.08; this._v.y += 0.02;
+      this.fx.emit(this._v, this._v2.set(0, 0.16 + Math.random() * 0.12, 0), this._spk || (this._spk = new THREE.Color(1.8, 1.9, 2.4)), 1.0 + Math.random() * 0.6, 0.0045, 0.0, 0.0);
     }
     if (win.changed) { this.light.goboDirty = true; win.changed = false; }
     // 姫と髪
@@ -268,7 +273,7 @@ export class Game {
   // --- 魔法の髪の先の行き先
   updateLock(dt) {
     const P = this.princess, tip = P ? P.lock.tip : this.tipTarget, t = this.time, tgt = this.tipTarget;
-    const rest = this._v2.set(-0.42, 0.50 + 0.05 * Math.sin(t * 0.7), 0.95 + 0.06 * Math.sin(t * 0.53));
+    const rest = this._v2.set(-0.08 + 0.04 * Math.sin(t * 0.41), 0.46 + 0.05 * Math.sin(t * 0.7), 1.06 + 0.05 * Math.sin(t * 0.53));
     if (this.phase === 'pieces' || this.phase === 'piecesDone') {
       const c = this.held;
       if (!c) { this.lockMode = 'idle'; tgt.lerp(rest, 1 - Math.exp(-dt * 2.5)); return; }
@@ -301,7 +306,7 @@ export class Game {
         // 自動でなぞる
         this.autoTrace = true;
         const n = this.gold.nextTarget(tip.x - WIN.C.x, tip.y - WIN.C.y);
-        if (n) { this._v.set(n[0] + WIN.C.x, n[1] + WIN.C.y, 0.03); const d = this._v.distanceTo(tgt); tgt.lerp(this._v, Math.min(1, (0.42 * dt) / Math.max(d, 1e-4))); }
+        if (n) { this._v.set(n[0] + WIN.C.x, n[1] + WIN.C.y, 0.03); const d = this._v.distanceTo(tgt); tgt.lerp(this._v, Math.min(1, (0.30 * dt) / Math.max(d, 1e-4))); }
       } else if (this.pt < 1.5 || this.gold.progress < 0.01) {
         // はじめは、ひびの近くで毛先が待っている
         this._v.set(WIN.C.x + this.round.impact[0] + 0.10 * Math.cos(t * 0.8), WIN.C.y + this.round.impact[1] + 0.10 * Math.sin(t * 0.8), 0.10);
@@ -309,7 +314,7 @@ export class Game {
       }
     } else {
       this.lockMode = 'idle'; this.autoTrace = false;
-      if (this.phase === 'dawn' || this.phase === 'cracksDone') rest.set(-0.50, 0.62 + 0.10 * Math.sin(t * 0.8), 0.98 + 0.08 * Math.sin(t * 0.6));
+      if (this.phase === 'dawn' || this.phase === 'cracksDone') rest.set(-0.12 + 0.06 * Math.sin(t * 0.5), 0.58 + 0.10 * Math.sin(t * 0.8), 1.04 + 0.08 * Math.sin(t * 0.6));
       tgt.lerp(rest, 1 - Math.exp(-dt * 1.6));
     }
   }
@@ -321,7 +326,7 @@ export class Game {
     const tip = P ? P.lock.tip : this.tipTarget;
     const toCam = () => o.p.copy(cam);
     switch (this.phase) {
-      case 'intro': if (this.pt < 1.6) o.p.set(WIN.C.x, WIN.C.y + 0.1, 0.0); else toCam(); break;
+      case 'intro': if (this.pt < 3.1) toCam(); else o.p.set(WIN.C.x, WIN.C.y + 0.1, 0.0); break;
       case 'night': if (Math.sin(t * 0.35) > 0.2) toCam(); else o.p.set(WIN.C.x, WIN.C.y, 0); break;
       case 'star': case 'shatter': o.p.set(WIN.C.x + this.round.impact[0], WIN.C.y + this.round.impact[1], 0); break;
       case 'pieces': if (this.held || this.pt < 1.0) o.p.copy(tip); else if (this.joy > 0.35) toCam(); else if (Math.sin(t * 0.5) > 0.3) toCam(); else { const c = this.nearestFloorCell(); if (c) this.win.worldPos(c, o.p); else toCam(); } break;

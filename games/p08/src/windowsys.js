@@ -32,12 +32,12 @@ export class WindowSys {
       mesh.layers.set(1); mesh.layers.enable(3);
       const size = Math.sqrt(cd.area);
       const cell = {
-        id: cd.id, d: cd, mesh, state: 'intact', crack: 0, tCrack: 1e9, lit: 1, flash: 0, size,
+        id: cd.id, d: cd, mesh, state: 'intact', crack: 0, tCrack: 1e9, lit: 1, flash: 0, beacon: 0, size,
         tilt: [R.range(-1, 1) * 0.010 / Math.max(0.12, size) * 0.12, R.range(-1, 1) * 0.010 / Math.max(0.12, size) * 0.12], dz: R.range(-0.0008, 0.0010),
         home: new THREE.Vector3(cd.cx, cd.cy, 0), fallen: false, rnd: R(), spinAxis: new THREE.Vector3(R.range(-1, 1), R.range(-1, 1), R.range(-0.5, 0.5)).normalize(),
         from: new THREE.Vector3(), to: new THREE.Vector3(), qFrom: new THREE.Quaternion(), qTo: new THREE.Quaternion(), t0: 0, dur: 1,
       };
-      mesh.onBeforeRender = (r, s, cam, geo, mat) => { if (mat.uniforms.uCell) { mat.uniforms.uCell.value.set(cell.lit, cell.flash, 0, 0); mat.uniformsNeedUpdate = true; } };
+      mesh.onBeforeRender = (r, s, cam, geo, mat) => { if (mat.uniforms.uCell) { mat.uniforms.uCell.value.set(cell.lit, cell.flash, cell.beacon, 0); mat.uniformsNeedUpdate = true; } };
       mesh.userData.cell = cell;
       this.group.add(mesh); this.cells.push(cell);
     }
@@ -117,6 +117,8 @@ export class WindowSys {
     for (const c of this.cells) {
       const m = c.mesh;
       if (c.flash > 0) { c.flash = Math.max(0, c.flash - dt * 1.3); changed = true; }
+      const bT = c.state === 'floor' ? 0.42 + 0.30 * Math.sin(time * 2.6 + c.rnd * 6.283) : c.state === 'carried' ? 0.30 : 0;
+      c.beacon += (bT - c.beacon) * Math.min(1, dt * 5);
       if (c.state === 'cracked' || c.state === 'fixed') {
         const k = c.state === 'fixed' ? 1 : smooth(0, 0.14, time - c.tCrack);
         if (k !== c.crack) { c.crack = k; changed = true; if (c.crackEv !== true && k > 0) { c.crackEv = true; events.push({ type: 'crack', cell: c }); } }
