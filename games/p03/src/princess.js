@@ -61,7 +61,7 @@ function makeSkinMaterial(U) {
           sk = mix(sk, uLidCol, vSkin.z * .3);
           {
             float lax = abs(vRest.x), q = clamp(lax / ${MW.toFixed(4)}, 0., 1.);
-            float seamY = -0.2885 + lax * lax * 2.3;
+            float seamY = -0.2885 + lax * lax * 1.5;
             float bow = smoothstep(0., .03, lax);
             float yU = seamY + .0225 * pow(1. - q * q, .8) * (.74 + .26 * bow);
             float yL = seamY - .036 * pow(1. - pow(q, 2.2), .75);
@@ -195,37 +195,37 @@ function buildBrows() {
   const tb = new TubeBatch();
   const R = rng(77);
   const surfZ = (x, y) => { let a = 0.2, b = 0.6; for (let i = 0; i < 22; i++) { const m = (a + b) / 2; if (headSDF(x, y, m) < 0) a = m; else b = m; } return (a + b) / 2; };
-  const ctrl = [[0.068, 0.138], [0.125, 0.172], [0.2, 0.192], [0.255, 0.18], [0.298, 0.152]];
+  const ctrl = [[0.066, 0.136], [0.125, 0.164], [0.2, 0.18], [0.258, 0.166], [0.302, 0.136]];
   const curve = spline(ctrl.map(c => [c[0], c[1], 0]), 40);
   const at = (t) => { const f = t * 39, i = Math.min(38, Math.floor(f)), k = f - i; return [curve[i][0] + (curve[i + 1][0] - curve[i][0]) * k, curve[i][1] + (curve[i + 1][1] - curve[i][1]) * k, curve[i + 1][0] - curve[i][0], curve[i + 1][1] - curve[i][1]]; };
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 220; i++) {
+    for (let i = 0; i < 340; i++) {
       const t = Math.pow(R(), 0.85) * 0.98;
       const [bx, by, tx, ty] = at(t);
       const tl = Math.hypot(tx, ty) || 1, ux = tx / tl, uy = ty / tl;
-      const width = 0.016 * (1 - 0.75 * smoothstep(0.3, 1, t)) * (0.6 + 0.4 * smoothstep(0, 0.12, t));
+      const width = 0.0175 * (1 - 0.72 * smoothstep(0.3, 1, t)) * (0.62 + 0.38 * smoothstep(0, 0.12, t));
       const off = (R() * 2 - 1) * width;
       // 眉頭は上向き、眉尻へ向かって寝る
       const upMix = 0.6 * (1 - smoothstep(0.0, 0.25, t)) + 0.16;
       let dx = ux * (1 - upMix) + (-uy) * 0.0, dy = uy * (1 - upMix) + upMix;
       dx += 0.25 * (1 - upMix); const dl = Math.hypot(dx, dy); dx /= dl; dy /= dl;
-      const L = 0.024 + R() * 0.016;
+      const L = 0.03 + R() * 0.018;
       const rx = bx - uy * off, ry = by + ux * off - (off > 0 ? 0 : 0);
       const pts = [];
       for (let j = 0; j <= 3; j++) {
         const k = j / 3, x = rx + dx * L * k, y = ry + dy * L * k - 0.01 * k * k * (off / (width + 1e-4));
         pts.push([side * x, y, surfZ(x, y) + 0.0015 + 0.004 * Math.sin(k * Math.PI)]);
       }
-      const r0 = 0.0022 + R() * 0.001;
-      tb.add(pts, (k) => { const r = r0 * (1 - k * 0.85); return [r, r]; }, 4, { attr: [R(), side, 0, 0] });
+      const r0 = 0.003 + R() * 0.0012;
+      tb.add(pts, (k) => { const r = r0 * (1 - k * 0.8); return [r, r]; }, 4, { attr: [R(), side, 0, 0] });
     }
   }
-  const mat = new THREE.MeshStandardMaterial({ color: 0xa06c38, roughness: 0.62, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xb47c3c, roughness: 0.7, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aStrand; varying float vR;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvR = aStrand.x;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vR;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= .72 + .6 * vR;');
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= .82 + .36 * vR;');
   };
   return new THREE.Mesh(tb.build(), mat);
 }
@@ -306,8 +306,8 @@ export function createPrincess(G) {
 
   const U = {
     uBlink: { value: new THREE.Vector2(0.13, 0.13) }, uSquint: { value: 0 }, uSmile: { value: 0.3 },
-    uSkinCol: { value: srgb(0xffd9c4) }, uBlushCol: { value: srgb(0xff8f95) }, uLipCol: { value: srgb(0xe2788a) },
-    uLidCol: { value: srgb(0xc98a9a) }, uCavCol: { value: srgb(0x5e2a2c) }, uBlushAmt: { value: 0.62 },
+    uSkinCol: { value: srgb(0xffd9c4) }, uBlushCol: { value: srgb(0xff8f95) }, uLipCol: { value: srgb(0xe66f88) },
+    uLidCol: { value: srgb(0xc98a9a) }, uCavCol: { value: srgb(0x5e2a2c) }, uBlushAmt: { value: 0.78 },
   };
 
   // --- 頭〜胸元 ---
@@ -464,7 +464,7 @@ export function createPrincess(G) {
   }
 
   const st = P.state = {
-    blinkT: 1.5, blink: 0, blinkPhase: 0, smile: 0.3, smileT: 0.35, wide: 0, wideT: 0,
+    blinkT: 1.5, blink: 0, blinkPhase: 0, smile: 0.3, smileT: 0.3, wide: 0, wideT: 0,
     look: new V3(0, 1.5, 3), lookW: 1, gaze: new THREE.Vector2(), headYaw: 0, headPitch: 0, headRoll: 0,
     spin: 0, spinV: 0, prevHeadYawW: 0, swing: new V3(), swingV: new V3(), bounce: 0, bounceV: 0, nod: 0,
     saccT: 1, sacc: new THREE.Vector2(),
@@ -492,14 +492,14 @@ export function createPrincess(G) {
     if (st.blinkT <= 0 && st.blinkPhase === 0) { st.blinkPhase = 1; st.blinkT = 2.2 + R() * 3.4; if (R() < 0.18) st.blinkT = 0.32; }
     if (st.blinkPhase === 1) { st.blink += dt / 0.065; if (st.blink >= 1) { st.blink = 1; st.blinkPhase = 2; } }
     else if (st.blinkPhase === 2) { st.blink -= dt / 0.15; if (st.blink <= 0) { st.blink = 0; st.blinkPhase = 0; } }
-    st.smile = damp(st.smile, st.smileT, 5, dt); st.smileT = damp(st.smileT, 0.38, 0.35, dt);
+    st.smile = damp(st.smile, st.smileT, 5, dt); st.smileT = damp(st.smileT, 0.3, 0.35, dt);
     st.wide = damp(st.wide, st.wideT, 8, dt); st.wideT = damp(st.wideT, 0, 0.9, dt);
     const sm = clamp(st.smile, 0, 1.1);
-    const baseLid = 0.13 + 0.1 * smoothstep(0.5, 1.1, sm) - 0.16 * st.wide;
+    const baseLid = 0.19 + 0.1 * smoothstep(0.5, 1.1, sm) - 0.2 * st.wide;
     const lid = baseLid + (1 - baseLid) * st.blink * st.blink * (3 - 2 * st.blink);
     U.uBlink.value.set(lid, lid);
     U.uSmile.value = sm;
-    U.uSquint.value = 0.5 * smoothstep(0.45, 1.1, sm) + 0.4 * st.blink;
+    U.uSquint.value = 0.14 + 0.5 * smoothstep(0.45, 1.1, sm) + 0.4 * st.blink;
     brows.position.y = 0.012 * st.wide + 0.004 * sm;
     // 視線と頭
     hu.updateWorldMatrix(true, false);

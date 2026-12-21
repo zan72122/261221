@@ -81,9 +81,9 @@ vec3 wallColor(){
   intact = mix(intact, glassC, inWin); hInt *= 1. - inWin; rInt = mix(rInt, .25, inWin);
   vec3 eInt = glassE * inWin;
   // ---------- サテン（ほどけた後） ----------
-  float fold = vFold.x, fex = vFold.y;
-  vec3 sat = mix(uColSatin, uColSatin2, smoothstep(.2, -1., fold) * fex * .8);
-  sat *= 1. + .08 * smoothstep(0., 1., fold) * fex;
+  vec3 cf = clothFold(); float fold = cf.x, fex = cf.y;
+  vec3 sat = mix(uColSatin, uColSatin2, smoothstep(.35, -1., fold) * min(1., fex * 1.6) * .9);
+  sat *= 1. + .12 * smoothstep(0., 1., fold) * fex;
   // 痕跡：針あな・折りぐせ・うっすら残る目地
   float age = max(e, 0.);
   vec2 hq = vec2(tx - .5, (abs(by - .5) - (bh - .07)) * 6.6);
@@ -140,16 +140,17 @@ vec3 wallColor(){
   // 布ごしの街の灯り
   vec3 lampE = vec3(0.);
   for (int i = 0; i < NL; i++) { vec3 d = vWp - uLamps[i].xyz; lampE += uLampCol * uLamps[i].w * exp(-dot(d, d) * uGlow); }
-  gEmis += lampE * mix(uColSatin, vec3(1.), .25) * smoothstep(.8, 1.6, vLoose);
+  gEmis += lampE * mix(uColSatin, vec3(1.), .35) * 1.8 * smoothstep(.8, 1.6, vLoose);
+  { // こまかいしわ（面の向きだけ変える）
+    float fx = clamp(fex, 0., 1.) * smoothstep(.6, 1.3, vLoose);
+    float fine = sin(vCuv.x * 6.2832 * 173. + sin(vCuv.y * 40.) * 2. + vnoise(vCuv * vec2(60., 30.)) * 6.) * .55
+               + sin(vCuv.y * 6.2832 * 83. + vnoise(vCuv * vec2(90., 14.)) * 7.) * .4;
+    gBump += fine * .016 * fx * (1. - gVelvet) + cf.z;
+  }
   if (!gl_FrontFacing) { col = mix(uColSatin * 1.25, col, .15); gSatin = un; gVelvet = 0.; gMetal = 0.; gBump *= .3; gEmis *= .6; }
   return col;
 }
-vec3 bumpN(vec3 N, vec3 pos, float h){
-  vec3 dpx = dFdx(pos), dpy = dFdy(pos); float hx = dFdx(h), hy = dFdy(h);
-  vec3 r1 = cross(dpy, N), r2 = cross(N, dpx); float det = dot(dpx, r1);
-  vec3 g = sign(det) * (hx * r1 + hy * r2);
-  return normalize(abs(det) * N - g);
-}`;
+`;
 
 function makeWallMaterial(cloth, U) {
   const m = new THREE.MeshPhysicalMaterial({
@@ -257,7 +258,7 @@ export function createTower(G, env) {
   const U = T.U = {
     uPos: { value: null }, uRow: { value: null }, uGrid: { value: new THREE.Vector2() }, uPleat: { value: new THREE.Vector4(26, 61, 139, 0.62) }, uPleat2: { value: new THREE.Vector2(34, 150) }, uHem: { value: 0.07 }, uTimeC: G.uTime,
     uS: { value: 0 }, uTimeW: G.uTime, uLightAmt: { value: 0 }, uGlow: { value: 0.9 },
-    uColSatin: { value: new THREE.Color(0xff86b4) }, uColSatin2: { value: new THREE.Color(0xc23a78) }, uColVelvet: { value: new THREE.Color(0x7a2f86) },
+    uColSatin: { value: new THREE.Color(0xff7fb0) }, uColSatin2: { value: new THREE.Color(0xb02c6c) }, uColVelvet: { value: new THREE.Color(0x7a2f86) },
     uColGold: { value: new THREE.Color(0xffc04a) }, uColLace: { value: new THREE.Color(0xfff2ee) },
     uBrick: { value: [new THREE.Color(0xf1e3cf), new THREE.Color(0xe6c7a4), new THREE.Color(0xdcb2ae), new THREE.Color(0xc6b8da)] },
     uLampCol: { value: new THREE.Color(1.0, 0.55, 0.2) },
@@ -276,25 +277,25 @@ export function createTower(G, env) {
   };
   const cloth = T.cloth = new Cloth(NU, NV, {
     coreR, iterations: 4, vTerm: 7.5, spreadSpeed: 4.2, spheres: lampSpheres, writePile: pileSatin,
-    twistTau: (v) => 0.03 + 0.11 * v,
+    twistTau: (v) => 0.004 + 0.009 * v,
   });
   cloth.spheres = lampSpheres;
   cloth.setWall((u, v, p) => { const a = TAU * (u - 0.5), y = TW.H * (1 - v), r = wallR(y); p[0] = r * sin(a); p[1] = y; p[2] = r * cos(a); });
   {
-    const Lf = 0.348, sGround = 1.95 + TW.H;
+    const Lf = 0.315, sGround = 1.95 + TW.H;
     for (let j = 0; j < NV; j++) {
       cloth.rU[1][j] = cloth.rU[0][j] * 1.16; cloth.rV[1][j] = cloth.rV[0][j] * 1.09;
       const s = j * Lf; let r, k;
       if (s < 1.95) { r = 0.11 + (s / 1.95) * 1.8; k = 1.0 + 0.7 * (s / 1.95); }
       else if (s < sGround) { r = wallR(TW.H - (s - 1.95)); k = 1.7; }
-      else { r = TW.R1 + 0.2 + (s - sGround) * 0.67; k = 1.7 - 0.25 * min(1, (s - sGround) / 8); }
+      else { r = TW.R1 + 0.2 + (s - sGround) * 0.84; k = 1.7 - 0.25 * min(1, (s - sGround) / 8); }
       cloth.rU[2][j] = TAU * r * k / NU; cloth.rV[2][j] = Lf;
       cloth.rTarget[j] = s < sGround ? 0 : r;
     }
     cloth.updateRest();
   }
   cloth.ring.r = TW.R0; cloth.ring.y = TW.H;
-  cloth.bumps = [[0, 1.7, 0.42], [2.2, 0.7, 0.3], [-2.0, 0.55, 0.3]];
+  cloth.bumps = [[0, 2.3, 0.5], [2.1, 0.9, 0.36], [-2.0, 0.8, 0.36]];
   U.uPos.value = cloth.posTex; U.uRow.value = cloth.rowTex; U.uGrid.value.set(NU, NV);
   const wallMat = makeWallMaterial(cloth, U);
   const wall = new THREE.Mesh(clothGrid(NU, NV, 4, 4), wallMat); wall.frustumCulled = false;
@@ -304,7 +305,7 @@ export function createTower(G, env) {
   const OU = 72, OV = 40;
   const org = T.org = new Cloth(OU, OV, {
     coreR: (y) => coreR(y), surfaceOffset: 0.07, iterations: 3, vTerm: 3.2, drag: 1.5, wind: 2.2, light: 0.5, spreadSpeed: 3.2, onTopOf: pileSatin, spheres: lampSpheres,
-    twistTau: (v) => 0.05 + 0.2 * v,
+    twistTau: (v) => 0.007 + 0.02 * v,
   });
   const ORG_R = 1.66, ORG_Y = TW.ROOF_Y - 0.04, ORG_DROP = 0.62;
   org.setWall((u, v, p) => { const a = TAU * (u - 0.5); p[0] = ORG_R * sin(a); p[1] = ORG_Y - v * ORG_DROP; p[2] = ORG_R * cos(a); });
@@ -332,6 +333,7 @@ export function createTower(G, env) {
       injectCloth(sh, OUu);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>\n#define NL ${lamps.length}\nuniform vec4 uLamps[NL]; uniform vec3 uLampCol; uniform float uGlow;`)
+        .replace('#include <normal_fragment_maps>', 'normal = bumpN(normal, -vViewPosition, clothFold().z);')
         .replace('float oA =', `
           // すそは波形に切る
           float sc = .93 + .07 * abs(sin(vCuv.x * 3.1416 * 36.));
@@ -341,10 +343,11 @@ export function createTower(G, env) {
           for (int i = 0; i < NL; i++) { vec3 d = vWp - uLamps[i].xyz; lampE += uLampCol * uLamps[i].w * exp(-dot(d, d) * uGlow); }
           totalEmissiveRadiance += lampE * .5;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .86, .6), edge * .8);
-          diffuseColor.rgb *= 1. - .25 * clamp(-vFold.x, 0., 1.) * vFold.y;
+          vec3 cf = clothFold();
+          diffuseColor.rgb *= 1. - .25 * clamp(-cf.x, 0., 1.) * cf.y;
           float oA0 =`)
         .replace('diffuseColor.a = clamp(oA + glint, 0., .95);', `
-          float oA = oA0 + edge * .6 + .12 * clamp(vFold.y, 0., 1.);
+          float oA = oA0 + edge * .6 + .12 * clamp(cf.y, 0., 1.);
           diffuseColor.a = clamp(oA + glint, 0., .96);`);
     },
   });
@@ -373,7 +376,7 @@ export function createTower(G, env) {
     for (const deg of [50, -50, 130, -130]) {
       const a = deg * PI / 180, c = new THREE.Group();
       const hgt = TW.ROOF_Y - TW.H;
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, hgt, 20, 24), cm); pole.position.y = -hgt / 2; pole.castShadow = true;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, hgt, 20, 24), cm); pole.position.y = -hgt / 2;
       const b1 = new THREE.Mesh(new THREE.SphereGeometry(0.12, 20, 14), gold); b1.position.y = -hgt + 0.06; b1.scale.y = 0.6;
       const b2 = new THREE.Mesh(new THREE.SphereGeometry(0.11, 20, 14), gold); b2.position.y = -0.05; b2.scale.y = 0.6;
       c.add(pole, b1, b2); c.position.set(1.58 * sin(a), TW.ROOF_Y, 1.58 * cos(a)); cols.add(c);

@@ -91,7 +91,7 @@ export async function createGame(G) {
     } else if (ph === 'pull') {
       const p = clamp(st.S / PULL_ROWS, 0, 1);
       // 放っておくと顔へ寄る／触るとほどけ目まで見える引きに戻る
-      const close = smoothstep(7, 11, st.idle) * (1 - smoothstep(0.75, 0.9, p));
+      const close = smoothstep(7, 11, st.idle) * (1 - smoothstep(0.3, 0.55, p));
       const dist = lerp(6.8, 10.8, p), ty = lerp(9.45, 7.75, p);
       goal.pos.set(0.9 + sway * 0.9, lerp(10.1, 9.7, p), dist); goal.tgt.set(0, ty, 0); goal.fov = 33;
       goal.pos.lerp(tmpV.set(0.5 + sway * 0.2, faceY + 0.1, 3.0), close); goal.tgt.lerp(tmpV.set(0, faceY - 0.12, 0), close); goal.fov = lerp(goal.fov, 24, close);
@@ -126,7 +126,8 @@ export async function createGame(G) {
     // 指のところへ糸巻きが来る。離すと右下でふわふわ待つ
     let sx, sy;
     if (st.drag && st.phase === 'pull') { sx = st.px; sy = st.py + 0.12; }
-    else if (st.phase === 'pull' || st.phase === 'intro') { sx = 0.62 + 0.12 * sin(t * 0.9) * (st.phase === 'pull' ? 1 : 0.3); sy = -0.58 + 0.1 * sin(t * 1.3 + 1); }
+    else if (st.phase === 'intro') { sx = 0.84; sy = -0.74 + 0.03 * sin(t * 1.3); }
+    else if (st.phase === 'pull') { sx = 0.62 + 0.12 * sin(t * 0.9); sy = -0.58 + 0.1 * sin(t * 1.3 + 1); }
     else { sx = 0.8; sy = -0.72 + 0.03 * sin(t * 1.1); }
     const D = st.phase === 'dress' || st.phase === 'finale' ? 2.6 : 3.0;
     spoolWorld(sx, sy, D, spoolRest);

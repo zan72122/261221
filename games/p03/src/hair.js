@@ -84,7 +84,7 @@ export function buildHair(U) {
           [sgn * xs * (1.0 + 0.2 * (R() - 0.5)), -2.6, zb - 0.1],
           [sgn * xs * (0.9 + 0.3 * (R() - 0.5)), -len, zb - 0.06],
         ];
-        lock(d0, d1, d2, hang, { lift0: 0.02 + layer * 0.016, lift1: 0.06 + layer * 0.03 + R() * 0.015, bump: 0.035 + 0.025 * R(), w: 0.075 + R() * 0.03, th: 0.028 + R() * 0.01, wave: 0.035 + R() * 0.035, hint: [sgn * 0.25, 0, -1], layer: layer * 0.5 + R() * 0.3 });
+        lock(d0, d1, d2, hang, { lift0: 0.032 + layer * 0.02, lift1: 0.075 + layer * 0.03 + R() * 0.015, bump: 0.055 + 0.03 * R(), w: 0.08 + R() * 0.03, th: 0.032 + R() * 0.01, wave: 0.035 + R() * 0.035, hint: [sgn * 0.25, 0, -1], layer: layer * 0.5 + R() * 0.3 });
       }
     }
   }
@@ -114,36 +114,36 @@ export function buildHair(U) {
   }
   // --- 流し前髪：分け目から姫の右（-X）へ額の上を大きく流れ、こめかみで耳の前へ ---
   const toDir = (p) => norm([p[0] - C[0], p[1] - C[1], p[2] - C[2]]);
-  for (let i = 0; i < 10; i++) {
-    const k = i / 9;
+  for (let i = 0; i < 12; i++) {
+    const k = i / 11;
     const d0 = partDir(0.0 + 0.17 * k + R() * 0.015, -1);
     const d2 = toDir([-0.37, 0.03 - 0.1 * k, 0.13 - 0.1 * k]);
-    const M = toDir([-0.17 - 0.07 * k, 0.262 + 0.1 * k, 0.36 - 0.07 * k]);
+    const M = toDir([-0.16 - 0.08 * k, 0.228 + 0.115 * k, 0.37 - 0.07 * k]);
     const d1 = norm([2 * M[0] - 0.5 * (d0[0] + d2[0]), 2 * M[1] - 0.5 * (d0[1] + d2[1]), 2 * M[2] - 0.5 * (d0[2] + d2[2])]);
     const xo = 0.405 + 0.008 * i, zo = 0.12 - 0.05 * k;
     const len = 0.9 + R() * 0.45 + 0.5 * k;
     const hang = [[-(xo + 0.005), -0.3, zo], [-(xo - 0.005), -0.58, zo - 0.01], [-(xo - 0.05), -len, zo + 0.03]];
-    lock(d0, d1, d2, hang, { lift0: 0.022, lift1: 0.03, bump: 0.05 - 0.02 * k, w: 0.062 + R() * 0.015, th: 0.028, wave: 0.02, hint: [-0.9, 0, 0.4], layer: R() * 0.2, front: 1, n1: 13 });
+    lock(d0, d1, d2, hang, { lift0: 0.03, lift1: 0.034, bump: 0.062 - 0.02 * k, w: 0.074 + R() * 0.015, th: 0.034, wave: 0.02, hint: [-0.9, 0, 0.4], layer: R() * 0.2, front: 1, n1: 13 });
   }
   // --- 左（+X）の短い流れ（額の端を少しだけ覆う）---
   for (let i = 0; i < 6; i++) {
     const k = i / 5;
     const d0 = partDir(0.0 + 0.15 * k, 1);
     const d2 = toDir([0.37, 0.03 - 0.1 * k, 0.13 - 0.1 * k]);
-    const M = toDir([0.25 + 0.03 * k, 0.33 + 0.06 * k, 0.3 - 0.07 * k]);
+    const M = toDir([0.24 + 0.04 * k, 0.3 + 0.07 * k, 0.31 - 0.07 * k]);
     const d1 = norm([2 * M[0] - 0.5 * (d0[0] + d2[0]), 2 * M[1] - 0.5 * (d0[1] + d2[1]), 2 * M[2] - 0.5 * (d0[2] + d2[2])]);
     const xo = 0.405 + 0.008 * i, zo = 0.12 - 0.05 * k;
     const len = 0.9 + R() * 0.45 + 0.4 * k;
     const hang = [[xo + 0.005, -0.3, zo], [xo - 0.005, -0.58, zo - 0.01], [xo - 0.05, -len, zo + 0.03]];
-    lock(d0, d1, d2, hang, { lift0: 0.022, lift1: 0.03, bump: 0.04, w: 0.06 + R() * 0.014, th: 0.028, wave: 0.02, hint: [0.9, 0, 0.4], layer: R() * 0.2, front: 1, n1: 12 });
+    lock(d0, d1, d2, hang, { lift0: 0.03, lift1: 0.034, bump: 0.05, w: 0.07 + R() * 0.014, th: 0.032, wave: 0.02, hint: [0.9, 0, 0.4], layer: R() * 0.2, front: 1, n1: 12 });
   }
 
   const geo = tb.build();
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0, envMapIntensity: 0.5 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0, envMapIntensity: 0.22 });
   const HU = {
     uSwing: { value: new THREE.Vector3(0, 0, 0) },   // x: 後ろへ振れる角, y: 横へ振れる角, z: 広がり
     uWind: { value: 1 },
-    uHairA: { value: new THREE.Color(0xd09a36) }, uHairB: { value: new THREE.Color(0xffcf5e) }, uHairC: { value: new THREE.Color(0xfff0b4) },
+    uHairA: { value: new THREE.Color(0xdb9a22) }, uHairB: { value: new THREE.Color(0xffc640) }, uHairC: { value: new THREE.Color(0xffe79a) },
   };
   const vertPars = `
     attribute vec4 aStrand; attribute vec3 aTan;
@@ -187,11 +187,11 @@ export function buildHair(U) {
         vec3 hCol = mix(uHairA, uHairB, smoothstep(.0, .22, vHuv.y) * (.55 + .45 * vStrand.x));
         hCol = mix(hCol, uHairC, clamp(smoothstep(.35, 1., vHuv.y) * .4 + (hStreak - .5) * .35, 0., 1.));
         hCol *= .86 + .28 * hStreak;
-        hCol *= mix(.62, 1., smoothstep(.0, .5, vStrand.z + abs(vHuv.x * 2. - 1.) * 0. + .35));
+        hCol *= mix(.78, 1., smoothstep(.0, .5, vStrand.z + .35));
         float hEdge = sin(vHuv.x * 6.2832);            // 房の外側面(>0)と内側面(<0)
-        hCol *= mix(.55, 1., smoothstep(-.6, .3, hEdge));
+        hCol *= mix(.7, 1., smoothstep(-.6, .3, hEdge));
         diffuseColor.rgb = hCol;
-        totalEmissiveRadiance += hCol * .07;`)
+        totalEmissiveRadiance += hCol * vec3(1., .86, .62) * .2;`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         #if NUM_DIR_LIGHTS > 0
         {
@@ -201,6 +201,7 @@ export function buildHair(U) {
           float sh1 = (hStreak - .5) * .35;
           for (int li = 0; li < NUM_DIR_LIGHTS; li++) {
             vec3 L = directionalLights[li].direction;
+            vec3 lc = mix(directionalLights[li].color, dot(directionalLights[li].color, vec3(.3333)) * vec3(1.15, .95, .7), .75);
             vec3 H = normalize(L + Vv);
             vec3 T1 = normalize(T + normal * (-.12 + sh1));
             vec3 T2 = normalize(T + normal * (.22 + sh1));
@@ -208,10 +209,10 @@ export function buildHair(U) {
             float s1 = pow(sqrt(max(0., 1. - d1 * d1)), 90.);
             float s2 = pow(sqrt(max(0., 1. - d2 * d2)), 22.);
             float nl = smoothstep(-.25, .5, dot(normal, L));
-            reflectedLight.directSpecular += directionalLights[li].color * nl * (s1 * .32 * vec3(1., .96, .86) + s2 * .26 * diffuseColor.rgb * (.6 + .8 * hStreak));
+            reflectedLight.directSpecular += lc * nl * (s1 * .32 * vec3(1., .96, .86) + s2 * .26 * diffuseColor.rgb * (.6 + .8 * hStreak));
             // 逆光で縁が透ける
             float back = pow(clamp(dot(-L, Vv) * .5 + .5, 0., 1.), 2.) * pow(1. - abs(dot(normal, Vv)), 2.);
-            reflectedLight.directDiffuse += directionalLights[li].color * diffuseColor.rgb * back * .6;
+            reflectedLight.directDiffuse += lc * diffuseColor.rgb * back * .6;
           }
         }
         #endif`);

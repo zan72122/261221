@@ -241,8 +241,8 @@ export function buildBody(ctx) {
           varying float vSv;
           vec3 skirtP(float a, float v) {
             float y = ${WAIST_Y.toFixed(3)} + .03 - v * ${(WAIST_Y + 0.03 - FLOOR_Y - 0.02).toFixed(3)};
-            float bell = pow(sin(min(v * 1.12, 1.) * 1.5708), .78);
-            float r = .262 + 1.95 * bell;
+            float bell = mix(pow(sin(min(v * 1.1, 1.) * 1.5708), 1.05), v, .25);
+            float r = .262 + 1.9 * bell;
             float pl = sin(a * 16. + sin(a * 3.) * 1.2 + uTime * .5 * v) * .5 + sin(a * 7. + 1.3 - uTime * .31 * v) * .5;
             r += pl * (.02 + .16 * v * v) + sin(a * 41.) * .012 * v;
             float aa = a + uSkirtTwist * v * v;

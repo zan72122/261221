@@ -211,7 +211,7 @@ export class Cloth {
           const a = atan2(x, z) - phj;
           let hump = 0;
           for (let b = 0; b < bumps.length; b++) { const B = bumps[b]; let da = a - B[0]; da -= TAU * Math.round(da / TAU); hump += B[1] * exp(-da * da / (B[2] * B[2])); }
-          fl += hump * min(1, pvj * 0.9) * min(1, (r - 2.6) / 2.5);
+          fl += (hump + 0.25) * min(1, pvj * 0.7) * min(1, (r - 2.6) / 2.5);
         }
         if (y < fl) {
           y = fl;
@@ -225,15 +225,29 @@ export class Cloth {
   }
 }
 
-// 位置テクスチャ → なめらかな面（双3次 B スプライン）＋ひだの合成。頂点シェーダ用
-export const GLSL_CLOTH_VERT = /* glsl */`
-uniform sampler2D uPos; uniform sampler2D uRow; uniform vec2 uGrid; uniform vec4 uPleat; uniform vec2 uPleat2; uniform float uHem; uniform float uTimeC;
-varying vec2 vCuv; varying vec3 vFold; varying vec3 vWp; varying float vLoose; varying float vTwist;
-vec4 bsW(float t){ float t2 = t * t, t3 = t2 * t; return vec4(1. - 3. * t + 3. * t2 - t3, 4. - 6. * t2 + 3. * t3, 1. + 3. * t + 3. * t2 - 3. * t3, t3) / 6.; }
-vec4 bsD(float t){ float t2 = t * t; return vec4(-(1. - t) * (1. - t), 3. * t2 - 4. * t, 1. + 2. * t - 3. * t2, t2) * .5; }
+// ひだの高さ（頂点でも画素でも同じ式を使う。画素側で面の向きを作るので、粗い格子でもなめらかに見える）
+export const GLSL_PLEAT = /* glsl */`
+uniform vec4 uPleat; uniform vec2 uPleat2; uniform float uTimeC;
 float cHash(float n){ return fract(sin(n * 12.9898) * 43758.5453); }
 float cNoise(float x){ float i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(cHash(i), cHash(i + 1.), f); }
-void clothEval(vec2 uv, out vec3 P, out vec3 N, out vec3 fold, out float loose, out float twist){
+float cNoiseP(float x, float per){ x *= per; float i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(cHash(mod(i, per)), cHash(mod(i + 1., per)), f); }
+float pleatH(vec2 uv, vec4 amp){
+  float sx = sin(uv.x * 6.2832);
+  float jit = cNoiseP(uv.x, 37.) * 2.4 + cNoise(uv.y * 9. + sx) * 1.2;
+  float wob = (cNoise(uv.y * 13. + 3. * sx) - .5) * 5. + (cNoise(uv.y * 31. - 2. * sx) - .5) * 2.;
+  float p1 = uv.x * uPleat.x * 6.2832 + jit + wob * .6, p2 = uv.x * uPleat.y * 6.2832 + jit * 2.3 + wob;
+  float q1 = uv.y * uPleat2.x * 6.2832 + cNoiseP(uv.x, 23.) * 6. + cNoiseP(uv.x, 61.) * 4. * cNoise(uv.y * 4.);
+  float hp = uv.x * uPleat2.y * 6.2832 + cNoiseP(uv.x, 51.) * 3. + uTimeC * .6;
+  return amp.x * (1. + sin(p1)) + amp.y * (1. + sin(p2)) + amp.z * (1. + sin(q1)) + amp.w * (1. + sin(hp));
+}`;
+// 位置テクスチャ → なめらかな面（双3次 B スプライン）＋ひだの合成。頂点シェーダ用
+export const GLSL_CLOTH_VERT = /* glsl */`
+uniform sampler2D uPos; uniform sampler2D uRow; uniform vec2 uGrid; uniform float uHem;
+varying vec2 vCuv; varying vec4 vAmp; varying vec3 vWp; varying float vLoose; varying float vEx;
+${GLSL_PLEAT}
+vec4 bsW(float t){ float t2 = t * t, t3 = t2 * t; return vec4(1. - 3. * t + 3. * t2 - t3, 4. - 6. * t2 + 3. * t3, 1. + 3. * t + 3. * t2 - 3. * t3, t3) / 6.; }
+vec4 bsD(float t){ float t2 = t * t; return vec4(-(1. - t) * (1. - t), 3. * t2 - 4. * t, 1. + 2. * t - 3. * t2, t2) * .5; }
+void clothEval(vec2 uv, out vec3 P, out vec3 N, out vec4 amp, out float loose, out float ex){
   float fu = uv.x * uGrid.x, fv = uv.y * (uGrid.y - 1.);
   float iu = floor(fu), iv = floor(fv), tu = fu - iu, tv = fv - iv;
   vec4 wu = bsW(tu), du = bsD(tu), wv = bsW(tv), dv = bsD(tv);
@@ -249,37 +263,25 @@ void clothEval(vec2 uv, out vec3 P, out vec3 N, out vec3 fold, out float loose, 
   }
   int r0 = int(clamp(iv, 0., uGrid.y - 1.)), r1 = int(clamp(iv + 1., 0., uGrid.y - 1.));
   vec4 row = mix(texelFetch(uRow, ivec2(r0, 0), 0), texelFetch(uRow, ivec2(r1, 0), 0), tv);
-  loose = row.z; twist = row.w;
+  loose = row.z;
   N = normalize(cross(Tv, Tu));
   float lu = length(Tu), lv = length(Tv);
   float lf = smoothstep(.05, .6, loose);
-  // たてひだ：周方向に余った布が波打つ
+  // 余った布の量（周方向・たて方向）
   float exU = clamp(row.x / max(lu, row.x * .18) - 1., 0., 4.) * lf;
   float exV = clamp(row.y / max(lv, row.y * .18) - 1., 0., 3.) * lf;
-  float jit = cNoise(uv.x * 37.) * 2.4 + cNoise(uv.y * 9. + uv.x * 5.) * 1.2;
   // ひだの細かさは、その行の布の周長で決める（塔のまわりは大きく、広場では細かく）
   float w = row.x * uGrid.x, sq = sqrt(exU);
-  vec3 nn = vec3(uPleat.x, uPleat.y, uPleat.z), lam = w / nn;
-  vec3 lg = log(lam / uPleat.w); vec3 wt = exp(-lg * lg * 1.6); wt /= (wt.x + wt.y + wt.z + 1e-4);
-  vec3 aa = min(lam / 3.1416 * sq * .5, lam * .3) * wt;
-  vec3 pp = uv.x * nn * 6.2832 + vec3(jit + sin(uv.y * 7.) * .8, jit * 2.3 + uv.y * 11., jit * 3.1 - uv.y * 17.);
-  float d = dot(aa, 1. + sin(pp));
-  float dU = dot(aa * cos(pp), nn) * 6.2832 / uGrid.x;
-  // よこじわ：たて方向に余った布がたまる
-  float m1 = uPleat2.x, lamV = row.y * (uGrid.y - 1.) / m1;
-  float b1 = min(lamV / 3.1416 * sqrt(exV) * .5, lamV * .3);
-  float q1 = uv.y * m1 * 6.2832 + cNoise(uv.x * 23.) * 5. + sin(uv.x * 31.) * 1.3;
-  d += b1 * (1. + sin(q1));
-  float dV = b1 * cos(q1) * m1 * 6.2832 / (uGrid.y - 1.);
-  // 裾のフリル
+  vec2 nn = uPleat.xy, lam = w / nn;
+  vec2 lg = log(lam / uPleat.w); vec2 wt = exp(-lg * lg * 1.6); wt /= (wt.x + wt.y + 1e-4);
+  vec2 aa = min(lam / 3.1416 * sq * .5, lam * .3) * wt;
+  float lamV = row.y * (uGrid.y - 1.) / uPleat2.x;
+  float b1 = min(lamV / 3.1416 * sqrt(exV) * .45, lamV * .28);
   float hm = smoothstep(1. - uHem, 1., uv.y) * step(1.5, loose);
-  float hp = uv.x * uPleat2.y * 6.2832 + cNoise(uv.x * 51.) * 3. + uTimeC * .6;
   float ha = hm * hm * w / uPleat2.y * .3;
-  d += ha * (1. + sin(hp)); dU += ha * cos(hp) * uPleat2.y * 6.2832 / uGrid.x;
-  P += N * d;
-  N = normalize(cross(Tv + N * dV, Tu + N * dU));
-  float amp = aa.x + aa.y + aa.z + b1 + ha + 1e-4;
-  fold = vec3(d / amp - 1., min(1., exU + exV), amp);
+  amp = vec4(aa, b1, ha);
+  ex = min(1., exU + exV);
+  P += N * pleatH(uv, amp);
 }`;
 
 // 布の描画用の格子（uv だけ持つ。位置は頂点シェーダで決める）
@@ -301,19 +303,34 @@ export function clothGrid(NU, NV, mulU = 4, mulV = 4) {
   return g;
 }
 
+// 画素側：ひだの高さから面の向きを作る
+export const GLSL_CLOTH_FRAG = /* glsl */`
+varying vec2 vCuv; varying vec4 vAmp; varying vec3 vWp; varying float vLoose; varying float vEx;
+${GLSL_PLEAT}
+vec3 bumpN(vec3 N, vec3 pos, float h){
+  vec3 dpx = dFdx(pos), dpy = dFdy(pos); float hx = dFdx(h), hy = dFdy(h);
+  vec3 r1 = cross(dpy, N), r2 = cross(N, dpx); float det = dot(dpx, r1);
+  vec3 g = sign(det) * (hx * r1 + hy * r2);
+  return normalize(abs(det) * N - g);
+}
+// x: ひだの中での高さ(-1 谷 … +1 山), y: 余りの量, z: ひだの高さ[m]
+vec3 clothFold(){
+  float a = vAmp.x + vAmp.y + vAmp.z + vAmp.w + 1e-4, h = pleatH(vCuv, vAmp);
+  return vec3(h / a - 1., vEx, h);
+}`;
 // 標準マテリアルの頂点シェーダに布の評価を差し込む
 export function injectCloth(sh, U) {
   Object.assign(sh.uniforms, U);
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', '#include <common>\n' + GLSL_CLOTH_VERT + '\nvec3 cP; vec3 cN;')
     .replace('#include <beginnormal_vertex>', `
-      vec3 cFold; float cLoose, cTwist;
-      clothEval(uv, cP, cN, cFold, cLoose, cTwist);
-      vCuv = uv; vFold = cFold; vLoose = cLoose; vTwist = cTwist;
+      vec4 cAmp; float cLoose, cEx;
+      clothEval(uv, cP, cN, cAmp, cLoose, cEx);
+      vCuv = uv; vAmp = cAmp; vLoose = cLoose; vEx = cEx;
       vec3 objectNormal = cN;
       #ifdef USE_TANGENT
         vec3 objectTangent = vec3(1., 0., 0.);
       #endif`)
     .replace('#include <begin_vertex>', 'vec3 transformed = cP; vWp = (modelMatrix * vec4(cP, 1.)).xyz;');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vCuv; varying vec3 vFold; varying vec3 vWp; varying float vLoose; varying float vTwist;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL_CLOTH_FRAG);
 }

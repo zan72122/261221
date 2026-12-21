@@ -2,7 +2,7 @@
 import { smin, smax, sph, ell, cap } from './sdf.js';
 const { abs, min, max, sqrt, hypot, atan2, asin, pow, sign, exp, cos, sin } = Math;
 
-export const EYE = { x: 0.166, y: -0.03, z: 0.2, r: 0.16, lid: 0.008, amax: 0.66, a0: 0.12, tilt: 0.085, up: 0.57, low: 0.46, iris: 0.398 };
+export const EYE = { x: 0.166, y: -0.03, z: 0.2, r: 0.16, lid: 0.008, amax: 0.66, a0: 0.12, tilt: 0.085, up: 0.57, low: 0.46, iris: 0.43 };
 
 const spow = (g, e) => sign(g) * pow(abs(g), e);
 // まぶたの縁（目の中心から見た仰角。s=-1 目頭 … +1 目尻）
@@ -54,7 +54,7 @@ export function lipsSDF(ax, y, z) {
   return min(smin(up, tub, 0.02), low);
 }
 export const MW = 0.094;                                        // 口の半幅
-export const mouthY = (ax) => -0.2885 + ax * ax * 2.3;        // 口の合わせ目（口角が上がる）
+export const mouthY = (ax) => -0.2885 + ax * ax * 1.5;        // 口の合わせ目（口角が上がる）
 export const mouthZ = (ax) => 0.398 - ax * ax * 4.6;
 
 export function headSDF(x, y, z) {
@@ -71,7 +71,7 @@ export function headSDF(x, y, z) {
   d = smin(d, sph(ax - 0.186, y + 0.165, z - 0.205, 0.134), 0.11);
   // あご先（小さく丸く）
   d = smin(d, ell(x, y + 0.378, z - 0.3, 0.055, 0.052, 0.068), 0.11);
-  d = smin(d, cap(ax, y, z, 0.02, -0.375, 0.215, 0.225, -0.2, -0.03, 0.03, 0.06), 0.1);
+  d = smin(d, cap(ax, y, z, 0.02, -0.375, 0.215, 0.228, -0.205, -0.03, 0.036, 0.07), 0.1);
   // 眉のひさし（やわらかく）
   d = smin(d, cap(ax, y, z, 0.07, 0.125, 0.33, 0.27, 0.12, 0.262, 0.038, 0.036), 0.12);
   // 口もとのふくらみ
@@ -103,7 +103,7 @@ export function headSDF(x, y, z) {
     const fade = max(0, ax - MW);
     const g = hypot(y - mouthY(ax), z - mouthZ(ax) - 0.003, fade) - 0.003;
     d = smax(d, -g, 0.008);
-    d = smax(d, -sph(ax - MW - 0.006, y - mouthY(MW + 0.006), z - mouthZ(MW) + 0.01, 0.007), 0.016);
+    d = smax(d, -sph(ax - MW - 0.004, y - mouthY(MW + 0.004), z - mouthZ(MW) + 0.008, 0.0045), 0.012);
   }
   // 耳
   d = smin(d, earSDF(ax, y, z), 0.02);
@@ -149,7 +149,7 @@ export function skinMasks(x, y, z, out) {
   const nost = 1 - smoothstep(0.0, 0.01, ell(ax - 0.026, y + 0.2105, z - 0.405, 0.012, 0.008, 0.018));
   const seam = (1 - smoothstep(0.0, 0.006, hypot(y - mouthY(ax), z - mouthZ(ax) - 0.003, max(0, ax - MW)) - 0.003));
   const corner = 1 - smoothstep(0.0, 0.008, sph(ax - MW - 0.006, y - mouthY(MW + 0.006), z - mouthZ(MW) + 0.01, 0.007));
-  out[3] = min(1, max(cav, nost * 0.6, seam * 0.6, corner * 0.15));
+  out[3] = min(1, max(cav, nost * 0.42, seam * 0.5, corner * 0.06));
   return out;
 }
 function smoothstep(a, b, x) { let t = (x - a) / (b - a); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
@@ -182,7 +182,7 @@ export function smileDelta(x, y, z, out) {
   const sx = x < 0 ? -1 : 1, ax = abs(x);
   const g = (cx, cy, cz, s) => exp(-((ax - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2) / (s * s));
   const c = g(MW + 0.008, mouthY(MW), mouthZ(MW), 0.07), m = g(0, -0.288, 0.385, 0.1), k = g(0.2, -0.16, 0.26, 0.115);
-  let dx = c * 0.024 + m * ax * 0.16 + k * 0.006;
+  let dx = c * 0.015 + m * ax * 0.11 + k * 0.006;
   let dy = c * 0.03 + k * 0.02 + m * (ax * 0.1 - 0.004);
   let dz = -c * 0.016 + k * 0.012 - m * 0.006 * (1 - ax * 8 > 0 ? 1 - ax * 8 : 0);
   out[0] = dx * sx; out[1] = dy; out[2] = dz;
