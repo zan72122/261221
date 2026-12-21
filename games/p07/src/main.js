@@ -51,18 +51,21 @@ async function boot() {
   }
 
   // 実ループ: 重い端末では解像度を下げる
-  let last = performance.now(), acc = 0, nfr = 0, slow = 0;
+  let last = performance.now(), acc = 0, nfr = 0, slow = 0, fast = 0, warm = 0, ceil = maxScale;
   function loop(now) {
     requestAnimationFrame(loop);
     let dt = (now - last) / 1000; last = now;
     if (dt > 0.25) dt = 0.033;
     frame(dt); render();
     acc += dt; nfr++;
+    warm += dt;
     if (acc > 1.5) {
       const avg = acc / nfr; acc = 0; nfr = 0;
-      if (avg > 1 / 45 && scale > 0.7) { slow++; if (slow >= 2) { scale = Math.max(0.7, scale * 0.85); resize(); slow = 0; } }
-      else if (avg < 1 / 58 && scale < maxScale) { scale = Math.min(maxScale, scale * 1.06); resize(); slow = 0; }
-      else slow = 0;
+      if (warm < 5) return; // 起動直後（シェーダの準備中）は数えない
+      // 重ければ下げる。下げた所より上へは戻さない（上下をくり返して引っかからないように）
+      if (avg > 1 / 45 && scale > 0.7) { fast = 0; slow++; if (slow >= 2) { scale = Math.max(0.7, scale * 0.85); ceil = scale; resize(); slow = 0; } }
+      else if (avg < 1 / 57 && scale < ceil * 0.999) { slow = 0; fast++; if (fast >= 4) { scale = Math.min(ceil, scale * 1.08); resize(); fast = 0; } }
+      else { slow = 0; fast = 0; }
     }
   }
 

@@ -6,6 +6,7 @@ import { hairH } from './hairdef.mjs';
 import { smin, sstep, clamp, capsule, gauss, roundCone } from './sdf.mjs';
 import { Packer, quantPos, quantNor } from './pack.mjs';
 import { FD } from '../../src/princess/facedef.js';
+import { BD, skirtRadius } from '../../src/princess/bodydef.js';
 
 const C = [-0.026, 0.128, 0.032], G = FD.gather;
 const AX = (() => { const v = [G[0] - C[0], G[1] - C[1], G[2] - C[2]]; const l = Math.hypot(...v); return [v[0] / l, v[1] / l, v[2] / l, l]; })();
@@ -117,7 +118,7 @@ export function bakeHair(file, log) {
     hu[i * 4] = th * 90; hu[i * 4 + 1] = clamp(v, 0, 1) * 0.05; hu[i * 4 + 2] = 0; hu[i * 4 + 3] = clamp(ao[i], 0, 1) * sstep(-0.004, 0.012, hairH(x, y, z) + (scalp(x, y, z) > 0.005 ? 1 : 0));
   }
   const qp = quantPos(m.pos);
-  const cap = { n: nv, pos: pk.arr(qp.q), min: qp.min, max: qp.max, nor: pk.arr(quantNor(nor)), tan: pk.arr(quantNor(tan)), hu: pk.arr(hu), idx: pk.arr(m.idx) };
+  const cap = { n: nv, pos: pk.arr(qp.q), min: qp.min, max: qp.max, nor: pk.arr(quantNor(nor)), tan: pk.arr(quantNor(tan)), hu: pk.arr(hu), idx: pk.arr(nv > 65535 ? m.idx : new Uint16Array(m.idx)) };
 
   // ---- 房
   const L = { pos: [], nor: [], tan: [], hu: [], idx: [] };
@@ -203,6 +204,32 @@ export function bakeHair(file, log) {
     addLock(F, r[0], r[1], { sides: 3, id: id++, g0: 0.0, g1: 0.05, sway: (u) => u * 0.25, shade: 1.15, w: (u) => r0 * (1 - 0.7 * u), t: (u) => r0 * (1 - 0.7 * u) });
   }
   log('fly strands', F.pos.length / 3);
-  const tree = { cap, locks: packLocks(pk, L), fly: packLocks(pk, F), C, G, axis: AX.slice(0, 3) };
+  // 肩から垂れる房の節（頭ローカル。体と服に沈まないよう押し出す）
+  const rope = [[G[0], G[1], G[2], 0.026], [0.079, -0.132, 0.002, 0.028], [0.086, -0.190, 0.046, 0.030], [0.082, -0.265, 0.082, 0.032],
+    [0.076, -0.340, 0.094, 0.033], [0.073, -0.415, 0.104, 0.034], [0.072, -0.490, 0.135, 0.035], [0.072, -0.560, 0.165, 0.035]];
+  const skLen = FD.HEAD_Y + BD.waistY - 0.012;
+  for (let i = 1; i < rope.length; i++) {
+    const p = rope[i], R = p[3];
+    for (let it = 0; it < 30; it++) {
+      const d = figure(p[0], p[1], p[2]) - (R * 0.80 + 0.004);
+      if (d < 0) { const n = gradN(figure, p); p[0] -= n[0] * d; p[1] -= n[1] * d * 0.3; p[2] -= n[2] * d; }
+      if (p[1] < BD.waistY) {
+        const v = (BD.waistY - p[1]) / skLen, rr = skirtRadius(v, 0.072) + R * 0.85 + 0.004;
+        const dx = p[0] - BD.skirtAxis[0], dz = p[2] - BD.skirtAxis[1], l = Math.hypot(dx, dz);
+        if (l < rr) { p[2] = BD.skirtAxis[1] + Math.sqrt(Math.max(rr * rr - dx * dx, 0)); }
+      }
+    }
+  }
+  log('rope', rope.map((p) => p.slice(0, 3).map((v) => v.toFixed(3)).join(',')).join(' | '));
+  // ティアラの土台の線（髪の上。位置と外向きの法線）
+  const tiara = [];
+  for (let i = 0; i <= 32; i++) {
+    const a = (-66 + 132 * i / 32) * Math.PI / 180, tilt = 24 * Math.PI / 180;
+    const p = [0.090 * Math.sin(a), 0.040 + 0.092 * Math.cos(a) * Math.cos(tilt), 0.092 * Math.cos(a) * Math.sin(tilt)];
+    snap(smooth, p, 0.0030, 8);
+    const n = gradN(smooth, p);
+    tiara.push(p[0], p[1], p[2], n[0], n[1], n[2]);
+  }
+  const tree = { cap, locks: packLocks(pk, L), fly: packLocks(pk, F), C, G, axis: AX.slice(0, 3), rope: pk.arr(new Float32Array(rope.flat())), tiara: pk.arr(new Float32Array(tiara)) };
   return pk.write(file, tree);
 }

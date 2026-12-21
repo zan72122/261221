@@ -49,6 +49,9 @@ export function bakeBody(file, log) {
   b = clip(b, (x, y, z) => figure(x, y, z) > -0.0015 && y > BD.bodiceBottom + 0.0005);
   log('bodice', b.pos.length / 3, 'verts');
   const bod = packMesh(pk, b, bodice);
+  const wc = ring(() => BD.waistY, BD.cloth + 0.001, 96);
+  let mx = 0, z0 = 1, z1 = -1; for (let i = 0; i < 96; i++) { mx = Math.max(mx, wc[i * 3]); z0 = Math.min(z0, wc[i * 3 + 2]); z1 = Math.max(z1, wc[i * 3 + 2]); }
+  log('waist rx', mx.toFixed(4), 'z', z0.toFixed(4), z1.toFixed(4));
   const tree = {
     bust, bodice: bod,
     curves: {

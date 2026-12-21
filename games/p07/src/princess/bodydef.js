@@ -17,3 +17,5 @@ export function necklineY(ax, z) {
   const back = -0.2320 + 0.0180 * sstep(0.02, 0.095, ax);
   return back + (front - back) * sstep(-0.060, -0.005, z);
 }
+// スカートの半径（v: 腰 0 → 裾 1、wr: その向きの腰の半径）
+export function skirtRadius(v, wr) { return wr + (BD.hemR - wr) * Math.pow(Math.min(Math.max(v, 0), 1), 0.75); }

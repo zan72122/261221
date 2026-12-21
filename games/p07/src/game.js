@@ -9,6 +9,8 @@ import { createVolumetric } from './volumetric.js';
 import { createPavilion } from './pavilion.js';
 import { createRain, createSpray } from './rain.js';
 import { createFleet } from './fleet.js';
+import { createHairRope } from './hairrope.js';
+import { HAIR_U } from './princess/hair.js';
 
 const DEG = Math.PI / 180;
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -19,7 +21,7 @@ function placeholderPrincess() {
   const m = new THREE.MeshBasicMaterial({ color: 0x806040 });
   const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.9, 6, 12), m); b.position.y = 0.65; group.add(b);
   const h = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), m); h.position.y = 1.4; group.add(h);
-  return { group, worldHair: new THREE.Group(), coil: new THREE.Group(), update() {}, headPos(o) { return o.set(L.PRINCESS.x, 1.40, L.PRINCESS.z); } };
+  return { placeholder: true, group, worldHair: new THREE.Group(), coil: null, update() {}, headPos(o) { return o.set(L.PRINCESS.x, 1.40, L.PRINCESS.z); } };
 }
 
 export async function createGame({ renderer, scene, camera, post, noise, canvas, query }) {
@@ -38,6 +40,12 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
     princess = await mod.createPrincess({ THREE, U, L });
   }
   scene.add(princess.group); if (princess.worldHair) scene.add(princess.worldHair);
+  // 腰の房の先から床・台座・レンズの芯へつづく長い三つ編み
+  if (princess.update && princess.hairEnd) princess.update(0, 0, { camPos: L.CAM, lookCam: 1, lookTarget: null, joy: 0, wave: 0, charge: 0, awe: 0 });
+  const rope = createHairRope({ princess, pav });
+  (princess.worldHair || scene).add(rope.group);
+  const coil = princess.coil || new THREE.Group(); coil.add(rope.coilMesh); if (!coil.parent) scene.add(coil);
+  princess.coil = coil;
 
   // ---------------- 状態
   const S = {
@@ -223,8 +231,9 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
     U.uMoonLocal.value = damp(U.uMoonLocal.value, calm.moonSeenFrom(L.PRINCESS.x, 1.4, L.PRINCESS.z), 1.5, dt);
     // 床を這う髪の明かり（石と水たまりに映る）
     const hg = U.uHairGlow.value * 0.30;
-    pav.rope[0].set(L.PRINCESS.x + 0.25, 0.06, L.PRINCESS.z - 0.35, hg); pav.rope[1].set(L.PRINCESS.x * 0.62, 0.06, L.PRINCESS.z - 0.55, hg);
-    pav.rope[2].set(L.PRINCESS.x * 0.30, 0.06, L.PRINCESS.z - 0.30, hg); pav.rope[3].set(0.1, 0.5, 0.25, hg * 0.8);
+    rope.update();
+    if (princess.placeholder) HAIR_U.uHairPhase.value += dt * (0.05 + 0.30 * (S.phase === 'charge' ? S.charge : 0) + 0.06 * lit);
+    for (let i = 0; i < 4; i++) { const q = rope.lights[i]; pav.rope[i].set(q.x, q.y, q.z, hg); }
 
     // ---- カメラ
     let sh = shots.search; camRate = 1.6;
@@ -254,7 +263,7 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
   }
 
   const api = {
-    S, calm, sea, sky, pav, rain, spray, fleet, princess, aim, target, shots,
+    S, calm, sea, sky, pav, rain, spray, fleet, princess, rope, aim, target, shots,
     resize(w, h) { viewW = w; viewH = h; },
     update,
     preRender() { sky.mesh.position.copy(camera.position); sky.mesh.scale.setScalar(3000); },

@@ -220,17 +220,24 @@ void main(){
 }
 `;
 
-export function makeSkinMaterial(faceU, { face = true } = {}) {
+export function makeSkinMaterial(faceU, { face = true, bones = 0, breath = null } = {}) {
+  const uniforms = { ...sharedUniforms(LIGHT_UNIFORM_NAMES), ...faceU, uFaceMode: { value: face ? 1 : 0 }, uWet: { value: face ? 0.35 : 0.15 }, uDbg: { value: 0 } };
+  if (bones) uniforms.uBones = { value: Array.from({ length: bones }, () => new THREE.Matrix4()) };
+  if (breath) uniforms.uBreath = breath;
   return new THREE.ShaderMaterial({
-    uniforms: { ...sharedUniforms(LIGHT_UNIFORM_NAMES), ...faceU, uFaceMode: { value: face ? 1 : 0 }, uWet: { value: 0.35 }, uDbg: { value: 0 } },
+    uniforms,
     vertexShader: /* glsl */`
       ${face ? GLSL_DEFORM : ''}
       attribute vec4 aMask; ${face ? 'attribute vec4 aLid;' : ''}
+      ${bones ? `uniform mat4 uBones[${bones}]; attribute float aBone;` : ''}
+      ${breath ? 'uniform float uBreath;' : ''}
       varying vec3 vWPos; varying vec3 vWNor; varying vec3 vRest; varying vec4 vMask;
       void main(){
         vec3 p = position, n = normal;
         vRest = position; vMask = aMask;
         ${face ? 'faceDeform(p, n, aLid.xy, neckWeight(position.y));' : ''}
+        ${bones ? 'mat4 B = uBones[int(aBone + 0.5)]; p = (B * vec4(p, 1.0)).xyz; n = normalize(mat3(B) * n);' : ''}
+        ${breath ? 'p += vec3(0.0, 0.35, 1.0) * (uBreath * 0.0035 * exp(-pow((position.y + 0.295) / 0.075, 2.0)) * smoothstep(-0.05, 0.03, position.z));' : ''}
         vec4 w = modelMatrix * vec4(p, 1.0);
         vWPos = w.xyz; vWNor = normalize(mat3(modelMatrix) * n);
         gl_Position = projectionMatrix * viewMatrix * w;
