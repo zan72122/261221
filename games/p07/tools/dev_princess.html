@@ -30,7 +30,7 @@ try {
   const camera = new THREE.PerspectiveCamera(50, W / H, 0.05, 200);
   const P = await createPrincess({ THREE, U, L });
   scene.add(P.group, P.worldHair);
-  const state = { camPos: camera.position, lookCam: 1, lookTarget: null, joy: 0, wave: 0, charge: 0, awe: 0 };
+  const state = { camPos: camera.position, lookCam: +(qs.get('look') ?? 1), lookTarget: null, joy: +(qs.get('joy') || 0), wave: +(qs.get('wave') || 0), charge: +(qs.get('charge') || 0), awe: +(qs.get('awe') || 0), still: qs.get('still') === '1' };
   let t = 0;
   const hp = new THREE.Vector3();
   function setCam(mode, dist) {
@@ -40,6 +40,12 @@ try {
     const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
     camera.fov = 50;
     if (mode === 'comp') { camera.position.copy(L.CAM); camera.rotation.set(-6 * Math.PI / 180, 0, 0, 'YXZ'); camera.fov = 50; }
+    else if (mode === 'full' || mode === 'fullq' || mode === 'fullback' || mode === 'bust' || mode === 'bustq') {
+      const a = (mode === 'fullq' ? 35 : mode === 'bustq' ? 30 : mode === 'fullback' ? 150 : 0) * Math.PI / 180, bust = mode.startsWith('bust');
+      const dir = fwd.clone().multiplyScalar(Math.cos(a)).addScaledVector(right, Math.sin(a));
+      const c = new THREE.Vector3(L.PRINCESS.x, bust ? 1.12 : 0.80, L.PRINCESS.z);
+      camera.fov = 30; camera.position.copy(c).addScaledVector(dir, dist || (bust ? 1.5 : 3.4)); camera.position.y += bust ? 0.1 : 0.25; camera.lookAt(c);
+    }
     else {
       const d = dist || 0.55; camera.fov = 26;
       const ang = { face: 0, q: 38, side: 90, qr: -38, back: 180, low: 0, q2: 62 }[mode] ?? (+mode || 0);

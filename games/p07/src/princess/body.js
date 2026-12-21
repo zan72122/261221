@@ -42,10 +42,11 @@ class Builder {
   ring(curve, center, hy, hz, sides, cf) {
     const n = curve.length / 3, base = this.n;
     const P = (i) => { const k = ((i % n) + n) % n; return V(curve[k * 3], curve[k * 3 + 1], curve[k * 3 + 2]); };
+    let flip = false;
     for (let i = 0; i < n; i++) {
       const p = P(i), t = P(i + 1).sub(P(i - 1)).normalize();
       const o = p.clone().sub(center); o.addScaledVector(t, -o.dot(t)); o.y *= 0.2; o.normalize();
-      const u = new THREE.Vector3().crossVectors(o, t).normalize(); if (u.y < 0) u.negate();
+      const u = new THREE.Vector3().crossVectors(o, t).normalize(); if (u.y < 0) { u.negate(); if (i === 0) flip = true; }
       for (let s = 0; s < sides; s++) {
         const a = s / sides * Math.PI * 2, cs = Math.cos(a), sn = Math.sin(a);
         this.pos.push(p.x + u.x * hy * cs + o.x * hz * (sn + 0.6), p.y + u.y * hy * cs + o.y * hz * (sn + 0.6), p.z + u.z * hy * cs + o.z * hz * (sn + 0.6));
@@ -56,7 +57,7 @@ class Builder {
     }
     for (let i = 0; i < n; i++) for (let s = 0; s < sides; s++) {
       const a = base + i * sides + s, b = base + i * sides + (s + 1) % sides, c = base + ((i + 1) % n) * sides + s, d = base + ((i + 1) % n) * sides + (s + 1) % sides;
-      this.idx.push(a, d, b, a, c, d, a, b, d, a, d, c);   // 向きを気にしないよう両面ぶん
+      if (flip) this.idx.push(a, d, b, a, c, d); else this.idx.push(a, b, d, a, d, c);
     }
     return this;
   }

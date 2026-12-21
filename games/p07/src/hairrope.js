@@ -174,22 +174,31 @@ function ribbonMaterial() {
   });
 }
 
-// path 上の s に、三つ編みをくるむリボンの帯と蝶結びを置く
-function addRibbon(B, path, s, col, bow = true) {
-  const f = path.frame(s); const m = new THREE.Matrix4().makeBasis(f.B.clone(), f.T.clone(), f.N.clone()).setPosition(f.P);
-  const S = (x, y, z) => new THREE.Matrix4().makeScale(x, y, z), Tm = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z), R = (x, y, z) => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(x, y, z));
-  // 帯（幅×厚みのだ円の筒）
-  B.add(new THREE.CylinderGeometry(1, 1, 0.030, 28, 1, true), m.clone().multiply(S(HALF_W + 0.004, 1, HALF_T + 0.004)), col);
-  B.add(new THREE.TorusGeometry(1, 0.06, 6, 28), m.clone().multiply(Tm(0, 0.015, 0)).multiply(S(HALF_W + 0.004, 1, HALF_T + 0.004)).multiply(R(Math.PI / 2, 0, 0)), col);
-  B.add(new THREE.TorusGeometry(1, 0.06, 6, 28), m.clone().multiply(Tm(0, -0.015, 0)).multiply(S(HALF_W + 0.004, 1, HALF_T + 0.004)).multiply(R(Math.PI / 2, 0, 0)), col);
-  if (!bow) return;
-  // 蝶結び: 左右の輪・結び目・たれ（表＝N 側）
-  const z0 = HALF_T + 0.010;
-  for (const sx of [-1, 1]) {
-    B.add(new THREE.TorusGeometry(0.026, 0.0095, 8, 20), m.clone().multiply(Tm(sx * 0.033, 0.004, z0)).multiply(R(0.25, sx * 0.5, sx * 0.35)).multiply(S(1.15, 0.72, 0.55)), col);
-    B.add(new THREE.BoxGeometry(0.017, 0.085, 0.004, 1, 6, 1), m.clone().multiply(Tm(sx * 0.016, -0.052, z0 + 0.002)).multiply(R(0.12, 0, sx * 0.30)), col);
+// path 上の s に、三つ編みをくるむリボンの帯（二重巻き）と蝶結びを置く
+function addRibbon(B, path, s, col, bow = true, rw = HALF_W + 0.003, rt = HALF_T + 0.003) {
+  const f = path.frame(s); const P = f.P.clone(), T = f.T.clone(), N = f.N.clone(), Bv = f.B.clone();
+  const at = (b, t, n) => [P.x + Bv.x * b + T.x * t + N.x * n, P.y + Bv.y * b + T.y * t + N.y * n, P.z + Bv.z * b + T.z * t + N.z * n];
+  const us = []; for (let i = 0; i <= 32; i++) us.push(i / 32);
+  // 帯: だ円の輪を 2 本（少しふくらんだ断面）
+  const wraps = bow ? [-0.011, 0.011] : [-0.008, 0.008];
+  for (const t0 of wraps) {
+    const vs = [0, 0.2, 0.5, 0.8, 1];
+    B.grid(us, vs, (u, v) => { const a = u * TAU, bul = 1 + 0.07 * Math.sin(v * Math.PI); return { p: at(Math.cos(a) * rw * bul, t0 + (v - 0.5) * 0.019, Math.sin(a) * rt * bul), c: col }; });
   }
-  B.add(new THREE.SphereGeometry(0.0125, 12, 10), m.clone().multiply(Tm(0, 0.002, z0 + 0.003)).multiply(S(1, 0.9, 0.8)), col);
+  if (!bow) { B.add(new THREE.SphereGeometry(0.008, 10, 8), new THREE.Matrix4().makeTranslation(...at(0, 0, rt + 0.004)), col); return; }
+  // 蝶結び: 左右の羽（平たい輪）・結び目・たれ。表は N 側、たれは T（下）へ
+  const z0 = rt + 0.009; const vs3 = [0, 0.5, 1];
+  for (const sx of [-1, 1]) {
+    B.grid(us, vs3, (u, v) => {
+      const a = u * TAU, h = Math.sin(a / 2) ** 2; const w = 0.006 + 0.015 * h;
+      return { p: at(sx * (0.004 + 0.058 * h), (v - 0.5) * 2 * w + 0.014 * h - 0.004, z0 + 0.015 * Math.sin(a) * (0.6 + 0.4 * h)), c: col };
+    });
+    B.grid(us.filter((_, i) => i % 2 === 0), vs3, (u, v) => {
+      const w = 0.007 + 0.004 * u; const wav = Math.sin(u * 5.0 + sx) * 0.004;
+      return { p: at(sx * (0.006 + 0.030 * u + (v - 0.5) * 2 * w * 0.9), 0.006 + 0.105 * u - Math.abs(v - 0.5) * 0.012 * (u > 0.93 ? -1 : 0) + (v - 0.5) * 2 * w * 0.3 * sx, z0 - 0.003 * u + wav), c: col };
+    });
+  }
+  B.add(new THREE.SphereGeometry(0.0115, 12, 10), new THREE.Matrix4().makeTranslation(...at(0, 0.001, z0 + 0.004)).multiply(new THREE.Matrix4().makeScale(1, 0.9, 0.8)), col);
 }
 
 export function createHairRope({ princess, pav }) {
@@ -260,7 +269,7 @@ export function createHairRope({ princess, pav }) {
 
   // ---- リボン（房との継ぎ目に蝶結び、床の途中に帯）と、皿の下の真鍮の輪
   const rb = new Builder(); const lav = [0.50, 0.30, 0.74, 0];
-  addRibbon(rb, path, 0.035, lav, true);
+  addRibbon(rb, path, 0.022, lav, true, 0.041, 0.036);
   const ribbonTop = new THREE.Mesh(rb.build(), ribbonMaterial()); ribbonTop.frustumCulled = false;
   const rb2 = new Builder();
   let sFloor = 0; { const v = new THREE.Vector3(); for (let s = 0; s < path.len; s += 0.02) { path.pos(s, v); if (v.y <= FLOOR_Y + 0.004) { sFloor = s; break; } } }
