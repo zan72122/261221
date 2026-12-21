@@ -18,7 +18,7 @@ class TubeBuilder {
   addPath(pts, o) {
     const n = pts.length; if (n < 2) return;
     let rmax = 0; for (const p of pts) rmax = Math.max(rmax, p.r);
-    const rad = o.radial ?? (rmax < 0.007 ? 4 : rmax < 0.025 ? 5 : rmax < 0.08 ? 7 : rmax < 0.25 ? 10 : 14);
+    const rad = o.radial ?? (rmax < 0.006 ? 3 : rmax < 0.02 ? 4 : rmax < 0.05 ? 6 : rmax < 0.12 ? 8 : rmax < 0.3 ? 11 : 16);
     const v0 = this.nv;
     const T = new V3(), N = new V3(), B = new V3(), prevT = new V3();
     let along = o.along0 ?? 0;
@@ -119,7 +119,7 @@ function makeTubeMaterial() {
           float det = dot(dpx, r1);
           normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2));
           float gold = goldPulse(vTP, wn);
-          tEmis = vec3(1.0, 0.66, 0.2) * min(gold, 3.0) * (0.25 + fib.r * fib.r * 1.2)
+          tEmis = vec3(1.0, 0.66, 0.2) * (1.0 - exp(-gold * 0.9)) * (0.25 + fib.r * fib.r * 1.2)
                 + vec3(0.5, 0.9, 0.25) * 0.5 * smoothstep(0.35, 0.0, vTM.z) * step(0.0, vTM.z);   // the growing tip glows
         }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += tEmis;');
@@ -138,9 +138,9 @@ function makeTubeDepthMaterial() {
 // ---------------------------------------------------------------------------------------------------
 // Instanced leaves / flowers / fruit
 // ---------------------------------------------------------------------------------------------------
-function simpleLeafGeometry() {
+function simpleLeafGeometry(rows = 4) {
   // unit leaf: y = 0..1 along the blade, x = -1..1 across (shaped in the shader), z = up
-  const rows = 6, pos = [], leaf = [], nor = [], idx = [];
+  const pos = [], leaf = [], nor = [], idx = [];
   for (let j = 0; j < rows; j++) for (let i = -1; i <= 1; i++) { const v = j / (rows - 1); pos.push(i, v, 0); leaf.push(i, v); nor.push(0, 0, 1); }
   for (let j = 0; j < rows - 1; j++) for (let i = 0; i < 2; i++) { const a = j * 3 + i, b = a + 1, c = a + 3, d = c + 1; idx.push(a, b, c, b, d, c); }
   const g = new THREE.BufferGeometry();
@@ -197,8 +197,22 @@ function flowerGeometry() {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('aLeaf', new THREE.Float32BufferAttribute(leaf, 2)); g.setIndex(idx);
   return g;
 }
+function blossomGeometry() {
+  // the same five petals as two triangles each, for the thousands on the great tree
+  const pos = [], leaf = [], nor = [], idx = [];
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * TAU + 0.3, c = Math.cos(a), s = Math.sin(a);
+    const pt = (r, t, y, d) => { pos.push(c * r - s * t, y, s * r + c * t); nor.push(0, 1, 0); leaf.push(a, d); };
+    const b = pos.length / 3;
+    pt(0.05, 0, 0.0, 0.05); pt(0.62, 0.38, 0.12, 0.62); pt(1.0, 0.0, 0.15, 1.0); pt(0.62, -0.38, 0.12, 0.62);
+    idx.push(b, b + 3, b + 1, b + 1, b + 3, b + 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('aLeaf', new THREE.Float32BufferAttribute(leaf, 2)); g.setIndex(idx);
+  return g;
+}
 function fruitGeometry() {
-  const g0 = new THREE.IcosahedronGeometry(1, 2);
+  const g0 = new THREE.IcosahedronGeometry(1, 1);
   const p = g0.attributes.position, leaf = [];
   for (let i = 0; i < p.count; i++) {
     let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
@@ -338,7 +352,7 @@ function makeInstMaterial(mode) {
               c = mix(deep, c, smoothstep(0.1, 0.55, d));
               c = mix(c, vec3(1.0, 0.97, 0.97), smoothstep(0.6, 1.0, d) * 0.35);
               c = mix(deep * 0.9, c, smoothstep(0.0, 0.7, g));                 // buds are darker pink
-              fTrans = c * vec3(1.0, 0.75, 0.8);
+              c *= 0.7; fTrans = c * vec3(1.0, 0.75, 0.8) * 0.8;
             }
           ` : /* glsl */`
             float blush = n3(vFW * 30.0) * 0.6 + 0.4 * smoothstep(-1.2, -0.2, vFL.y);
@@ -369,7 +383,7 @@ export const PLANTS = [
   /* oak     */ { len: [0.4, 0.8], r: 0.019, up: 0.25, curl: 0.9, kids: [2, 3], leaf: { set: 'oak', size: [0.09, 0.13], every: 0.05, col: (r) => hsl(0.26 + r() * 0.04, 0.6, 0.2 + r() * 0.06) } },
   /* birch   */ { len: [0.8, 1.35], r: 0.011, up: 0.15, curl: 0.45, droop: 0.9, kids: [3, 5], leaf: { set: 'simple', shape: 1, size: [0.04, 0.055], every: 0.045, col: (r) => hsl(0.2 + r() * 0.05, 0.7, 0.38 + r() * 0.08) } },
   /* maple   */ { len: [0.5, 0.95], r: 0.015, up: 0.4, curl: 0.5, kids: [2, 4], leaf: { set: 'maple', size: [0.1, 0.15], every: 0.06, col: (r) => hsl(0.01 + r() * 0.11, 0.9, 0.42 + r() * 0.1) } },
-  /* apple   */ { len: [0.45, 0.85], r: 0.017, up: 0.35, curl: 0.8, kids: [2, 4], leaf: { set: 'simple', shape: 0, size: [0.06, 0.08], every: 0.07, col: (r) => hsl(0.28 + r() * 0.03, 0.55, 0.26 + r() * 0.05) }, flower: { every: 0.12, size: [0.03, 0.04], col: (r) => hsl(0.95, 0.6, 0.93 + r() * 0.04), cluster: 2 }, fruit: { n: [1, 3], size: [0.038, 0.05], col: (r) => hsl(0.99 + r() * 0.02, 0.85, 0.42) } },
+  /* apple   */ { len: [0.45, 0.85], r: 0.017, up: 0.35, curl: 0.8, kids: [2, 4], leaf: { set: 'simple', shape: 0, size: [0.06, 0.08], every: 0.07, col: (r) => hsl(0.28 + r() * 0.03, 0.55, 0.26 + r() * 0.05) }, flower: { every: 0.12, size: [0.03, 0.04], col: (r) => hsl(0.95, 0.6, 0.93 + r() * 0.04), cluster: 2 }, fruit: { n: [0, 2], size: [0.036, 0.046], col: (r) => hsl(0.99 + r() * 0.02, 0.85, 0.42) } },
   /* willow  */ { len: [0.5, 0.8], r: 0.013, up: 0.6, curl: 0.4, kids: [4, 6], weep: true, leaf: { set: 'simple', shape: 2, size: [0.09, 0.12], every: 0.04, col: (r) => hsl(0.19 + r() * 0.04, 0.6, 0.42 + r() * 0.08) } },
   /* wisteria*/ { len: [0.7, 1.2], r: 0.016, up: 0.3, curl: 1.3, kids: [2, 4], leaf: { set: 'simple', shape: 3, size: [0.035, 0.045], every: 0.05, col: (r) => hsl(0.27, 0.5, 0.33 + r() * 0.06) }, raceme: { n: [2, 4], len: [0.3, 0.55], col: (r) => hsl(0.74 + r() * 0.04, 0.6, 0.66 + r() * 0.1) } },
 ];
@@ -377,7 +391,9 @@ export const PLANTS = [
 export class Flora {
   constructor() {
     this.tubes = new TubeBuilder();
-    this.sets = { simple: new InstSet(simpleLeafGeometry(), 0), oak: new InstSet(lobedLeafGeometry('oak'), 1), maple: new InstSet(lobedLeafGeometry('maple'), 1), flower: new InstSet(flowerGeometry(), 2), fruit: new InstSet(fruitGeometry(), 3) };
+    this.sets = { simple: new InstSet(simpleLeafGeometry(4), 0), oak: new InstSet(lobedLeafGeometry('oak'), 1), maple: new InstSet(lobedLeafGeometry('maple'), 1), flower: new InstSet(flowerGeometry(), 2), fruit: new InstSet(fruitGeometry(), 3),
+      blade: new InstSet(simpleLeafGeometry(3), 0), bloom: new InstSet(flowerGeometry(), 2), blossom: new InstSet(blossomGeometry(), 2) };
+    this.sets.blade.noShadow = true; this.sets.bloom.noShadow = true;
     this.roots = [];            // {clk, pts:[{x,z,r,birth}], next}
     this.blossoms = [];         // world positions of tree blossoms (petal sources)
     this.freeClk = []; this.freeQ = [];
@@ -430,7 +446,7 @@ export class Flora {
     }
   }
   flowers(pts, Fd, o, rng) {
-    const set = this.sets.flower; let acc = rng() * Fd.every;
+    const set = o.set ?? this.sets.flower; let acc = rng() * Fd.every;
     const q = new THREE.Quaternion(), dir = new V3(), side = new V3();
     for (let i = 1; i < pts.length; i++) {
       const P = pts[i]; acc += P.p.distanceTo(pts[i - 1].p);
@@ -446,17 +462,17 @@ export class Flora {
           const stalk = 0.012 + rng() * 0.03 * (o.scale ?? 1);
           _d.copy(P.p).addScaledVector(side, P.r + stalk);
           set.add({ p: _d, q, scale: size, birth: P.birth + (o.delay ?? 3) + rng() * 5, clk: o.clk, dur: 2.5 + rng() * 2, flex: P.flex * 1.05, col: Fd.col(rng), rise: P.rise });
-          if (o.collect) o.collect.push(_d.x, _d.y + (P.rise ? P.rise.y : 0), _d.z, P.birth + (o.delay ?? 3) + 4, o.clk);
+          if (o.collect) o.collect.push(_d.x + (P.rise ? P.rise.x : 0), _d.y + (P.rise ? P.rise.y : 0), _d.z + (P.rise ? P.rise.z : 0), P.birth + (o.delay ?? 3) + 5, o.clk);
         }
       }
     }
   }
   // ---- a twig of the given species growing from a bud site
-  twig(site, spec, rng, clk, scale = 1) {
+  twig(site, spec, rng, clk, scale = 1, lod = 1) {
     const S = PLANTS[spec];
     const len = rng.range(S.len[0], S.len[1]) * site.size * scale;
     const dir = site.d.clone(); dir.y += S.up * 0.6; dir.normalize();
-    const main = this.axis({ p0: site.p.clone(), dir, len, r0: S.r * (0.7 + 0.5 * site.size) * scale, r1: 0.0025, t0: 0, speed: 0.11 * (0.8 + rng() * 0.5), seg: 0.045, curl: S.curl, up: S.droop ? -S.droop * 0.5 : S.up, upFn: S.droop ? (t) => (t < 0.35 ? -1.2 : 1 + t * 2) : null,
+    const main = this.axis({ p0: site.p.clone(), dir, len, r0: S.r * (0.7 + 0.5 * site.size) * scale, r1: 0.0025, t0: 0, speed: 0.11 * (0.8 + rng() * 0.5), seg: 0.06 * lod, curl: S.curl, up: S.droop ? -S.droop * 0.5 : S.up, upFn: S.droop ? (t) => (t < 0.35 ? -1.2 : 1 + t * 2) : null,
       clk, spec, ns: rng() * 100, flexTip: len * (S.droop || S.weep ? 0.16 : 0.09) });
     const nk = S.kids[0] + rng.int(S.kids[1] - S.kids[0] + 1);
     const all = [main];
@@ -467,22 +483,22 @@ export class Flora {
       const kd = sd.multiplyScalar(0.8).addScaledVector(P.d, 0.75).normalize().clone();
       if (S.weep) {
         const wl = rng.range(0.7, 1.5) * scale * Math.min(1.3, site.size + 0.3);
-        const w = this.axis({ p0: P.p.clone(), dir: kd, len: wl, r0: Math.max(0.0035, P.r * 0.5), r1: 0.0016, t0: P.birth + 0.5, speed: 0.13, seg: 0.05, curl: 0.25, up: -2.6, clk, spec, ns: rng() * 100, flex0: P.flex, flexTip: wl * 0.3, minY: 0.03 });
+        const w = this.axis({ p0: P.p.clone(), dir: kd, len: wl, r0: Math.max(0.0035, P.r * 0.5), r1: 0.0016, t0: P.birth + 0.5, speed: 0.13, seg: 0.075 * lod, curl: 0.25, up: -2.6, clk, spec, ns: rng() * 100, flex0: P.flex, flexTip: wl * 0.3, minY: 0.03 });
         this.leaves(w, S.leaf, { clk, weep: true, from: 0.12 }, rng);
       } else {
         const kl = len * rng.range(0.3, 0.6);
-        const kid = this.axis({ p0: P.p.clone(), dir: kd, len: kl, r0: Math.max(0.004, P.r * 0.6), r1: 0.002, t0: P.birth + 0.4, speed: 0.09, seg: 0.04, curl: S.curl, up: S.droop ? -S.droop : S.up, clk, spec, ns: rng() * 100, flex0: P.flex, flexTip: kl * 0.12 });
+        const kid = this.axis({ p0: P.p.clone(), dir: kd, len: kl, r0: Math.max(0.004, P.r * 0.6), r1: 0.002, t0: P.birth + 0.4, speed: 0.09, seg: 0.055 * lod, curl: S.curl, up: S.droop ? -S.droop : S.up, clk, spec, ns: rng() * 100, flex0: P.flex, flexTip: kl * 0.12 });
         all.push(kid);
       }
     }
     for (const ax of all) {
       if (S.leaf) this.leaves(ax, S.leaf, { clk, from: S.flower ? 0.45 : 0.2, delay: S.flower ? 4 : 0 }, rng);
-      if (S.flower) this.flowers(ax, S.flower, { clk, from: 0.2, delay: 2.5 }, rng);
+      if (S.flower) this.flowers(ax, S.flower, { clk, from: 0.2, delay: 2.5, set: lod > 1 ? this.sets.blossom : this.sets.flower }, rng);
     }
     if (S.fruit) {
       const nf = S.fruit.n[0] + rng.int(S.fruit.n[1] - S.fruit.n[0] + 1); const q = new THREE.Quaternion();
       for (let k = 0; k < nf; k++) { const ax = rng.pick(all); const P = ax[clamp(Math.floor(rng.range(0.4, 0.95) * ax.length), 1, ax.length - 1)];
-        this.sets.fruit.add({ p: _d.copy(P.p).addScaledVector(_a.set(rng() - 0.5, 0, rng() - 0.5), 0.02), q: q.setFromAxisAngle(_b.set(0, 1, 0), rng() * TAU), scale: rng.range(S.fruit.size[0], S.fruit.size[1]), birth: P.birth + 9 + rng() * 6, clk, dur: 7 + rng() * 4, flex: P.flex * 1.2, col: S.fruit.col(rng) }); }
+        this.sets.fruit.add({ p: _d.copy(P.p).addScaledVector(_a.set(rng() - 0.5, 0, rng() - 0.5), 0.09).setY(P.p.y - 0.012), q: q.setFromAxisAngle(_b.set(0, 1, 0), rng() * TAU), scale: rng.range(S.fruit.size[0], S.fruit.size[1]), birth: P.birth + 9 + rng() * 6, clk, dur: 7 + rng() * 4, flex: P.flex * 1.2, col: S.fruit.col(rng) }); }
     }
     if (S.raceme) {
       const nr = S.raceme.n[0] + rng.int(S.raceme.n[1] - S.raceme.n[0] + 1); const q = new THREE.Quaternion();
@@ -521,20 +537,20 @@ export class Flora {
     if (kind === 'grass') {
       const n = 3 + rng.int(3);
       for (let i = 0; i < n; i++) { const a = rng() * TAU; this.orient(_a.set(Math.cos(a) * 0.35, 1, Math.sin(a) * 0.35).clone(), _c.set(Math.sin(a), 0.3, -Math.cos(a)), q);
-        this.sets.simple.add({ p: _d.copy(p).add(_b.set(Math.cos(a) * 0.012, 0, Math.sin(a) * 0.012)), q, scale: rng.range(0.1, 0.24), birth: thr + rng() * 0.3, clk: -1, dur: 0.8, flex: 0.012, col: hsl(0.24 + rng() * 0.06, 0.6, 0.28 + rng() * 0.12), w: 4 }); }
+        this.sets.blade.add({ p: _d.copy(p).add(_b.set(Math.cos(a) * 0.012, 0, Math.sin(a) * 0.012)), q, scale: rng.range(0.1, 0.24), birth: thr + rng() * 0.3, clk: -1, dur: 0.8, flex: 0.012, col: hsl(0.24 + rng() * 0.06, 0.6, 0.28 + rng() * 0.12), w: 4 }); }
     } else if (kind === 'clover') {
       for (let i = 0; i < 3; i++) { const a = (i / 3) * TAU + rng(); this.orient(_a.set(Math.cos(a), 0.5, Math.sin(a)).clone(), _c.set(0, 1, 0), q);
-        this.sets.simple.add({ p, q, scale: rng.range(0.03, 0.05), birth: thr, clk: -1, dur: 0.7, flex: 0.004, col: hsl(0.3, 0.55, 0.3), w: 3 }); }
+        this.sets.blade.add({ p, q, scale: rng.range(0.03, 0.05), birth: thr, clk: -1, dur: 0.7, flex: 0.004, col: hsl(0.3, 0.55, 0.3), w: 3 }); }
     } else {
       const h = rng.range(0.06, 0.2), a0 = rng() * TAU;
       const top = _d.copy(p).add(_b.set(Math.cos(a0) * h * 0.2, h, Math.sin(a0) * h * 0.2)).clone();
       this.orient(_a.subVectors(top, p).clone(), _c.set(1, 0, 0), q);
-      this.sets.simple.add({ p, q, scale: h * 1.02, birth: thr, clk: -1, dur: 0.6, flex: 0.0, col: hsl(0.27, 0.5, 0.3), w: 4 });   // stem (a blade)
+      this.sets.blade.add({ p, q, scale: h * 1.02, birth: thr, clk: -1, dur: 0.6, flex: 0.0, col: hsl(0.27, 0.5, 0.3), w: 4 });   // stem (a blade)
       for (let i = 0; i < 2; i++) { const a = a0 + i * 3.1 + 1; this.orient(_a.set(Math.cos(a), 0.6, Math.sin(a)).clone(), _c.set(0, 1, 0), q);
-        this.sets.simple.add({ p: _d.copy(p).setY(p.y + h * 0.3), q, scale: rng.range(0.03, 0.055), birth: thr + 0.2, clk: -1, dur: 0.7, flex: 0.006, col: hsl(0.28, 0.55, 0.3), w: 0 }); }
+        this.sets.blade.add({ p: _d.copy(p).setY(p.y + h * 0.3), q, scale: rng.range(0.03, 0.055), birth: thr + 0.2, clk: -1, dur: 0.7, flex: 0.006, col: hsl(0.28, 0.55, 0.3), w: 0 }); }
       const cols = [hsl(0.14, 0.95, 0.6), hsl(0.75, 0.6, 0.66), hsl(0.6, 0.7, 0.68), hsl(0.0, 0.0, 0.96), hsl(0.93, 0.8, 0.75), hsl(0.07, 0.9, 0.6)];
       this.orient(_a.set(Math.cos(a0) * 0.3, 1, Math.sin(a0) * 0.3).clone(), _c.set(1, 0, 0), q);
-      this.sets.flower.add({ p: top, q, scale: rng.range(0.018, 0.032), birth: thr + 0.45, clk: -1, dur: 0.8, flex: h * 0.12, col: rng.pick(cols) });
+      this.sets.bloom.add({ p: top, q, scale: rng.range(0.018, 0.032), birth: thr + 0.45, clk: -1, dur: 0.8, flex: h * 0.12, col: rng.pick(cols) });
     }
   }
   build(scene, reserve = { simple: 1800, flower: 1400 }) {
@@ -542,19 +558,19 @@ export class Flora {
     this.tubeMesh = new THREE.Mesh(g, makeTubeMaterial()); this.tubeMesh.frustumCulled = false; this.tubeMesh.castShadow = true; this.tubeMesh.receiveShadow = true;
     this.tubeMesh.customDepthMaterial = makeTubeDepthMaterial();
     scene.add(this.tubeMesh);
-    const modes = { simple: 0, oak: 1, maple: 1, flower: 2, fruit: 3 };
+    const modes = { simple: 0, oak: 1, maple: 1, flower: 2, fruit: 3, blade: 0, bloom: 2, blossom: 2 };
     const mats = {}, dmats = {};
     for (const k of Object.keys(this.sets)) {
       const md = modes[k]; const key = md;
       const mat = makeInstMaterial(md), dm = makeInstDepthMaterial(md);
       mat.customProgramCacheKey = () => 'flora' + key; dm.customProgramCacheKey = () => 'florad' + key;
-      scene.add(this.sets[k].build(mat, dm, reserve[k] ?? 0));
+      const mesh = this.sets[k].build(mat, dm, reserve[k] ?? 0); if (this.sets[k].noShadow) mesh.castShadow = false; scene.add(mesh);
     }
     // clocks for free growth painted by the finger (always running; recycled)
     this.freeDone = allocClock(); clockData[this.freeDone] = 1000;
     for (let i = 0; i < 96; i++) { const c = allocClock(); clockData[c] = 1000; this.freeClk.push(c); }
     this.freeNext = 0;
-    this.stats = { tubeVerts: this.tubes.nv, tubeTris: g.index.count / 3, simple: this.sets.simple.n, oak: this.sets.oak.n, maple: this.sets.maple.n, flower: this.sets.flower.n, fruit: this.sets.fruit.n };
+    this.stats = { tubeTris: g.index.count / 3 }; for (const k of Object.keys(this.sets)) this.stats[k] = this.sets[k].n;
     this.tubes = null;
   }
   // a little flower / leaf tuft that springs up where the finger traces living wood

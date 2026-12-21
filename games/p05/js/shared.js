@@ -10,6 +10,7 @@ export const CLOCK_H = 4;
 export const FLOOR = { x0: -7.2, z0: -30.2, w: 14.4, d: 36.4, nx: 128, nz: 320 };
 
 // ---- tiling 3D noise (RGBA = four independent smooth fields) --------------------------------------
+const noiseF = new Float32Array(64 * 64 * 64 * 4);
 function makeNoise3(size = 64) {
   const n = size * size * size;
   const rng = makeRng(20261221);
@@ -29,7 +30,7 @@ function makeNoise3(size = 64) {
       out[idx(x, y, z)] = s; if (s < lo) lo = s; if (s > hi) hi = s;
     }
     const k = 255 / (hi - lo);
-    for (let i = 0; i < n; i++) data[i * 4 + c] = Math.round((out[i] - lo) * k);
+    for (let i = 0; i < n; i++) { data[i * 4 + c] = Math.round((out[i] - lo) * k); noiseF[i * 4 + c] = (out[i] - lo) / (hi - lo); }
   }
   const tex = new THREE.Data3DTexture(data, size, size, size);
   tex.format = THREE.RGBAFormat; tex.type = THREE.UnsignedByteType;
@@ -37,6 +38,25 @@ function makeNoise3(size = 64) {
   tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
   tex.generateMipmaps = true; tex.unpackAlignment = 1; tex.needsUpdate = true;
   return tex;
+}
+
+// Where half-float textures can be mip-mapped, use a 16-bit copy: contour lines drawn from the stretched noise
+// (bark furrows, cracks) show stair-steps when the lookups are filtered at 8 bits.
+export function upgradeNoise(renderer) {
+  const gl = renderer.getContext();
+  if (!(gl.getExtension('EXT_color_buffer_half_float') || gl.getExtension('EXT_color_buffer_float'))) return false;
+  const h = new Uint16Array(noiseF.length);
+  for (let i = 0; i < h.length; i++) h[i] = THREE.DataUtils.toHalfFloat(noiseF[i]);
+  const tex = new THREE.Data3DTexture(h, 64, 64, 64);
+  tex.format = THREE.RGBAFormat; tex.type = THREE.HalfFloatType;
+  tex.wrapS = tex.wrapT = tex.wrapR = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true; tex.unpackAlignment = 1; tex.needsUpdate = true;
+  while (gl.getError() !== gl.NO_ERROR) { /* clear */ }
+  renderer.initTexture(tex);
+  if (gl.getError() !== gl.NO_ERROR) { tex.dispose(); return false; }     // keep the 8-bit one
+  U.uNoise3.value.dispose(); U.uNoise3.value = tex;
+  return true;
 }
 
 // ---- growth clocks: one float per "bud" (twig, root, limb...) ---------------------------------------
@@ -120,7 +140,7 @@ float goldPulse(vec3 P, vec3 G){
     float front = exp(-x * x);
     float trail = smoothstep(R, R - 0.22, dist);
     float fade = exp(-age * 1.25) * smoothstep(0.85, 0.25, dist) * step(0.0, age) * step(age, 3.2);
-    gold += (front * 1.5 + trail * 0.55) * fade;
+    gold += (front * 1.5 + trail * 0.2) * fade;
   }
   return gold;
 }

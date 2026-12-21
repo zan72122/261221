@@ -163,11 +163,11 @@ function buildTable(B) {
       const a = hw * (0.9 + 0.16 * (vnoise(z * 0.45, 2.2, 7.7) - 0.5));
       const prof = Math.pow(Math.max(0, 1 - Math.pow(p.x / hw, 2)), 0.42);
       const m1 = Math.exp(-Math.pow((z - TABLE.trunkZ) / 1.25, 2)), m2 = Math.exp(-Math.pow((z - TABLE.trunk2Z) / 1.1, 2));
-      const endT = smoothstep(0, 1.2, Math.min(z - TABLE.z0, TABLE.z1 - z));
-      const up = (0.22 + 0.16 * vnoise(z * 0.55, 4.1, 0.3) + 0.62 * m1 + 0.45 * m2) * (0.45 + 0.55 * endT);
-      const dn = 0.13 + 0.1 * vnoise(z * 0.7 + 5, 1.1, 3.3);
+      const endT = smoothstep(0, 2.4, Math.min(z - TABLE.z0, TABLE.z1 - z));
+      const up = (0.22 + 0.16 * vnoise(z * 0.55, 4.1, 0.3) + 0.62 * m1 + 0.45 * m2) * (0.12 + 0.88 * endT * endT);
+      const dn = (0.13 + 0.1 * vnoise(z * 0.7 + 5, 1.1, 3.3)) * (0.3 + 0.7 * endT);
       out.copy(p);
-      out.x = (p.x / hw) * a * (1 + 0.25 * m1 + 0.18 * m2) * (0.62 + 0.38 * endT) + (vnoise(z * 0.38, 9.9, 1.2) - 0.5) * 0.22 * endT;
+      out.x = (p.x / hw) * a * (1 + 0.25 * m1 + 0.18 * m2) * (0.5 + 0.5 * endT) + (vnoise(z * 0.38, 9.9, 1.2) - 0.5) * 0.22 * endT;
       out.y += -und.y * 0.7 * (1 - prof) + (und.y > 0 ? up : -dn) * prof;
       const kn = vnoise(p.x * 3.1 + 4, z * 2.3, 8.8) - 0.5;
       out.y += kn * 0.07 * prof * (und.y > 0 ? 1 : 0.4);
@@ -182,7 +182,7 @@ function buildTable(B) {
       const lh = TABLE.top - TABLE.thick - 0.16;
       B.addBox({ spec, life: 0, size: [0.13, lh, 0.13], grain: 1, round: true, seg: 0.045, M: T(M, s * 0.5, 0.09 + lh / 2, z),
         deform: (p, u) => { const t = (u[1] + 1) / 2; const k = 0.82 + 0.3 * Math.exp(-Math.pow((t - 0.5) / 0.16, 2)) + 0.16 * Math.exp(-Math.pow((t - 0.9) / 0.04, 2)) + 0.16 * Math.exp(-Math.pow((t - 0.1) / 0.04, 2)); p.x *= k; p.z *= k; },
-        morph: treeMorph({ g: 1, thick: 2.3, flare: 2.2, end: -1, halfLen: lh / 2, flareLen: 0.22, seed: ti * 3.1 + s, wob: 0.03, nf: 3.5 }) });
+        morph: treeMorph({ g: 1, thick: 1.7, flare: 2.0, end: -1, halfLen: lh / 2, flareLen: 0.2, seed: ti * 3.1 + s, wob: 0.03, nf: 3.5 }) });
       legSites.push({ x: s * 0.5, z, s });
     }
     B.addBox({ spec, life: 0, size: [1.34, 0.09, 0.16], grain: 0, r: 0.02, seg: 0.05, M: T(M, 0, 0.045, z), morph: treeMorph({ g: 0, thick: 2.2, seed: ti * 5.3, wob: 0.035, nf: 3, extra: (p, u, out) => { out.y = Math.max(out.y, -0.03); } }) });
@@ -228,16 +228,16 @@ export const CHAIR_LAYOUT = (() => {
   const specs = [0, 1, 2, 3, 4, 5, 1, 4, 2, 0, 3, 5];
   const backs = ['slats', 'splat', 'spindles'];
   // hero chairs near the princess
-  out.push({ x: 1.55, z: 1.15, ry: -0.5, style: 'arm', spec: 4, back: 'slats', turned: true, seed: 11, seg: 0.024, hero: true });
-  out.push({ x: 2.55, z: -0.75, ry: -1.15, style: 'side', spec: 2, back: 'spindles', turned: true, seed: 12, seg: 0.028, hero: true });
-  out.push({ x: -2.3, z: -0.3, ry: 0.9, style: 'side', spec: 3, back: 'splat', turned: false, seed: 13, seg: 0.028, hero: true });
+  out.push({ x: 0.32, z: 2.72, ry: -0.9, style: 'arm', spec: 4, back: 'slats', turned: true, seed: 11, seg: 0.028, hero: true });
+  out.push({ x: 1.5, z: 1.15, ry: -0.95, style: 'side', spec: 2, back: 'spindles', turned: true, seed: 12, seg: 0.032, hero: true });
+  out.push({ x: -1.6, z: 0.8, ry: 0.85, style: 'side', spec: 3, back: 'splat', turned: false, seed: 13, seg: 0.032, hero: true });
   // rows along the table
   let k = 0;
   for (let z = -2.75; z > -21.6; z -= 1.12) {
     for (const s of [-1, 1]) {
       const pulled = rng() < 0.22 ? rng.range(0.12, 0.4) : rng.range(0, 0.06);
       out.push({ x: s * (1.2 + pulled), z: z + rng.range(-0.08, 0.08), ry: (s > 0 ? -Math.PI / 2 : Math.PI / 2) + rng.range(-0.22, 0.22) * (pulled > 0.1 ? 2 : 1),
-        style: 'side', spec: specs[k % specs.length], back: backs[(k * 7 + (s > 0 ? 1 : 0)) % 3], turned: rng() < 0.4, seed: 100 + k, seg: z > -9 ? 0.034 : z > -15 ? 0.05 : 0.07 });
+        style: 'side', spec: specs[k % specs.length], back: backs[(k * 7 + (s > 0 ? 1 : 0)) % 3], turned: rng() < 0.4, seed: 100 + k, seg: z > -7 ? 0.04 : z > -13 ? 0.055 : 0.085 });
       k++;
     }
   }

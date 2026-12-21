@@ -9,13 +9,14 @@ import { FloatBuf, UintBuf, vnoise } from './util.js';
 // species table: polished colours, bark colours, bark pattern (along freq, around freq, kind 0 furrowed / 1 smooth with marks)
 export const SPECIES = [
   { name: 'cherry', woodA: [0.50, 0.215, 0.095], woodB: [0.27, 0.095, 0.045], barkA: [0.58, 0.40, 0.30], barkB: [0.30, 0.135, 0.105], bp: [150, 20, 1] },
-  { name: 'oak', woodA: [0.47, 0.30, 0.14], woodB: [0.27, 0.16, 0.07], barkA: [0.13, 0.11, 0.09], barkB: [0.40, 0.35, 0.29], bp: [7, 80, 0] },
+  { name: 'oak', woodA: [0.47, 0.30, 0.14], woodB: [0.27, 0.16, 0.07], barkA: [0.13, 0.11, 0.09], barkB: [0.40, 0.35, 0.29], bp: [16, 170, 0] },
   { name: 'birch', woodA: [0.66, 0.50, 0.30], woodB: [0.46, 0.32, 0.17], barkA: [0.10, 0.085, 0.08], barkB: [0.86, 0.84, 0.78], bp: [130, 16, 1] },
-  { name: 'maple', woodA: [0.56, 0.36, 0.19], woodB: [0.36, 0.20, 0.10], barkA: [0.16, 0.14, 0.12], barkB: [0.45, 0.41, 0.36], bp: [9, 70, 0] },
-  { name: 'apple', woodA: [0.45, 0.24, 0.13], woodB: [0.25, 0.115, 0.06], barkA: [0.15, 0.115, 0.095], barkB: [0.42, 0.34, 0.29], bp: [10, 85, 0] },
-  { name: 'willow', woodA: [0.50, 0.37, 0.20], woodB: [0.31, 0.21, 0.10], barkA: [0.14, 0.125, 0.085], barkB: [0.43, 0.40, 0.27], bp: [6, 95, 0] },
-  { name: 'wisteria', woodA: [0.40, 0.25, 0.16], woodB: [0.22, 0.12, 0.075], barkA: [0.17, 0.14, 0.12], barkB: [0.48, 0.42, 0.37], bp: [5, 60, 0] },
+  { name: 'maple', woodA: [0.56, 0.36, 0.19], woodB: [0.36, 0.20, 0.10], barkA: [0.16, 0.14, 0.12], barkB: [0.45, 0.41, 0.36], bp: [18, 160, 0] },
+  { name: 'apple', woodA: [0.45, 0.24, 0.13], woodB: [0.25, 0.115, 0.06], barkA: [0.15, 0.115, 0.095], barkB: [0.42, 0.34, 0.29], bp: [20, 190, 0] },
+  { name: 'willow', woodA: [0.50, 0.37, 0.20], woodB: [0.31, 0.21, 0.10], barkA: [0.14, 0.125, 0.085], barkB: [0.43, 0.40, 0.27], bp: [14, 180, 0] },
+  { name: 'wisteria', woodA: [0.40, 0.25, 0.16], woodB: [0.22, 0.12, 0.075], barkA: [0.17, 0.14, 0.12], barkB: [0.48, 0.42, 0.37], bp: [12, 150, 0] },
   { name: 'beam', woodA: [0.30, 0.19, 0.10], woodB: [0.16, 0.095, 0.05], barkA: [0.13, 0.11, 0.09], barkB: [0.38, 0.33, 0.27], bp: [7, 70, 0] },
+  { name: 'floor', woodA: [0.47, 0.30, 0.14], woodB: [0.27, 0.16, 0.07], barkA: [0.17, 0.125, 0.085], barkB: [0.40, 0.31, 0.21], bp: [9, 110, 0] },
 ];
 export const NS = SPECIES.length;
 const flat = (k) => SPECIES.map((s) => new THREE.Vector3(...s[k]));
@@ -33,12 +34,16 @@ struct WoodOut { vec3 col; float rough; vec3 n; vec3 emis; float coat; };
 vec4 barkPattern(vec3 W, int si, vec4 fib, vec4 lowf){
   vec3 bp = uBarkP[si];
   vec3 q = vec3(W.x * bp.x, W.y * bp.y, W.z * bp.y);
-  float bv = n3(q + 3.1);
+  vec4 bq = n3v(q + 3.1);
+  float bv = 0.5 + (bq.r + bq.g - 1.0) * 0.72;      // two channels: finer steps than one 8-bit lookup
   float bw = n3(q * 0.31 + 9.7);
-  float ridge = 1.0 - abs(2.0 * bv - 1.0);
-  float furrow = smoothstep(0.74, 0.97, ridge);
-  float hF = (1.0 - furrow) * (0.4 + 0.6 * bw);
-  vec3 colF = mix(uBarkA[si], uBarkB[si], clamp(hF * 0.9 + (fib.a - 0.5) * 0.6, 0.0, 1.0)) * mix(0.28, 1.0, 1.0 - furrow);
+  // furrows are thin contour lines of the stretched noise (level kept off 0.5 so distant mips read as plain plates)
+  float fw = 0.016 + 0.024 * bw;
+  float aa = fwidth(bv) * 1.3, w1 = max(fw, aa);
+  float furrow = (1.0 - smoothstep(w1 * 0.2, w1 * 1.5, abs(bv - 0.57))) * clamp(fw * 1.6 / max(aa, 1e-4), 0.2, 1.0);
+  float plate = clamp(0.35 + 0.9 * (bw - 0.3) + (fib.a - 0.5) * 0.7 + (bv - 0.5) * 0.8, 0.0, 1.0);
+  float hF = (1.0 - furrow) * (0.55 + 0.45 * plate);
+  vec3 colF = mix(uBarkA[si] * 1.6, uBarkB[si], plate) * mix(0.5, 1.0, 1.0 - furrow);
   float dash = smoothstep(0.6, 0.69, bv);
   vec3 colS = mix(uBarkB[si], uBarkA[si], dash * 0.9) * (0.8 + 0.4 * lowf.b) * (0.9 + 0.2 * bw);
   float hS = 0.4 + dash * 0.5 + (bw - 0.5) * 0.25;
@@ -93,10 +98,12 @@ WoodOut woodSurface(vec3 P, vec3 G, vec3 W, float life0, float specF, vec3 N, ve
   col *= 1.0 + 0.25 * heal * (1.0 - bark);
 
   // --- awakening: the varnish crazes, cracks open along the grain
-  float cf = n3(vec3(W.x * 3.0, W.y * 120.0, W.z * 120.0) + 11.0);
+  vec4 cq = n3v(vec3(W.x * 3.0, W.y * 120.0, W.z * 120.0) + 11.0);
+  float cf = 0.5 + (cq.r + cq.b - 1.0) * 0.72;
   float cmask = smoothstep(0.42, 0.6, n3(vec3(W.x * 2.0, W.y * 14.0, W.z * 14.0) + 2.0));
   float cw = 0.012 + 0.075 * awake;
-  float crack = (1.0 - smoothstep(cw * 0.35, cw, abs(cf - 0.62))) * cmask * awake * (1.0 - bark * 0.85);
+  float caa = fwidth(cf) * 1.3, cw1 = max(cw, caa);
+  float crack = (1.0 - smoothstep(cw1 * 0.35, cw1 * 1.2, abs(cf - 0.62))) * clamp(cw * 1.6 / max(caa, 1e-4), 0.2, 1.0) * cmask * awake * (1.0 - bark * 0.85);
   col = mix(col, vec3(0.05, 0.032, 0.022), crack * 0.95);
   rough = mix(rough, 0.92, max(awake * 0.65, crack));
   coat *= 1.0 - smoothstep(0.05, 0.75, awake + (fib.a - 0.5) * 0.7);
@@ -121,9 +128,9 @@ WoodOut woodSurface(vec3 P, vec3 G, vec3 W, float life0, float specF, vec3 N, ve
 
   // --- gold light running in the grain; scratches flare as they close
   float gold = goldPulse(P, G);
-  float veins = fib.r * fib.r * 1.7 + late * 0.9 + 0.12;
+  float veins = fib.r * fib.r * fib.r * 3.4 + late * 0.7 + 0.08;
   float closing = scratch * smoothstep(0.3, 0.0, abs(wearPatch + 0.12 - heal * 1.14 - 0.08)) * step(heal, 0.999) * step(0.02, heal);
-  o.emis = vec3(1.0, 0.66, 0.2) * min(gold, 3.0) * (veins * 1.5 + closing * 4.0) * (1.0 - 0.6 * bark)
+  o.emis = vec3(1.0, 0.66, 0.2) * (1.0 - exp(-gold * 0.9)) * (veins * 1.5 + closing * 4.0) * (1.0 - 0.6 * bark)
          + vec3(0.35, 0.8, 0.15) * crack * (0.03 + 0.5 * min(gold, 1.0));
   o.col = col; o.rough = rough; o.coat = coat;
   return o;
@@ -146,6 +153,15 @@ float wBk = smoothstep(1.2, 2.4, wLifeV);
 transformed += objectNormal * ((n3(position * 11.0 + 3.0) - 0.42) * 0.012 + (n3(vec3(aWood.x * 4.0, aWood.y * 60.0, aWood.z * 60.0)) - 0.5) * 0.006) * wBk;
 `;
 
+export function injectWoodFragment(sh, extra = '') {
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vGrain; varying vec3 vWood; varying float vLife; varying float vSpec; varying vec3 vWN;\nvec3 wEmis; float wCoat;\n' + GLSL_WOOD_FRAG)
+    .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
+      { WoodOut wo = woodSurface(vWP, normalize(vGrain), vWood, vLife, vSpec, normal, normalize(vWN), -vViewPosition);
+        diffuseColor.rgb = wo.col; roughnessFactor = wo.rough; normal = wo.n; wEmis = wo.emis; wCoat = wo.coat; ${extra} }`)
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += wEmis;')
+    .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat = wCoat; material.clearcoatRoughness = 0.07;');
+}
 export function makeWoodMaterial() {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.09 });
   m.onBeforeCompile = (sh) => {
@@ -155,13 +171,7 @@ export function makeWoodMaterial() {
       .replace('#include <common>', '#include <common>\n' + VERT_PARS)
       .replace('#include <beginnormal_vertex>', VERT_NORMAL)
       .replace('#include <begin_vertex>', VERT_BEGIN + '\nvWP = transformed; vGrain = aGrain; vWood = aWood; vLife = aLife; vSpec = aSpec; vWN = objectNormal;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vGrain; varying vec3 vWood; varying float vLife; varying float vSpec; varying vec3 vWN;\nvec3 wEmis; float wCoat;\n' + GLSL_WOOD_FRAG)
-      .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
-        { WoodOut wo = woodSurface(vWP, normalize(vGrain), vWood, vLife, vSpec, normal, normalize(vWN), -vViewPosition);
-          diffuseColor.rgb = wo.col; roughnessFactor = wo.rough; normal = wo.n; wEmis = wo.emis; wCoat = wo.coat; }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += wEmis;')
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat = wCoat; material.clearcoatRoughness = 0.07;');
+    injectWoodFragment(sh);
   };
   return m;
 }

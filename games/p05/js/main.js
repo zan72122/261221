@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Post } from './post.js';
 import { createGame } from './game.js';
+import { upgradeNoise } from './shared.js';
 
 const qs = new URLSearchParams(location.search);
 const DEV = { paused: qs.has('paused'), nopost: qs.has('nopost') };
@@ -29,6 +30,7 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
+if (!qs.has('noise8')) upgradeNoise(renderer);
 const game = await createGame({ renderer, scene, camera, canvas, post, qs });
 
 let last = performance.now(), acc = 0, frames = 0, slow = 0, fast = 0;
