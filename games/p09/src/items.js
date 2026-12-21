@@ -20,7 +20,7 @@ const toyMat = (opts = {}) => makeMat({
 function merge(parts) {
   const pos = [], nrm = [], col = [], gl = [], idx = [];
   for (const [g0, c, gloss = 0.3] of parts) {
-    const g = g0.index ? g0 : g0.toNonIndexed();
+    const g = g0;
     const base = pos.length / 3, P = g.attributes.position.array, N = g.attributes.normal.array;
     const cc = new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
     for (let i = 0; i < P.length / 3; i++) { pos.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); nrm.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); col.push(cc.r, cc.g, cc.b); gl.push(gloss); }

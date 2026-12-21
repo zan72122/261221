@@ -199,10 +199,7 @@ export function skinSDF(x, y, z, M = M0) {
   if (bm < d + 0.006) {
     d = smin(d, Math.max(sdLips(x, y, z, M), bm), 0.0036);
     const mp = mouthParams(M);
-    // 口角のくぼみ
-    const cy = mouthLineY(mp.w, mp), cz = mouthZ(mp.w, mp);
-    const cn = sdSphere(ax, y, z, mp.w + 0.0020, cy + 0.0004, cz + 0.0031, 0.0012 + 0.0003 * M.smile);
-    d = smax(d, -cn, 0.0036);
+    // 口角のくぼみは形で彫らない（小さな穴はメッシュと笑顔のモーフで崩れて傷に見える）
     // 「お」の口のなか
     if (M.oh > 0) { const cav = sdEllipsoid(x, y, z, 0, MOUTH.y, mouthZ(0, mp) + 0.001, mp.w * 0.62, mp.open * 1.05 + 1e-4, 0.011); d = smax(d, -cav, 0.0016); }
   }
@@ -229,7 +226,9 @@ export function skinFields(x, y, z, out) {
   const ax = Math.abs(x);
   // くちびる
   const dl = sdLips(x, y, z, M0);
-  out.lips = 1 - sstep(0.0002, 0.0020, dl);
+  // 口角に向かって色をうすくし、端に赤い点が残らないようにする
+  const mw = mouthParams(M0).w;
+  out.lips = (1 - sstep(0.0002, 0.0020, dl)) * (1 - sstep(mw * 0.80, mw * 1.02, ax));
   // ほおの赤み
   const bx = (ax - 0.040) / 0.024, by = (y + 0.027) / 0.019, bz = (z - 0.058) / 0.03;
   out.blush = Math.exp(-(bx * bx + by * by + bz * bz) * 1.1);

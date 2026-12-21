@@ -227,7 +227,8 @@ export class Game {
     G.uSunDir.value.set(0.80 + 0.03 * Math.sin(t * 0.02), 0.48 + 0.02 * Math.sin(t * 0.027), -0.36).normalize();
     // 外は明るいので露出を下げ、窓の中の姫を照らす光を強める
     const outside = this.phase === 'flow' && this.flags.out && !this.flags.back;
-    this.post.exposure = outside ? 0.56 : 1.0;
+    const expT = outside ? (this.flags.crane ? 0.56 : 0.41) : 1.0;
+    this.post.exposure = Math.abs(expT - this.post.exposure) > 0.3 ? expT : damp(this.post.exposure, expT, 0.8, dt);
     G.uKeyCol.value.setRGB(0.62, 0.56, 0.50).multiplyScalar(outside ? 0.9 : 1.0);
     this.updateCamera(dt);
   }

@@ -271,7 +271,7 @@ export async function buildHeadHair({ cap, quality = 1, seed = 5 } = {}) {
   geo.setAttribute('aF', new THREE.Float32BufferAttribute(out.f, 3));
   geo.setIndex(out.idx);
   const tubes = new THREE.Mesh(geo, hairTubeMaterial()); tubes.frustumCulled = false; group.add(tubes);
-  console.log('head hair clumps', ci, 'verts', out.pos.length / 3);
+
   return {
     group, capMesh, tubes,
     update(t, st) { if (st && st.order !== undefined) HEADHAIR.uOrder.value = st.order; if (st && st.frizz !== undefined) HEADHAIR.uFrizz.value = st.frizz; },

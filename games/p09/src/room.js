@@ -62,7 +62,7 @@ function roomMaterial(kind) {
           float m, b; alb = stoneColor(q, m, b); float bump0 = b;
           // 石の段差で法線をゆらす
           vec3 tg = normalize(vec3(d.y, 0.0, -d.x));
-          n = normalize(n + tg * (vnoise2(q * 30.0) - 0.5) * 0.25 + vec3(0.0, 1.0, 0.0) * (vnoise2(q * 30.0 + 7.0) - 0.5) * 0.25);
+          n = normalize(n + tg * (vnoise2(q * 14.0) - 0.5) * 0.08 + vec3(0.0, 1.0, 0.0) * (vnoise2(q * 14.0 + 7.0) - 0.5) * 0.08);
           alb *= mix(0.78, 1.0, bump0);
           alb *= mix(1.0, 0.62, step(${(ROOM.rIn + 0.2).toFixed(2)}, length(d)));   // 塔の外側は日に焼けた落ちついた色
         } else if (uKind < 1.5) {     // 床板

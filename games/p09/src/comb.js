@@ -58,7 +58,7 @@ function combGeometry() {
   // まとめる（aKind: 0 金, 1 桃色の宝石, 2 水色の宝石）
   const pos = [], nrm = [], kind = [], idx = [];
   for (const [g, k] of parts) {
-    const gi = g.index ? g : g.toNonIndexed();
+    const gi = g;
     const base = pos.length / 3;
     const P = gi.attributes.position.array, N = gi.attributes.normal.array;
     for (let i = 0; i < P.length / 3; i++) { pos.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); nrm.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); kind.push(k); }
