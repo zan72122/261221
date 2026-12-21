@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>p01</title>
+<style>
+html,body{margin:0;height:100%;background:#0b0714;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+canvas{display:block;width:100vw;height:100vh;touch-action:none;outline:none;-webkit-tap-highlight-color:transparent}
+#veil{position:fixed;inset:0;background:radial-gradient(circle at 50% 45%,#3a2350 0%,#0b0714 70%);display:flex;align-items:center;justify-content:center;transition:opacity 1.4s ease;pointer-events:none}
+#veil i{display:block;width:14vmin;height:22vmin;border-radius:50% 50% 50% 50% / 62% 62% 38% 38%;background:radial-gradient(circle at 35% 35%,#fff 0%,#ffd6f2 18%,#b98cff 55%,#5a3aa8 100%);box-shadow:0 0 12vmin 2vmin rgba(200,150,255,.55);animation:sw 1.6s ease-in-out infinite;transform-origin:50% -40%}
+@keyframes sw{0%,100%{transform:rotate(-14deg)}50%{transform:rotate(14deg)}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="veil"><i></i></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
