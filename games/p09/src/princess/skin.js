@@ -59,7 +59,7 @@ export function makeSkinMaterial(extra, opt = {}) {
       attribute vec4 aD_smile, aN_smile, aD_oh, aN_oh; uniform vec2 uMS;
       #endif
       uniform float uLidScale;
-      varying vec3 vN, vW, vRest; varying vec4 vMask; varying vec2 vAux;
+      varying vec3 vN, vW, vRest; varying vec4 vMask; varying vec3 vAux;
       void main(){
         vec3 p = position, n = normalize(normal.xyz), r = position;
         #ifdef MORPH
@@ -72,7 +72,7 @@ export function makeSkinMaterial(extra, opt = {}) {
         if (abs(ang) > 1e-5) lidRotate(p, n, ang);
         rigSkin(p, n, r);
         vec4 wp = modelMatrix * vec4(p, 1.0);
-        vW = wp.xyz; vN = normalize(mat3(modelMatrix) * n); vRest = r; vMask = aMask; vAux = aAux.xy;
+        vW = wp.xyz; vN = normalize(mat3(modelMatrix) * n); vRest = r; vMask = aMask; vAux = aAux.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: /* glsl */`
@@ -82,7 +82,7 @@ export function makeSkinMaterial(extra, opt = {}) {
       uniform vec2 uBlink;
       ${''}
       const vec3 EYE_C = vec3(${RIGNUM('x')}, ${RIGNUM('y')}, ${RIGNUM('z')});
-      varying vec3 vN, vW, vRest; varying vec4 vMask; varying vec2 vAux;
+      varying vec3 vN, vW, vRest; varying vec4 vMask; varying vec3 vAux;
       void main(){
         vec3 n = normalize(vN), v = normalize(cameraPosition - vW);
         float lips = vMask.x, blush = vMask.y, warm = vMask.z, thin = vMask.w;
@@ -95,6 +95,10 @@ export function makeSkinMaterial(extra, opt = {}) {
         alb = mix(alb, uSkinDeep, warm * 0.30);
         // 目のまわり（式で描く）: まつ毛の生えぎわ・二重の線・うすい影
         ${EYE_DETAIL}
+        // 生えぎわのうぶ毛（細い金色のすじでぼかす）
+        float hl = vAux.z;
+        float fuzz = vnoise2(vec2(atan(vRest.x, vRest.z + 0.012) * 260.0, vRest.y * 30.0));
+        alb = mix(alb, vec3(0.62, 0.40, 0.17), saturate(hl * (0.35 + 0.75 * fuzz) - 0.08) * 0.75);
         float lipTex = 0.92 + 0.08 * vnoise2(vec2(vRest.x * 900.0, vRest.y * 240.0));
         alb = mix(alb, uLip * lipTex, lips * 0.92);
         float rough = mix(0.50, 0.30, lips), specAmt = mix(0.75, 1.6, lips);

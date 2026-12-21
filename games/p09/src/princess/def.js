@@ -71,3 +71,30 @@ export function browAt(u, out) {
   out[2] = BROW.half[i] + (BROW.half[i + 1] - BROW.half[i]) * t;
   return out;
 }
+
+// 髪の生えぎわ: 頭の中心から見た仰角が、方位ごとのしきい値より上なら髪（戻り値: 度。正が髪の中）
+export const HEADC = [0, 0.020, -0.012];
+const HL = [[0, 32], [30, 27], [45, 17], [56, -10], [65, -12], [72, 16], [100, 18], [118, -30], [140, -58], [180, -62]];
+export function hairRegion(x, y, z) {
+  const dx = x - HEADC[0], dy = y - HEADC[1], dz = z - HEADC[2];
+  const el = Math.atan2(dy, Math.hypot(dx, dz)) / DEG;
+  const az = Math.abs(Math.atan2(dx, dz)) / DEG;
+  let th = HL[HL.length - 1][1];
+  for (let i = 0; i < HL.length - 1; i++) if (az <= HL[i + 1][0]) { const t = (az - HL[i][0]) / (HL[i + 1][0] - HL[i][0]); th = HL[i][1] + (HL[i + 1][1] - HL[i][1]) * t; break; }
+  return el - th;
+}
+// 分け目（姫の左寄り）
+export const PART = { a: [0.017, 0.084, 0.066], b: [0.009, 0.112, -0.030] };
+// 地肌の上での髪の流れの向き（法線 n に直交させる前の向き）
+export function hairFlow(x, y, z, out) {
+  const a = PART.a, b = PART.b;
+  const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2];
+  let t = ((x - a[0]) * bx + (y - a[1]) * by + (z - a[2]) * bz) / (bx * bx + by * by + bz * bz);
+  t = Math.min(Math.max(t, 0), 1);
+  let vx = x - (a[0] + bx * t), vy = y - (a[1] + by * t), vz = z - (a[2] + bz * t);
+  const l = Math.hypot(vx, vy, vz) || 1; vx /= l; vy /= l; vz /= l;
+  const front = Math.min(Math.max((z - 0.0) / 0.06, 0), 1);
+  vx *= 1.0; vy = vy * 0.6 - 0.55; vz = vz * 0.5 - 0.95 * front - 0.15;
+  const m = Math.hypot(vx, vy, vz) || 1; out[0] = vx / m; out[1] = vy / m; out[2] = vz / m;
+  return out;
+}

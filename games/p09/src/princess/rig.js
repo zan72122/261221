@@ -2,6 +2,7 @@
 import { THREE } from '../gl.js';
 import { EYE, LID, PIVOT } from './def.js';
 
+export const HEAD_SCALE = 0.14;
 export const RIG = {
   uMNeck: { value: new THREE.Matrix4() },   // 首の骨（肌の座標 → 肌の座標）
   uMHead: { value: new THREE.Matrix4() },   // 頭の骨（首の回転もふくむ）
@@ -50,6 +51,9 @@ void lidRotate(inout vec3 p, inout vec3 n, float ang){
 // 眉の上げ下げ（肌と眉の毛で同じ式）
 vec3 browShift(vec3 r){ float ax = abs(r.x); float g = exp(-pow((ax - 0.034) / 0.030, 2.0) - pow((r.y - 0.034) / 0.017, 2.0)) * step(0.02, r.z);
   return vec3(0.0, 0.0045 * uBrow * g, 0.0006 * uBrow * g); }
+// 頭を少し大きく（首の付け根を中心に。首のところでなめらかに 1 へもどる）
+const vec3 HS_PIV = vec3(0.0, -0.125, -0.02);
+vec3 headScaleP(vec3 p, vec3 r){ float k = 1.0 + ${HEAD_SCALE.toFixed(3)} * smoothstep(-0.135, -0.065, r.y + 0.3 * (r.z + 0.02)); return HS_PIV + (p - HS_PIV) * k; }
 // 首・頭・上半身
 void rigBody(inout vec3 p, inout vec3 n, vec3 r, float wn, float wh, float wc){
   float br = uBreath * smoothstep(-0.50, -0.31, r.y) * (1.0 - smoothstep(-0.25, -0.17, r.y));
@@ -59,8 +63,8 @@ void rigBody(inout vec3 p, inout vec3 n, vec3 r, float wn, float wh, float wc){
   p = mix(mix(p, pn, wn), ph, wh); n = mix(mix(n, nn, wn), nh, wh);
   p = mix(p, (uMChest * vec4(p, 1.0)).xyz, wc); n = normalize(mix(n, mat3(uMChest) * n, wc));
 }
-void rigSkin(inout vec3 p, inout vec3 n, vec3 r){ rigBody(p, n, r, rigWN(r), rigWH(r), rigWC(r)); }
-void rigHead(inout vec3 p, inout vec3 n){ rigBody(p, n, vec3(0.0, 0.05, 0.0), 1.0, 1.0, 1.0); }
+void rigSkin(inout vec3 p, inout vec3 n, vec3 r){ p = headScaleP(p, r); rigBody(p, n, r, rigWN(r), rigWH(r), rigWC(r)); }
+void rigHead(inout vec3 p, inout vec3 n){ p = headScaleP(p, vec3(0.0, 0.05, 0.0)); rigBody(p, n, vec3(0.0, 0.05, 0.0), 1.0, 1.0, 1.0); }
 `;
 
 // 頭・首・上半身の姿勢から行列を作る
@@ -79,6 +83,8 @@ export function setPose(pose) {
   RIG.uMHead.value.copy(RIG.uMNeck.value).multiply(_m);
   about(RIG.uMChest.value, PIVOT.chest, pose.chestYaw || 0, pose.chestPitch || 0, pose.chestRoll || 0);
 }
+// 頭の拡大（シェーダの headScaleP と同じ）
+export function headScale(v) { const ry = v.y + 0.3 * (v.z + 0.02); let t = (ry + 0.135) / 0.07; t = Math.min(Math.max(t, 0), 1); const k = 1 + HEAD_SCALE * t * t * (3 - 2 * t); return v.set(v.x * k, -0.125 + (v.y + 0.125) * k, -0.02 + (v.z + 0.02) * k); }
 // 肌の座標の点（頭に固定）を、姿勢をかけた肌の座標へ
-export function headPoint(v) { return v.applyMatrix4(RIG.uMHead.value).applyMatrix4(RIG.uMChest.value); }
+export function headPoint(v) { return headScale(v).applyMatrix4(RIG.uMHead.value).applyMatrix4(RIG.uMChest.value); }
 export function chestPoint(v) { return v.applyMatrix4(RIG.uMChest.value); }

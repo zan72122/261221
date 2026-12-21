@@ -3,8 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { meshSDF, projectDelta, sdfNormal } from './mesher.mjs';
 import { writeBin } from './binio.mjs';
-import { skinSDF, skinFields, M0 } from './headsdf.mjs';
-import { EYE, LID, lidUpper, lidLower, lidClose, lidPsi, eyeLocal, DEG, browAt } from '../../src/princess/def.js';
+import { skinSDF, skinFields, M0, sdFaceBase } from './headsdf.mjs';
+import { EYE, LID, lidUpper, lidLower, lidClose, lidPsi, eyeLocal, DEG, browAt, hairRegion, hairFlow } from '../../src/princess/def.js';
 import { sstep, clamp } from './sdf.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -44,6 +44,7 @@ function attrsFor(mesh, hh, morphs) {
     for (let i = 1; i <= 3; i++) { const t = i * 0.018; const d = sdf(x + nx * t, y + ny * t, z + nz * t); wide += clamp((t - d) / t, 0, 1) / 3; }
     aux[v * 4] = Math.round(clamp(1 - occ / wsum, 0, 1) * 255);
     aux[v * 4 + 1] = Math.round(clamp(1 - wide, 0, 1) * 255);
+    aux[v * 4 + 2] = Math.round(sstep(-7, 2, hairRegion(x, y, z)) * 255);
     // まぶたの回転量
     const ax = Math.abs(x);
     eyeLocal(ax, y, z, 1, tq);
@@ -114,5 +115,23 @@ function browGrid() {
 const morphs = [['smile', { ...M0, smile: 1 }], ['oh', { ...M0, oh: 1 }]];
 const meshes = { head: attrsFor(head, h, morphs), bust: attrsFor(bust, hb, []) };
 meshes.head.extra.brow = browGrid();
+// 髪の下地（地肌をおおう層）: 生えぎわでは肌の中へもぐり、上ほどふくらむ
+const capOff = (x, y, z) => { const r = hairRegion(x, y, z); return -0.0022 + 0.0062 * sstep(-1, 9, r) + 0.0060 * sstep(0.04, 0.115, y) + 0.0030 * sstep(0.0, -0.06, z) * sstep(-0.06, 0.02, y); };
+const capSDF = (x, y, z) => sdFaceBase(x, y, z, M0) - capOff(x, y, z);
+const t2 = Date.now();
+const cap = meshSDF(capSDF, { min: [-0.105, -0.10, -0.125], max: [0.105, 0.135, 0.11], h: h * 1.6, keep: (x, y, z) => hairRegion(x, y, z) > -1.5 });
+{
+  const P = cap.position, N = cap.normal, nv = P.length / 3, tan = new Int8Array(nv * 4), aux = new Uint8Array(nv * 4), fl = [0, 0, 0];
+  for (let v = 0; v < nv; v++) {
+    const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2], nx = N[v * 3], ny = N[v * 3 + 1], nz = N[v * 3 + 2];
+    hairFlow(x, y, z, fl);
+    const d = fl[0] * nx + fl[1] * ny + fl[2] * nz; let tx = fl[0] - d * nx, ty = fl[1] - d * ny, tz = fl[2] - d * nz; const tl = Math.hypot(tx, ty, tz) || 1;
+    tan[v * 4] = Math.round(tx / tl * 127); tan[v * 4 + 1] = Math.round(ty / tl * 127); tan[v * 4 + 2] = Math.round(tz / tl * 127);
+    aux[v * 4] = Math.round(clamp(hairRegion(x, y, z) / 12, 0, 1) * 255);
+  }
+  const nrm = new Int16Array(nv * 4); for (let v = 0; v < nv; v++) { nrm[v * 4] = Math.round(N[v * 3] * 32767); nrm[v * 4 + 1] = Math.round(N[v * 3 + 1] * 32767); nrm[v * 4 + 2] = Math.round(N[v * 3 + 2] * 32767); }
+  meshes.cap = { attrs: { position: { array: P, itemSize: 3 }, normal: { array: nrm, itemSize: 4, normalized: true }, aTan: { array: tan, itemSize: 4, normalized: true }, aAux: { array: aux, itemSize: 4, normalized: true } }, index: cap.index, extra: {} };
+  console.log('cap', nv, 'verts', ((Date.now() - t2) / 1000).toFixed(1), 's');
+}
 const size = writeBin(out, meshes);
 console.log('wrote', out, (size / 1e6).toFixed(2), 'MB', ((Date.now() - t0) / 1000).toFixed(1), 's', JSON.stringify(meshes.head.extra.morphScale));

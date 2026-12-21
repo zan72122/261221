@@ -119,7 +119,7 @@ function sdNose(x, y, z) {
 }
 
 // ---------- 顔のもとの形 ----------
-function sdFaceBase(x, y, z, M) {
+export function sdFaceBase(x, y, z, M) {
   const ax = Math.abs(x);
   // 頭の鉢
   let d = sdEllipsoid(x, y, z, 0, 0.030, -0.012, 0.0775, 0.089, 0.0915);
@@ -148,22 +148,23 @@ function sdFaceBase(x, y, z, M) {
 }
 
 // ---------- 首・肩・胸 ----------
-function sdBust(x, y, z) {
+function sdBust(x, y0, z) {
+  const y = y0 - 0.018;   // 首から下を少し上げる（首を短く）
   const ax = Math.abs(x);
   // 首
-  let d = sdCapsule(x, y, z, 0, -0.060, -0.016, 0, -0.215, -0.034, 0.0295, 0.0345);
+  let d = sdCapsule(x, y, z, 0, -0.078, -0.016, 0, -0.215, -0.034, 0.0290, 0.0340);
   // 僧帽筋〜肩
-  const tr = (sx) => sdCapsule(x, y, z, sx * 0.026, -0.172, -0.036, sx * 0.128, -0.218, -0.030, 0.026, 0.030);
+  const tr = (sx) => sdCapsule(x, y, z, sx * 0.026, -0.172, -0.036, sx * 0.117, -0.218, -0.030, 0.024, 0.028);
   d = smin(d, smin(tr(1), tr(-1), 0.03), 0.034);
   // 肩の丸み
-  d = smin(d, sdSphere(ax, y, z, 0.136, -0.236, -0.028, 0.0355), 0.03);
+  d = smin(d, sdSphere(ax, y, z, 0.124, -0.236, -0.028, 0.0330), 0.03);
   // 胸郭
-  d = smin(d, sdEllipsoid(x, y, z, 0, -0.305, -0.018, 0.112, 0.105, 0.070), 0.045);
+  d = smin(d, sdEllipsoid(x, y, z, 0, -0.305, -0.018, 0.102, 0.105, 0.066), 0.045);
   // 胸
-  const bu = (sx) => sdEllipsoid(x, y, z, sx * 0.048, -0.322, 0.038, 0.044, 0.040, 0.036);
+  const bu = (sx) => sdEllipsoid(x, y, z, sx * 0.045, -0.322, 0.034, 0.040, 0.037, 0.033);
   d = smin(d, smin(bu(1), bu(-1), 0.03), 0.03);
   // 鎖骨（ほのかに）
-  const cl = (sx) => sdCapsule(x, y, z, sx * 0.014, -0.2135, 0.0260, sx * 0.118, -0.203, 0.000, 0.0058, 0.0062);
+  const cl = (sx) => sdCapsule(x, y, z, sx * 0.014, -0.2135, 0.0245, sx * 0.108, -0.205, 0.000, 0.0054, 0.0058);
   d = smin(d, smin(cl(1), cl(-1), 0.006), 0.014);
   // のどのくぼみ
   d = smax(d, -sdSphere(x, y, z, 0, -0.213, 0.034, 0.0105), 0.014);
@@ -179,7 +180,7 @@ export function skinSDF(x, y, z, M = M0) {
   const ax = Math.abs(x);
   let d = sdFaceBase(x, y, z, M);
   // 首から下
-  if (y + 0.026 < d + 0.021) d = smin(d, Math.max(sdBust(x, y, z), y + 0.026), 0.020);
+  if (y + 0.008 < d + 0.021) d = smin(d, Math.max(sdBust(x, y, z), y + 0.008), 0.020);
   // 耳
   { const be = sdSphere(ax, y, z, 0.0760, 0.004, -0.018, 0.036); if (be < d + 0.006) d = smin(d, Math.max(sdEar(ax, y, z), be), 0.0055); }
   // 鼻

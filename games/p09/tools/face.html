@@ -29,7 +29,7 @@ const eyes = buildEyes(); root.add(eyes.group);
 if (num('lash', 1)) root.add(buildLashes());
 if (num('brow', 1) && bins.head.extra.brow) root.add(buildBrows(bins.head.extra.brow));
 let hair = null;
-if (num('hair', 0)) { const m = await import('../src/princess/hair.js'); hair = await m.buildHeadHair({ quality: num('hq', 1) }); root.add(hair.group); }
+if (num('hair', 0)) { const m = await import('../src/princess/hair.js'); hair = await m.buildHeadHair({ cap: bins.cap, quality: num('hq', 1) }); root.add(hair.group); }
 const light = qs.get('light') || 'studio';
 if (light === 'studio') {
   G.uSunDir.value.set(-0.50, 0.55, 0.67).normalize(); G.uSunCol.value.setRGB(1.05, 0.98, 0.92);
@@ -52,7 +52,7 @@ function render() {
   setPose({ headYaw: st.yaw, headPitch: st.pitch, headRoll: st.roll });
   eyes.setGaze(st.gx, st.gy);
   G.uTime.value = st.t;
-  if (hair) hair.update(st.t, st);
+  G.uGloss.value = num('gloss', 0.6); if (hair) hair.update(st.t, { order: num('order', 0.8), frizz: num('frizz', 0) });
   views.forEach((name, i) => {
     const [a, b] = VIEW[name] || VIEW.front;
     cam.position.set(center.x + Math.sin(a) * Math.cos(b) * dist, center.y + Math.sin(b) * dist, center.z + Math.cos(a) * Math.cos(b) * dist);
