@@ -209,32 +209,20 @@ function bodiceParts(x, y, z) {
 }
 export function bodice(x, y, z) {
   const p = bodiceParts(x, y, z);
-  let d = smin(p.cloth, p.pipe, 0.15);
-  d = Math.min(d, p.sash); d = smin(d, p.bow, 0.25); d = Math.min(d, p.btn);
+  let d = Math.min(p.cloth, p.sash); d = smin(d, p.bow, 0.25);
   return smax(d, -47.8 - y, 0.3);
 }
 export function bodiceShade(x, y, z) {
-  const p = bodiceParts(x, y, z), ax = Math.abs(x);
-  if (p.btn < 0.08) return { c: [...C_PEARL], gloss: 0.95, metal: 0.0, mat: 2 };
-  if (p.bow < Math.min(p.cloth, p.sash) + 0.12 || p.sash < p.cloth + 0.1) {
-    const c = [...C_SATIN]; mixc(c, [0.90, 0.66, 0.30], 0.35 * sstep(0.6, 1.9, Math.abs(y + 43.4)));
-    return { c, gloss: 0.72, metal: 0.45, mat: 1 };
-  }
-  if (p.pipe < p.cloth + 0.1 || Math.abs(p.dC) < 0.42) return { c: [...C_GOLD], gloss: 0.8, metal: 0.8, mat: 1 };
-  const c = [...C_VIOLET]; let gloss = 0.4, metal = 0;
-  // 前中心の飾り布と金の筋
-  if (z > -1) {
-    const pw = mix(2.1, 3.7, sat((y + 41.4) / 18.2));
-    if (ax < pw - 0.16) mixc(c, C_PANEL, 1);
-    else if (ax < pw + 0.16) { mixc(c, C_GOLD, 1); gloss = 0.8; metal = 0.8; }
-  }
-  return { c, gloss, metal, mat: metal > 0 ? 1 : 0 };
+  // 柄（飾り布・金の筋・帯）は実行時のシェーダーが基準位置から描く。ここは蝶結びの印だけ
+  const p = bodiceParts(x, y, z);
+  if (p.bow < Math.min(p.cloth, p.sash) + 0.12) return { c: [...C_SATIN], gloss: 0.72, metal: 0.45, mat: 1 };
+  return { c: [...C_VIOLET], gloss: 0.4, metal: 0, mat: 0 };
 }
 export function bodiceWeights(x, y, z) {
   const w = [];
   const a = sstep(-39.0, -33.2, y), b = sstep(-45.6, -39.4, y), c = sstep(-50.5, -46.0, y);
   let ch = a, s2 = (1 - a) * b, s1 = (1 - a) * (1 - b) * c, pv = (1 - a) * (1 - b) * (1 - c);
-  const br = z > 0 ? 0.75 * gauss(Math.hypot(x * 0.8, y + 27.5, (z - 4.0) * 0.6), 6.5) * ch : 0;
+  const br = z > 0 ? 0.8 * gauss(Math.hypot(x * 0.8, y + 30.0, (z - 4.0) * 0.6), 5.0) * ch : 0;
   push(w, 'chest', ch - br); push(w, 'breath', br); push(w, 'spine2', s2); push(w, 'spine1', s1); push(w, 'pelvis', pv);
   return w;
 }
@@ -331,3 +319,30 @@ export function legWeights(x, y, z) {
 }
 
 export const LEN = { upper: L_UP, fore: L_FO, thigh: L_TH, shin: L_SH, hand: HS };
+
+// ============================================================ 小物の位置（実行時に立体で足す）
+export const BUTTONS = BTN;
+// 襟ぐりの縁の線（閉じた折れ線, 頭座標）
+export function necklinePath() {
+  const off = 0.5, yF = -23.2, yB = -20.0, y0 = -24.5, z0 = -3.0;
+  const xsAt = (y) => 6.0 + 0.05 * (y + 23.2);
+  const bis = (f, lo, hi) => { for (let i = 0; i < 32; i++) { const m = (lo + hi) / 2; if (f(m) > 0) hi = m; else lo = m; } return (lo + hi) / 2; };
+  const zF = (x, y) => bis((z) => torsoCore(x, y, z) - off, z0, 16);
+  const zB = (x, y) => -bis((z) => torsoCore(x, y, -z) - off, -z0, 18);
+  const pts = [];
+  const xf = xsAt(yF), xb = xsAt(yB), n = 14;
+  for (let i = 0; i <= n; i++) { const x = -xf + 2 * xf * i / n; pts.push([x, yF, zF(x, yF)]); }
+  const side = [];
+  for (let a = 3; a <= 177; a += 3.5) {
+    const ph = a * Math.PI / 180, sy = Math.sin(ph), cz = Math.cos(ph);
+    let y = y0, x = xsAt(y), rho = 0;
+    for (let it = 0; it < 3; it++) { rho = bis((r) => torsoCore(x, y0 + r * sy, z0 + r * cz) - off, 0, 16); y = y0 + rho * sy; x = xsAt(y); }
+    const z = z0 + rho * cz;
+    const yN = mix(yB, yF, sstep(-5.0, -1.5, z));
+    if (y > yN + 0.35) side.push([x, y, z]);
+  }
+  for (const p of side) pts.push(p);
+  for (let i = 0; i <= n; i++) { const x = xb - 2 * xb * i / n; pts.push([x, yB, zB(x, yB)]); }
+  for (let i = side.length - 1; i >= 0; i--) pts.push([-side[i][0], side[i][1], side[i][2]]);
+  return pts;
+}

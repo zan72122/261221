@@ -77,21 +77,21 @@ function addMesh(name, m0, sdf, shade, weights, opt = {}) {
 // ---------------- 腕と手
 console.log('arm...');
 {
-  const WR = B.LEN.upper + B.LEN.fore, HF = 0.2 * Q, HC = 0.3 * Q;
+  const WR = B.LEN.upper + B.LEN.fore, HF = 0.23 * Q, HC = 0.4 * Q;
   const ta = (x, y, z) => B.armLocal(x, y, z)[0];
   const fine = mesh(B.arm, { min: [32.5, -64.0, -8.6], max: [50.5, -43.5, 6.2], h: HF }, (x, y, z) => ta(x, y, z) > WR - 1.5);
   const coarse = mesh(B.arm, { min: [7.5, -56.5, -8.2], max: [44.5, -16.0, 1.8], h: HC }, (x, y, z) => { const t = ta(x, y, z); return t > 2.0 && t < WR - 1.5 + HC * 1.3; });
   addMesh('arm', concat(fine, coarse), B.arm, B.armShade, B.armWeights, { mirror: true, skin: true });
 }
 console.log('sleeve...');
-addMesh('sleeve', mesh(B.sleeve, { min: [5.0, -33.0, -10.4], max: [23.0, -13.4, 3.8], h: 0.3 * Q }), B.sleeve, B.sleeveShade, B.sleeveWeights, { mirror: true });
+addMesh('sleeve', mesh(B.sleeve, { min: [5.0, -33.0, -10.4], max: [23.0, -13.4, 3.8], h: 0.42 * Q }), B.sleeve, B.sleeveShade, B.sleeveWeights, { mirror: true });
 console.log('bodice...');
-addMesh('bodice', mesh(B.bodice, { min: [-15.8, -48.8, -12.6], max: [15.8, -13.0, 6.6], h: 0.36 * Q }), B.bodice, B.bodiceShade, B.bodiceWeights, {});
+addMesh('bodice', mesh(B.bodice, { min: [-15.8, -48.8, -12.6], max: [15.8, -13.0, 6.6], h: 0.46 * Q }), B.bodice, B.bodiceShade, B.bodiceWeights, {});
 console.log('bloomers...');
-addMesh('bloomers', mesh(B.bloomers, { min: [-19.5, -67.5, -11.8], max: [19.5, -45.2, 7.8], h: 0.6 * Q }), B.bloomers, B.bloomersShade, B.bloomersWeights, {});
+addMesh('bloomers', mesh(B.bloomers, { min: [-19.5, -67.5, -11.8], max: [19.5, -45.2, 7.8], h: 0.8 * Q }), B.bloomers, B.bloomersShade, B.bloomersWeights, {});
 console.log('leg...');
 {
-  const HF = 0.28 * Q, HC = 0.55 * Q, yF = B.J.ankle[1] + 4.5;
+  const HF = 0.33 * Q, HC = 0.75 * Q, yF = B.J.ankle[1] + 4.5;
   const fine = mesh(B.leg, { min: [0.2, -122.8, -8.4], max: [12.2, yF + 1.5, 13.0], h: HF }, (x, y, z) => y < yF);
   const coarse = mesh(B.leg, { min: [-1.8, yF - 2, -9.4], max: [14.2, -60.0, 6.4], h: HC }, (x, y, z) => y < B.J.hip[1] - 7.5 && y > yF - HC * 1.3);
   addMesh('leg', concat(fine, coarse), B.leg, B.legShade, B.legWeights, { mirror: true });
@@ -108,6 +108,7 @@ out.params = {
   fingers: fr.map((f) => ({ name: f.name, joints: f.joints.map(toRoot), axis: f.axis, dir: f.dir })),
   skirt: { y: (B.SKIRT_Y + B.ROOT_OFF[1]) / 100, c: toRoot(B.SKIRT_C), ring: B.skirtRing(64).map((v) => v / 100) },
   bowKnot: toRoot([0, -43.1, -10.4]),
+  buttons: B.BUTTONS.map(toRoot), neckline: B.necklinePath().map(toRoot),
 };
 const json = Buffer.from(JSON.stringify(out)); const jpad = (4 - (json.length % 4)) % 4;
 const head = Buffer.alloc(8); head.write('P02B', 0); head.writeUInt32LE(json.length + jpad, 4);

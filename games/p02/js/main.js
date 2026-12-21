@@ -98,6 +98,7 @@ function resize() {
 
 const _v = new THREE.Vector3();
 function tick(dt) {
+  G.rawDt = dt; dt *= (G.timeScale === undefined ? 1 : G.timeScale);   // 頂点のスローモーション
   G.dt = dt; G.time += dt; G.frame++;
   G.tod = (G.tod + dt / G.dayLength) % 1;
   atmo.update(G.tod, G.time);

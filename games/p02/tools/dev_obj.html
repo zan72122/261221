@@ -1,0 +1,42 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#888;overflow:hidden}canvas{display:block}</style></head><body><canvas id="c"></canvas>
+<script type="module">
+// 部品の確認用: ?mod=sled|princess &views=front,q,side,back &zoom=1 &tod=0.1 &cy= &args=...
+// モジュールの devCreate(G, scene, Q) -> { obj, center:[x,y,z], dist, update(dt) } を呼ぶ
+import { THREE, G, atmo } from '../js/core.js';
+const Q = new URLSearchParams(location.search);
+const canvas = document.getElementById('c');
+const r = new THREE.WebGLRenderer({ canvas, antialias: true }); r.setPixelRatio(1); r.setSize(innerWidth, innerHeight, false);
+r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9fb6d8);
+G.renderer = r; G.scene = scene;
+atmo.update(parseFloat(Q.get('tod') || '0.1'), 0); atmo.u.uFogParams.value.set(0, 0, 0.6, 0);
+const sun = new THREE.DirectionalLight(0xffffff, 1); sun.color.copy(atmo.u.uSunCol.value); sun.position.copy(atmo.u.uSunDir.value).multiplyScalar(6).add(new THREE.Vector3(0, 1, 0)); sun.target.position.set(0, 1, 0);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); const sc = sun.shadow.camera; sc.left = -2; sc.right = 2; sc.top = 2; sc.bottom = -2; sc.near = 0.5; sc.far = 20; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.012;
+scene.add(sun); scene.add(sun.target);
+const hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1); hemi.color.copy(atmo.u.uAmbSky.value); hemi.groundColor.copy(atmo.u.uAmbGround.value); scene.add(hemi);
+// 簡易の環境マップ（空の色）
+{ const pm = new THREE.PMREMGenerator(r); const es = new THREE.Scene(); es.background = new THREE.Color().copy(atmo.u.uSkyHorizon.value).lerp(atmo.u.uSkyZenith.value, 0.5); scene.environment = pm.fromScene(es).texture; scene.environmentIntensity = 0.6; }
+const cam = new THREE.PerspectiveCamera(26, 1, 0.05, 80);
+const fill = new THREE.DirectionalLight(0xffffff, atmo.fill); cam.add(fill); fill.position.set(-0.6, 0.5, 1); scene.add(cam);
+G.camera = cam;
+const mod = await import('../js/' + (Q.get('mod') || 'sled') + '.js');
+const dev = await mod.devCreate(G, scene, Q);
+window.__dev = dev;
+const views = { front: [0, 0.08, 1], q: [0.62, 0.12, 0.78], side: [1, 0.05, 0.02], back: [-0.5, 0.2, -0.85], hi: [0.4, 0.6, 0.7], low: [0.35, -0.3, 0.9], q2: [-0.62, 0.1, 0.78] };
+const list = (Q.get('views') || 'front,q,side').split(',');
+const zoom = parseFloat(Q.get('zoom') || '1');
+function render() {
+  const W = innerWidth, H = innerHeight, n = list.length, w = Math.floor(W / n);
+  const c = dev.center || [0, 0, 0]; const cy = Q.has('cy') ? parseFloat(Q.get('cy')) : c[1];
+  r.setScissorTest(true);
+  list.forEach((name, i) => {
+    const d = new THREE.Vector3(...views[name]).normalize();
+    cam.aspect = w / H; cam.updateProjectionMatrix();
+    cam.position.set(c[0], cy, c[2]).addScaledVector(d, (dev.dist || 2) / zoom); cam.lookAt(c[0], cy, c[2]); cam.updateMatrixWorld();
+    r.setViewport(i * w, 0, w, H); r.setScissor(i * w, 0, w, H); r.render(scene, cam);
+  });
+}
+function step(sec) { let n = Math.max(1, Math.round((sec || 0) * 60)); while (n--) { G.time += 1 / 60; G.dt = 1 / 60; atmo.u.uTime.value = G.time; if (dev.update) dev.update(1 / 60); } }
+window.__p02 = { G, THREE, ready: true, step, frame(sec) { if (sec > 0 || dev.update) step(sec); render(); }, render };
+step(0); render();
+</script></body></html>

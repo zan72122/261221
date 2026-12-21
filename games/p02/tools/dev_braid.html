@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>&#8203;</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{display:block;width:100%;height:100%;touch-action:none}</style></head>
+<body><canvas id="game"></canvas>
+<script type="module">
+// braid.js の開発ページ。?demo=draw|braid|ready|load|tail|close|valley|thin|loop|free  ?stroke=wave|loop|low|short|back|high|near  ?tod=  ?noenv ?nofx ?still ?q=品質 ?r=半径 ?cam=px,py,pz,tx,ty,tz,fov
+import { THREE, G, atmo, LAYOUT, surf, patchStd, clamp } from '../js/core.js';
+import { createPost } from '../js/post.js';
+import { createBraidStrand, createCourse } from '../js/braid.js';
+const Q = new URLSearchParams(location.search);
+if (Q.has('tod')) G.tod = parseFloat(Q.get('tod'));
+if (Q.has('q')) G.quality = parseFloat(Q.get('q'));
+G.dayLength = Q.has('day') ? parseFloat(Q.get('day')) : 1e9;
+const demo = Q.get('demo') || 'free';
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: true });
+renderer.toneMapping = THREE.NoToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+G.renderer = renderer; G.canvas = canvas;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(LAYOUT.buildCam.fov, 4 / 3, 0.08, 4000);
+camera.position.copy(LAYOUT.buildCam.pos); camera.lookAt(LAYOUT.buildCam.target);
+scene.add(camera); G.scene = scene; G.camera = camera;
+const sun = new THREE.DirectionalLight(0xffffff, 1); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.012; sun.shadow.radius = 3.5;
+{ const sc = sun.shadow.camera; sc.left = -3.2; sc.right = 3.2; sc.top = 3.2; sc.bottom = -3.2; sc.near = 0.5; sc.far = 30; }
+scene.add(sun); scene.add(sun.target);
+const hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1); scene.add(hemi);
+const fill = new THREE.DirectionalLight(0xffffff, 0.2); camera.add(fill); fill.position.set(-0.6, 0.5, 1.0); camera.add(fill.target); fill.target.position.set(0, 0, -3);
+G.sun = sun; G.hemi = hemi; G.fillLight = fill; G.shadowFocus = new THREE.Vector3(0, 1, 0);
+atmo.update(G.tod, 0);
+G.post = createPost(G);
+
+// 環境（読めなければ空と仮アンカーで代用）
+let envErr = null;
+if (!Q.has('noenv')) {
+  try { const { createEnv } = await import('../js/env.js'); G.mods.env = createEnv(G); } catch (e) { envErr = String(e && e.message || e); console.log('[env fallback]', envErr); G.mods.env = null; }
+}
+if (!G.mods.env) {
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(3000, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, uniforms: { ...atmo.u },
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: `uniform vec3 uSkyZenith, uSkyHorizon, uSkySunDir, uSkyMoonDir, uSunCol, uFogCol; varying vec3 vDir;
+      void main(){ vec3 d = normalize(vDir); float h = pow(1.0-max(d.y,0.0), 2.5);
+        vec3 c = mix(uSkyZenith, uSkyHorizon, h); if (d.y < 0.0) c = mix(uSkyHorizon, uFogCol, clamp(-d.y*6.0, 0.0, 1.0));
+        float s = max(dot(d,uSkySunDir),0.0); c += uSunCol*(0.25*pow(s, 24.0) + 6.0*smoothstep(0.9993, 0.9997, s));
+        float m = max(dot(d,uSkyMoonDir),0.0); c += vec3(0.8,0.9,1.2)*3.0*smoothstep(0.9993, 0.9996, m);
+        gl_FragColor = vec4(c, 1.0); }`,
+  }));
+  sky.frustumCulled = false; sky.renderOrder = -10; sky.onBeforeRender = (r, s, cam) => { cam.getWorldPosition(sky.position); sky.updateMatrixWorld(); };
+  scene.add(sky);
+  const cloud = new THREE.Mesh(new THREE.CircleGeometry(2500, 48), patchStd(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 })));
+  cloud.rotation.x = -Math.PI / 2; cloud.position.y = LAYOUT.cloudTop; scene.add(cloud);
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 12, 32), patchStd(new THREE.MeshStandardMaterial({ color: 0xb9a48f, roughness: 0.9 })));
+  tower.position.set(LAYOUT.terraceCenter.x, -6.02, LAYOUT.terraceCenter.z); tower.receiveShadow = true; scene.add(tower);
+  const uR = surf.uMax - surf.uMin;
+  const anchors = [[0.2, -1.5], [0.4, 2.5], [0.58, -3.0], [0.78, 3.5], [0.95, 0.5]].map(([k, y], id) => {
+    const u = surf.uMin + uR * k;
+    const pos = surf.point(u, y); const dir = surf.n.clone();
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.2, 5, 14), patchStd(new THREE.MeshStandardMaterial({ color: 0x6e4d42, roughness: 0.9 })));
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); m.position.copy(pos).addScaledVector(dir, -2.0); scene.add(m);
+    return { id, u, y, pos, radius: 1.8, kind: 'branch', dir, r: 0.165 };
+  });
+  const rampTop = LAYOUT.ramp.clone(), rd = LAYOUT.rampDir, hl = Math.hypot(rd.x, rd.z);
+  const hookPos = new THREE.Vector3(rampTop.x - rd.x / hl * 0.05 - rd.z / hl * 0.44, 0.62, rampTop.z - rd.z / hl * 0.05 + rd.x / hl * 0.44);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.9, 10), patchStd(new THREE.MeshStandardMaterial({ color: 0xffd070, roughness: 0.3, metalness: 1 })));
+  post.position.set(hookPos.x, 0.45, hookPos.z); scene.add(post);
+  G.mods.env = { fallback: true, anchors, hookPos, update() {}, shake(id, s) { G.debug.shakes = (G.debug.shakes || 0) + 1; }, punch() {}, cloudY() { return LAYOUT.cloudTop; } };
+}
+if (!Q.has('nofx')) { try { const { createFx } = await import('../js/fx.js'); G.mods.fx = createFx(G); } catch (e) { console.log('[fx fallback]', String(e && e.message || e)); } }
+// 姫とそりの身代わり
+const pearl = patchStd(new THREE.MeshPhysicalMaterial({ color: 0xfff4ee, roughness: 0.25, clearcoat: 1 }));
+const sled = new THREE.Group(); scene.add(sled); sled.visible = false;
+{ const b = new THREE.Mesh(new THREE.SphereGeometry(0.34, 20, 14), pearl); b.scale.set(1.25, 0.42, 0.8); b.position.y = 0.16; b.castShadow = true; sled.add(b);
+  const p = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.5, 6, 14), patchStd(new THREE.MeshStandardMaterial({ color: 0xf0a8c4, roughness: 0.6 }))); p.position.y = 0.62; p.castShadow = true; sled.add(p);
+  const h = new THREE.Mesh(new THREE.SphereGeometry(0.115, 18, 12), patchStd(new THREE.MeshStandardMaterial({ color: 0xf6d2c0, roughness: 0.5 }))); h.position.y = 1.08; sled.add(h); }
+if (!Q.has('nodummy')) {
+  const dummy = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1.0, 8, 16), patchStd(new THREE.MeshStandardMaterial({ color: 0xf0b8c8, roughness: 0.6 })));
+  dummy.position.set(0, 0.7, 0); dummy.castShadow = true; scene.add(dummy);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 24, 16), patchStd(new THREE.MeshStandardMaterial({ color: 0xf6d2c0, roughness: 0.5 })));
+  head.position.set(0, 1.33, 0); scene.add(head);
+}
+
+const course = createCourse(G, Q.has('r') ? { radius: parseFloat(Q.get('r')) } : {}); G.mods.course = course;
+let thin = null;
+function resize() {
+  const w = innerWidth, h = innerHeight, pr = Q.has('pr') ? parseFloat(Q.get('pr')) : 1;
+  G.w = w; G.h = h; G.pr = pr; renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix(); G.post.setSize(w, h, pr);
+}
+resize(); addEventListener('resize', resize);
+const hooks = [];
+function tick(dt) {
+  G.dt = dt; G.time += dt; G.frame++;
+  G.tod = (G.tod + dt / G.dayLength) % 1;
+  atmo.update(G.tod, G.time);
+  const u = atmo.u;
+  sun.color.copy(u.uSunCol.value); sun.target.position.copy(G.shadowFocus); sun.position.copy(G.shadowFocus).addScaledVector(u.uSunDir.value, 12);
+  hemi.color.copy(u.uAmbSky.value); hemi.groundColor.copy(u.uAmbGround.value);
+  fill.color.copy(u.uAmbSky.value).lerp(u.uSunCol.value, 0.25); fill.intensity = atmo.fill;
+  for (const h of hooks) h(dt);
+  course.update(dt);
+  if (thin) thin.tick(dt);
+  if (G.mods.env) G.mods.env.update(dt);
+  if (G.mods.fx) G.mods.fx.update(dt);
+}
+function render() { G.post.params.exposure = atmo.exposure; G.post.render(scene, camera); }
+const cam = (px, py, pz, tx, ty, tz, fov) => { camera.position.set(px, py, pz); camera.lookAt(tx, ty, tz); if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); } };
+const step = (sec, h = 1 / 60) => { let n = Math.max(1, Math.round(sec / h)); while (n--) tick(h); };
+
+// ---------------------------------------------------------------- 台本
+const U0 = surf.uMin, U1 = surf.uMax, UW = U1 - U0;
+const strokes = {
+  wave: () => { const p = []; for (let u = U0 + 6; u <= U1 - 0.5; u += 0.3) p.push([u, 0.2 + 2.9 * Math.sin(2 * Math.PI * (u - U0 - 13.5) / 17)]); return p; },
+  loop: () => { const p = [], uc = U0 + UW * 0.5; for (let u = U0 + 7; u < uc - 2.5; u += 0.3) p.push([u, 4 - 0.36 * (u - U0 - 7)]);
+    const y0 = p[p.length - 1][1];
+    for (let a = -Math.PI / 2; a < Math.PI * 1.5; a += 0.1) p.push([uc + 2.5 * Math.cos(a) - 2.5 * (1 - (a + Math.PI / 2) / (Math.PI * 2)), y0 + 2.5 + 2.5 * Math.sin(a)]);
+    for (let u = uc + 0.3; u < U1 - 3; u += 0.3) p.push([u, y0 + 0.16 * (u - uc)]); return p; },
+  low: () => { const p = []; for (let u = U0 + 5; u <= U1 - 6; u += 0.3) p.push([u, -5.2 + 1.2 * Math.sin(u * 0.4) + 0.02 * u]); return p; },
+  high: () => { const p = []; for (let u = U0 + 1; u <= U1 - 10; u += 0.3) p.push([u, 12.5 - 0.25 * (u - U0) + 1.0 * Math.sin(u * 0.5)]); return p; },
+  near: () => { const p = []; for (let y = 9; y >= -2; y -= 0.3) p.push([U0 + 0.5 + 0.2 * (9 - y), y]); for (let u = U0 + 2.8; u <= U0 + 20; u += 0.3) p.push([u, -2 + 0.5 * Math.sin(u)]); return p; },
+  short: () => { const p = []; for (let u = U0 + 11; u <= U0 + 19; u += 0.3) p.push([u, 3 - 0.3 * (u - U0 - 11)]); return p; },
+  back: () => { const p = []; for (let u = U1 - 6; u >= U0 + 11; u -= 0.3) p.push([u, 2 + 2 * Math.sin(u * 0.3)]); return p; },
+};
+function drawStroke(pts, frac = 1, speed = 22) {                 // speed: 指の速さ(m/s)
+  course.beginStroke(pts[0][0], pts[0][1]);
+  const n = Math.max(2, Math.round(pts.length * frac));
+  let acc = 0;
+  for (let i = 1; i < n; i++) {
+    course.addStrokePoint(pts[i][0], pts[i][1]);
+    acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) / speed;
+    while (acc > 1 / 60) { tick(1 / 60); acc -= 1 / 60; }
+  }
+}
+const _s = {};
+function sledAt(s) { const o = course.sample(s, _s); sled.visible = true; sled.position.copy(o.pos).addScaledVector(o.up, o.top);
+  const m = new THREE.Matrix4().makeBasis(o.tan.clone(), o.up.clone(), new THREE.Vector3().crossVectors(o.tan, o.up)); sled.quaternion.setFromRotationMatrix(m); return o; }
+function ride(s0, s1, v) { let s = s0; while (s < s1) { course.setLoad(s, 400, v); tick(1 / 60); s += v / 60; sledAt(s); } return s; }
+// ゲームと同じ進み方（重力で加速、最低 3.2m/s）。log に {s, v, dip, y} を残す
+function rideG(s0, s1, v0 = 2.6, log = null) {
+  let s = s0, v = v0; const o = {};
+  while (s < s1) {
+    for (let i = 0; i < 2; i++) { course.sample(s, o); v += (-9.8 * o.tan.y - (0.05 + 0.55 * (o.sag || 0)) * v * 0.35) / 120; v = clamp(v, 3.2, 17); s += v / 120; }
+    if (s >= s1) break;
+    course.setLoad(s, 420, v); tick(1 / 60); sledAt(s);
+    if (log) { course.sample(s, o); log.push({ s: +s.toFixed(2), v: +v.toFixed(2), dip: +o.dip.toFixed(3), y: +o.pos.y.toFixed(2), vy: +o.vel.y.toFixed(2) }); }
+  }
+  return { s, v };
+}
+const D = {
+  free() {},
+  draw(st = 'wave') { drawStroke(strokes[st](), 0.62); step(0.05); },
+  braid(st = 'wave') { drawStroke(strokes[st]()); course.endStroke(); step(1.55); },
+  ready(st = 'wave') { drawStroke(strokes[st]()); course.endStroke(); step(6.5);
+    course.addRibbon(course.length * 0.33); step(0.8); course.addRibbon(course.length * 0.52); step(1.6); },
+  load(st = 'wave') { D.ready(st); const sMid = course.length * 0.62; ride(sMid - 18, sMid, 7.5);
+    const o = course.sample(sMid, {}); cam(o.pos.x + 7, o.pos.y + 2.2, o.pos.z + 9, o.pos.x - 1.5, o.pos.y - 0.2, o.pos.z, 36); },
+  tail(st = 'wave') { D.ready(st); const L = course.length; ride(L - 16, L - 0.05, 8); course.setLoad(null); sled.visible = false; step(0.22);
+    const o = course.sample(L - 2, {}); cam(o.pos.x + 6, o.pos.y + 1.5, o.pos.z + 10, o.pos.x - 0.5, o.pos.y + 0.6, o.pos.z, 34); },
+  close(st = 'wave') { D.ready(st); const o = course.sample(course.length * 0.45, {});
+    const n = new THREE.Vector3(); n.copy(surf.n); cam(o.pos.x + n.x * 1.5 + 0.35, o.pos.y + 0.35, o.pos.z + n.z * 1.5, o.pos.x, o.pos.y, o.pos.z, 34); },
+  loop() { D.ready('loop'); },
+  // 発進の谷: 横から。そりが谷底を通る瞬間
+  valley(st = 'wave') { D.ready(st); const V = course.valley; rideG(0.01, V.s + (Q.has('vs') ? parseFloat(Q.get('vs')) : 0.3));
+    const a = LAYOUT.ramp, b = course.sample(course.swoopLen, {}).pos, mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+    cam(mx + 0.9 * 25, 0.5, mz + 0.42 * 25, mx, -3.6, mz, 40); },
+  thin() {
+    const N = 26, st = createBraidStrand(G, { maxNodes: 32, spacing: 0.045, radius: 0.03, hairs: 60, flyaways: 220, flyNear: 0, seed: 3 });
+    scene.add(st.group); st.params.gradLen = 1.1; st.params.endTaper = 0.12; st.params.endStagger = 0.06; st.params.flyLen = 0.03;
+    const base = new THREE.Vector3(0.62, 1.42, 0.9);
+    thin = { st, tick(dt) {
+      for (let i = 0; i < N; i++) { const t = i / (N - 1), sw = Math.sin(G.time * 1.3 + t * 2.2) * 0.05 * t;
+        st.nodes[i * 3] = base.x + sw + 0.1 * Math.sin(t * 3.0); st.nodes[i * 3 + 1] = base.y - t * 1.1 + 0.03 * Math.cos(t * 5); st.nodes[i * 3 + 2] = base.z + 0.08 * Math.sin(t * 4 + G.time);
+        st.ups[i * 3] = 0.15; st.ups[i * 3 + 1] = 0; st.ups[i * 3 + 2] = 1; }
+      st.count = N; st.grow = N; st.weave = N + 40; st.commit(dt); st.update(dt, camera); } };
+    step(1.0); cam(0.62, 1.0, 2.0, 0.66, 0.92, 0.9, 30);
+  },
+};
+window.__p02 = {
+  G, THREE, atmo, surf, LAYOUT, hooks, course, cam, sled, sledAt, ride, rideG, drawStroke, strokes, D, envErr,
+  step, render, frame(sec = 0) { if (sec > 0) step(sec); render(); },
+  tris() { renderer.info.autoReset = false; renderer.info.reset(); render(); const t = renderer.info.render.triangles, c = renderer.info.render.calls; renderer.info.autoReset = true; return { tris: t, calls: c, braid: course.stats(), thin: thin ? thin.st.stats() : null }; },
+};
+window.__course = course; window.__strand = course.strand;
+tick(1 / 60);
+try { (D[demo] || D.free)(Q.get('stroke') || undefined); } catch (e) { console.error(e); window.__p02err = String(e && e.stack || e); }
+if (thin) window.__strand = thin.st;
+if (Q.has('cam')) { const c = Q.get('cam').split(',').map(Number); if (c.length >= 6) cam(...c); }
+tick(1 / 60);   // カメラを決めた後に1コマ進めて LOD を合わせる
+
+// 指でなぞる（確認用）
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(); let down = false, moved = 0, p0 = null;
+const hit = (e) => { ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera); return surf.fromRay(ray.ray.origin, ray.ray.direction); };
+canvas.addEventListener('pointerdown', (e) => { down = true; moved = 0; p0 = [e.clientX, e.clientY]; const h = hit(e); const pk = course.pick(ray.ray.origin, ray.ray.direction); if (pk && course.state === 'ready') { down = false; course.addRibbon(pk.s); return; } course.beginStroke(h.u, h.y); });
+canvas.addEventListener('pointermove', (e) => { if (!down) return; moved += Math.hypot(e.clientX - p0[0], e.clientY - p0[1]); p0 = [e.clientX, e.clientY]; const h = hit(e); course.addStrokePoint(h.u, h.y); });
+addEventListener('pointerup', () => { if (!down) return; down = false; course.endStroke(); });
+
+if (!Q.has('still')) { let last = performance.now(); (function loop(now) { requestAnimationFrame(loop); const dt = clamp((now - last) / 1000, 1 / 240, 1 / 20); last = now; tick(dt); render(); })(last); }
+else render();
+window.__p02.ready = true;
+</script></body></html>

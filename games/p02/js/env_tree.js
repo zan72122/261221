@@ -105,7 +105,7 @@ export function createTree(G, group, clouds, tower) {
   }
 
   // ---------------------------------------------------------------- 5本の大枝
-  const SPEC = [[4, -1.5], [13, 2.5], [21, -3.0], [30, 3.5], [38, 0.5]];
+  const SPEC = LAYOUT.branches || [[4, -1.5], [13, 2.5], [21, -3.0], [30, 3.5], [38, 0.5]];
   const SIDE = [1, -1, 1, -1, 1];
   const BASE_Y = LAYOUT.cloudTop - 2.8;
   SPEC.forEach(([u, y], id) => {

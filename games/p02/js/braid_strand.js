@@ -16,7 +16,8 @@ uniform vec4 uShape2;  // x=根元の太さ倍率 y=ほどけた房の広がり 
 uniform vec4 uGrad;    // x=色の起点(節) y=1/長さ(節) z=明るさ w=彩度
 uniform vec3 uColRoot, uColMid, uColTip;
 uniform float uTime; uniform vec3 uWind;
-vec3 gP0, gP1, gP2, gP3, gU1, gU2;
+uniform vec4 uView;    // x=tan(画角/2) y=遠景の編み目の陰影の強さ
+vec3 gP0, gP1, gP2, gP3, gU1, gU2, gFN, gFB;
 vec3 fP(int i){ return texelFetch(tPos, ivec2(clamp(i, 0, int(uP.x)-1), 0), 0).xyz; }
 vec3 fU(int i){ return texelFetch(tUp, ivec2(clamp(i, 0, int(uP.x)-1), 0), 0).xyz; }
 vec3 fV(int i){ return texelFetch(tVel, ivec2(clamp(i, 0, int(uP.x)-1), 0), 0).xyz; }
@@ -53,9 +54,17 @@ vec2 lobeXY(float nu, float k, float wv){
 // 房の中心（ワールド）
 vec3 lobeAt(float sc, float f, float k, out vec3 C, out vec3 N, out vec3 B, out float wv, out float rs){
   vec3 T; frameAt(f, C, T, N, B);
-  wv = weaveAt(sc); rs = radiusAt(sc)*uGeo.y;
+  wv = weaveAt(sc); rs = radiusAt(sc)*uGeo.y; gFN = N; gFB = B;
   vec2 o = lobeXY(uGeo.z*uGeo.x*sc, k, wv);
   return C + (B*o.x + N*o.y)*rs;
+}
+// 編み目の奥行きの手がかり: x=断面の中でカメラ側へどれだけ出ているか(山=1, 谷=小) y=遠さ(0=寄り 1=遠景)
+vec2 depthCue(vec3 P, vec3 C, vec3 N, vec3 B, float rs){
+  vec3 Vd = cameraPosition - C; float dist = length(Vd); Vd /= max(dist, 1e-4);
+  float vb = dot(Vd, B), vn = dot(Vd, N);
+  float ext = sqrt(vb*vb*0.97 + vn*vn*0.38) + 1e-4;
+  float px = uGeo.y/(dist*uView.x);
+  return vec2(dot(P - C, Vd)/(rs*ext), 1.0 - smoothstep(0.03, 0.09, px));
 }
 // 毛1本の位置。hair = (房, ρ, θ0, 乱数)
 vec3 hairAt(float sc, float f, vec4 hair, out vec3 Lc, out vec3 Cc, out float wv){
@@ -64,8 +73,9 @@ vec3 hairAt(float sc, float f, vec4 hair, out vec3 Lc, out vec3 Cc, out float wv
   float nu = uGeo.z*uGeo.x*sc;
   float th = hair.z + uShape2.z*nu*0.15915 + 0.22*sin(nu*0.37 + hair.w*31.0);
   float fluff = 1.0 + 0.5*(1.0-wv);
-  vec2 e = vec2(cos(th)*0.455, sin(th)*0.285)*hair.y*fluff;
-  e += 0.028*vec2(sin(nu*2.3 + hair.w*50.0), cos(nu*1.9 + hair.w*31.0));
+  float rho = hair.y + 0.05*sin(nu*1.37 + hair.w*77.0);
+  vec2 e = vec2(cos(th)*0.455, sin(th)*0.285)*rho*fluff;
+  e += (0.018 + 0.22*max(hair.y - 1.0, 0.0))*vec2(sin(nu*2.3 + hair.w*50.0), cos(nu*1.9 + hair.w*31.0));
   e += (1.0-wv)*0.2*hair.y*vec2(sin(nu*0.9 + hair.w*40.0 + uTime*1.1), cos(nu*0.7 + hair.w*23.0 - uTime*0.8));
   return Lc + (B*e.x + N*e.y)*rs;
 }
@@ -75,7 +85,7 @@ vec3 hairColor(float sc, float rnd, float rnd2){
   tp = clamp(tp + (rnd2-0.5)*0.22, 0.0, 1.0);
   vec3 c = mix(uColRoot, uColMid, smoothstep(0.0, 0.42, tp));
   c = mix(c, uColTip, smoothstep(0.42, 1.0, tp));
-  c *= 0.78 + 0.44*rnd;
+  c *= 0.66 + 0.68*rnd*rnd;
   c = mix(c, c*vec3(1.1, 0.93, 0.68), (rnd2-0.5)*0.5);       // 赤みのある束／白っぽい束
   float g = dot(c, vec3(0.3, 0.6, 0.1)); c = mix(vec3(g), c, uGrad.w)*uGrad.z;
   return c;
@@ -109,7 +119,7 @@ vec3 shadeHair(vec3 alb, vec3 T, vec3 N, vec3 V, float ao, float seed, float sm)
   float a1 = dot(T1, H), a2 = dot(T2, H);
   float s1 = pow(max(1.0 - a1*a1, 0.0), mix(70.0, 160.0, wet)), s2 = pow(max(1.0 - a2*a2, 0.0), 13.0);
   float lit = smoothstep(-0.35, 0.45, NdL)*occ*uFx.z;
-  col += uSunCol*(s1*0.24*(1.0 + 2.2*wet)*vec3(1.0, 0.96, 0.88) + s2*0.34*alb*1.7)*lit;
+  col += uSunCol*(s1*0.32*(1.0 + 2.2*wet)*vec3(1.0, 0.96, 0.88) + s2*0.42*alb*1.7)*lit;
   // 空の映り込み
   float aV = dot(T, V); float sV = pow(max(1.0 - aV*aV, 0.0), 5.0);
   col += hemi*0.05*sV*ao*(1.0 + 3.0*wet);
@@ -140,9 +150,10 @@ ${VERT_COMMON}
 attribute vec4 aHair;    // x=房(0,1,2) y=ρ z=θ0 w=乱数
 attribute vec4 aHair2;   // x=順位(0..1) y=太さの乱数 z=毛先のばらつき w=色の乱数
 uniform vec4 uSec;       // x=区間の先頭の節 y=区間の長さ(節) z=描く割合(順位のしきい) w=毛の半径(m)
+uniform float uSegInv;    // 1/分割数（毛ごとに標本位置をずらし、折れ目が横一列に揃わないようにする）
 varying vec3 vT; varying vec3 vN; varying vec3 vTn; varying vec3 vW; varying vec3 vCol; varying vec4 vMisc;
 void main(){
-  float s = uSec.x + position.x*uSec.y;
+  float s = uSec.x + (position.x + fract(aHair.w*17.3)*uSegInv)*uSec.y;
   float sEnd = min(uP.y - aHair2.z*uShape.z, uP.x - 1.0 - aHair2.z*uShape2.w);
   float sBeg = uP.w + aHair2.z*uShape.z*0.4;
   float live = step(sBeg + 0.05, sEnd);
@@ -163,9 +174,11 @@ void main(){
   vec3 nb = P - Cc; float rb = length(nb)/(uGeo.y*radiusAt(sc) + 1e-5);
   vT = Th; vTn = rn; vN = normalize(nl*0.6 + normalize(nb + vec3(0.0, 1e-6, 0.0))*0.4);
   vW = wp; vCol = hairColor(sc, aHair2.w, aHair.w);
-  float ao = (0.3 + 0.7*aHair.y*aHair.y)*(0.42 + 0.58*smoothstep(0.12, 0.8, rb));
-  ao = mix(ao, 0.55 + 0.45*aHair.y, 1.0 - wv);            // ほどけた房は光が回る
-  vMisc = vec4(ao, aHair.w, sc*uGeo.x, 1.0 - aHair.y*0.75);
+  float ao = (0.42 + 0.58*smoothstep(0.12, 0.85, rb))*(0.86 + 0.14*smoothstep(0.9, 1.1, aHair.y));
+  vec2 dc = depthCue(P, Cc, gFN, gFB, uGeo.y*radiusAt(sc) + 1e-5);
+  ao *= mix(1.0, 0.26 + 0.74*smoothstep(0.3, 0.95, dc.x), (0.3 + 0.7*dc.y)*uView.y*wv);   // 房が潜る所は暗く（遠景ほどはっきり）
+  ao = mix(ao, 0.8, 1.0 - wv);            // ほどけた房は光が回る
+  vMisc = vec4(ao, aHair.w, sc*uGeo.x, 0.3);
   gl_Position = projectionMatrix*viewMatrix*vec4(wp, 1.0);
 }`;
 const FRAG_HAIR = /* glsl */`
@@ -205,7 +218,9 @@ void coreVertex(out vec3 wp){
   vW = wp; vCol = hairColor(sc, 0.45, 0.5);
   vec3 nb = wp - C; float rb = length(nb)/(rs + 1e-5);
   float ao = 0.34 + 0.4*smoothstep(0.15, 0.8, rb);
-  vMisc = vec4(mix(0.62, ao, wv), atan(position.z, position.y) + uShape2.z*uGeo.z*uGeo.x*sc*0.15915, sc*uGeo.x, wv);
+  vec2 dc = depthCue(wp, C, N, B, rs + 1e-5);
+  ao = mix(ao, (0.2 + 0.62*smoothstep(0.3, 0.95, dc.x)), (0.3 + 0.7*dc.y)*uView.y);
+  vMisc = vec4(mix(0.62, ao, wv), atan(position.z, position.y) + uShape2.z*uGeo.z*uGeo.x*sc*0.15915, sc*uGeo.x, dc.y*wv);
 }`;
 const VERT_CORE = /* glsl */`
 ${VERT_CORE_BODY}
@@ -217,12 +232,14 @@ void main(){
   vec3 T = normalize(vT); vec3 N = normalize(vN);
   vec3 V = normalize(cameraPosition - vW);
   // 細い毛筋の縞（房の周方向に並ぶ）
-  float a = vMisc.y*38.0/6.2832; float id = floor(a), fr = fract(a);
+  float a = vMisc.y*74.0/6.2832 + 0.35*sin(vMisc.z*31.0 + vMisc.y*5.0); float id = floor(a), fr = fract(a);
   float r1 = hh(id*3.7 + 1.3), r2 = hh(id*9.1 + 4.7);
-  float ridge = 1.0 - abs(fr - 0.5)*2.0;
+  float far = clamp(vMisc.w, 0.0, 1.0);                       // 遠景では縞をならして、毛の層と同じ明るさに寄せる
+  float ridge = mix(1.0 - abs(fr - 0.5)*2.0, 0.6, far);
+  r1 = mix(r1, 0.5, far*0.8);
   vec3 Bn = normalize(cross(T, N));
-  N = normalize(N + Bn*(fr - 0.5)*0.9);
-  vec3 alb = vCol*(0.55 + 0.4*r1)*(0.72 + 0.28*ridge);
+  N = normalize(N + Bn*(fr - 0.5)*0.9*(1.0 - far));
+  vec3 alb = vCol*(0.5 + 0.36*r1)*(0.72 + 0.28*ridge)*(1.0 + 0.35*far);
   float ao = vMisc.x*(0.55 + 0.45*ridge);
   vec3 col = shadeHair(alb, normalize(T + Bn*(r2 - 0.5)*0.18), N, V, ao, r2, vMisc.z);
   col += magicGlow(vMisc.z, 1.0, r1)*(0.55 + 0.45*vCol)*1.15;
@@ -311,7 +328,7 @@ export function createBraidStrand(G, opts = {}) {
   const secNodes = o.secNodes || Math.max(4, Math.round(period * 2.1 / o.spacing));
   const nSec = Math.ceil((maxNodes - 1) / secNodes);
   const perSec = secNodes * o.spacing / period;                       // 1区間に入る周期数
-  const segs = o.segs || [Math.round(perSec * 18), Math.round(perSec * 11), Math.round(perSec * 7.5)].map((v) => Math.max(4, v));
+  const segs = o.segs || [Math.round(perSec * 23), Math.round(perSec * 16), Math.round(perSec * 11), Math.round(perSec * 7.5)].map((v) => Math.max(4, v));
   const rnd = mulberry32((o.seed * 2654435761) >>> 0);
 
   const group = new THREE.Group(); group.name = 'braidStrand';
@@ -333,6 +350,7 @@ export function createBraidStrand(G, opts = {}) {
     uColRoot: { value: lin('#a8782e') }, uColMid: { value: lin('#e0b050') }, uColTip: { value: lin('#f6dc98') },
     uFx: { value: new THREE.Vector4(0, 0, 1, o.spacing) },
     uGlowCol: { value: new THREE.Color(1.0, 0.62, 0.2).multiplyScalar(1.5) },
+    uView: { value: new THREE.Vector4(0.34, 1, 0, 0) },
   };
 
   // ---------------- 毛（区間ごと）
@@ -341,7 +359,7 @@ export function createBraidStrand(G, opts = {}) {
   const aHair = new Float32Array(nHair * 4), aHair2 = new Float32Array(nHair * 4);
   for (let i = 0; i < nHair; i++) {
     const k = i % 3, j = Math.floor(i / 3);
-    aHair[i * 4] = k; aHair[i * 4 + 1] = 0.42 + 0.58 * Math.pow(rnd(), 0.55);
+    aHair[i * 4] = k; aHair[i * 4 + 1] = (j % 4 === 3) ? 1.0 + 0.16 * rnd() : 0.9 + 0.11 * rnd();
     aHair[i * 4 + 2] = (j * 0.61803398875 + k * 0.137) % 1 * TAU; aHair[i * 4 + 3] = rnd();
     aHair2[i * 4] = (i + 0.5) / nHair; aHair2[i * 4 + 1] = rnd(); aHair2[i * 4 + 2] = rnd(); aHair2[i * 4 + 3] = rnd();
   }
@@ -354,21 +372,21 @@ export function createBraidStrand(G, opts = {}) {
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
       return g;
     });
-    const mat = new THREE.ShaderMaterial({ uniforms: { ...U, uSec: { value: new THREE.Vector4(s * secNodes, secNodes, 1, R * 0.011) } }, vertexShader: VERT_HAIR, fragmentShader: FRAG_HAIR, side: THREE.DoubleSide });
+    const mat = new THREE.ShaderMaterial({ uniforms: { ...U, uSec: { value: new THREE.Vector4(s * secNodes, secNodes, 1, R * 0.011) }, uSegInv: { value: 1 / segs[0] } }, vertexShader: VERT_HAIR, fragmentShader: FRAG_HAIR, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(geos[0], mat); mesh.frustumCulled = false; mesh.visible = false; mesh.name = 'braid.hair' + s;
     group.add(mesh);
     sections.push({ mesh, geos, mat, tier: 0, n: 0, c: new THREE.Vector3(), rad: 1 });
   }
 
   // ---------------- 芯（全区間を1回で描く）
-  const coreSegs = Math.max(8, Math.round(perSec * 13));
-  const coreT = tubeGeo(coreSegs, 8);
+  const coreSegs = Math.max(8, Math.round(perSec * 19));
+  const coreT = tubeGeo(coreSegs, 6);
   const coreGeo = new THREE.InstancedBufferGeometry(); coreGeo.setAttribute('position', coreT.pos); coreGeo.setIndex(coreT.idx);
   const aCore = new Float32Array(nSec * 3 * 2);
   for (let s = 0; s < nSec; s++) for (let k = 0; k < 3; k++) { aCore[(s * 3 + k) * 2] = s; aCore[(s * 3 + k) * 2 + 1] = k; }
   coreGeo.setAttribute('aCore', new THREE.InstancedBufferAttribute(aCore, 2)); coreGeo.instanceCount = 0;
   coreGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
-  const uCore = { value: new THREE.Vector4(secNodes, 0.86, 0.5, 4) };
+  const uCore = { value: new THREE.Vector4(secNodes, 0.9, 0.5, 4) };
   const coreMat = new THREE.ShaderMaterial({ uniforms: { ...U, uCore }, vertexShader: VERT_CORE, fragmentShader: FRAG_CORE, side: THREE.DoubleSide });
   const core = new THREE.Mesh(coreGeo, coreMat); core.frustumCulled = false; core.name = 'braid.core';
   if (o.shadow) {
@@ -415,6 +433,7 @@ export function createBraidStrand(G, opts = {}) {
       brightness: 1, saturation: 1, spec: 1,
       flyWind: 1, flyLen: R * 0.95, flyWindow: 14,     // 後れ毛: 風の効き・長さ(m)・カメラ近くに集める範囲(m)
       lodBias: 1,                      // >1 で毛を増やす
+      farWeave: 1,                     // 遠景で編み目の陰影を強める度合い
     },
     wet: 0, glow: 0,
     setWet(k) { api.wet = clamp(k, 0, 1); },
@@ -453,7 +472,7 @@ export function createBraidStrand(G, opts = {}) {
       U.uShape2.value.set(P.rootScale, P.looseSpread, P.twist, P.endStagger / sp);
       U.uGrad.value.set(P.gradStart / sp, sp / Math.max(P.gradLen, 1e-3), P.brightness, P.saturation);
       U.uFx.value.set(api.wet, api.glow, P.spec, sp);
-      uCore.value.set(secNodes, 0.86, 0.5, Math.max(P.tipFade / sp * 0.5, 1.5));
+      uCore.value.set(secNodes, 0.9, 0.5, Math.max(P.tipFade / sp * 0.5, 1.5));
       stat.hairs = 0; stat.tris = 0; stat.calls = 0;
       const vis = n >= 2 && api.grow > api.start + 0.05;
       group.visible = vis;
@@ -462,6 +481,7 @@ export function createBraidStrand(G, opts = {}) {
       frustum.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       const cp = camera.getWorldPosition(_v), cx = cp.x, cy = cp.y, cz = cp.z;
       const tanH = Math.tan((camera.fov || 40) * Math.PI / 360);
+      U.uView.value.set(tanH, P.farWeave, 0, 0);
       const q = clamp(G.quality == null ? 1 : G.quality, 0.3, 1) * P.lodBias;
       const lastNode = Math.min(n - 1, Math.ceil(api.grow)), firstNode = Math.max(0, Math.floor(api.start));
       const used = Math.min(nSec, Math.ceil((lastNode + 0.01) / secNodes));
@@ -484,16 +504,17 @@ export function createBraidStrand(G, opts = {}) {
         if (!frustum.intersectsSphere(_sph)) { S.mesh.visible = false; continue; }
         const d = Math.max(Math.sqrt(dmin), R * 2);
         const px = R / (d * tanH);                                   // 画面の半分の高さに対する三つ編みの半径
-        let nl = clamp(o.hairs * px / 0.19, o.hairsMin, o.hairs);
+        let nl = clamp(o.hairs * px / 0.22, o.hairsMin, o.hairs);
         nl = Math.max(Math.min(o.hairsMin, nl), nl * q);
-        const tier = px > 0.058 ? 0 : px > 0.021 ? 1 : 2;
+        const tier = px > 0.1 ? 0 : px > 0.05 ? 1 : px > 0.02 ? 2 : 3;
         const cnt = Math.max(3, Math.round(nl) * 3);
         const g = S.geos[tier];
         if (S.mesh.geometry !== g) S.mesh.geometry = g;
         g.instanceCount = cnt;
         const u = S.mat.uniforms.uSec.value;
         u.z = cnt / nHair;
-        u.w = R * 0.0108 * Math.sqrt(o.hairs / nl) * (tier === 2 ? 1.12 : 1);
+        u.w = R * 0.0108 * Math.sqrt(o.hairs / nl) * (tier === 3 ? 1.12 : 1);
+        S.mat.uniforms.uSegInv.value = 1 / segs[tier];
         S.mesh.visible = true; S.tier = tier; S.n = cnt;
         stat.hairs += cnt; stat.tris += cnt * tiers[tier].tris; stat.calls++;
       }

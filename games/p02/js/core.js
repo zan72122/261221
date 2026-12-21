@@ -57,22 +57,23 @@ export const LAYOUT = {
   terraceCenter: new V3(0.35, 0, -0.9), terraceRadius: 3.3,
   ramp: new V3(1.4, 0.55, -1.6),                    // コース起点（そりの発進台の先端）
   rampDir: new V3(0.36, -0.52, -0.775).normalize(), // 発進方向
-  buildCam: { pos: new V3(0.5, 1.43, 2.05), target: new V3(0.5, 1.17, 0.0), fov: 38 },
+  buildCam: { pos: new V3(0.2, 1.17, 1.85), target: new V3(0.35, 1.285, -0.15), fov: 40 },   // 姫の目の高さから、少し見上げる
   princessYaw: 0.42,                                // 立ち姿の体の向き(rad, +で姫の左=画面右へ向く)
-  lightsHome: { u: 30, y: 8.5 },                    // 光の群れの初期位置(Σ座標)
+  lightsHome: { u: 19, y: 8.6 },                    // 光の群れの初期位置(Σ座標)
+  branches: [[2.6, 1.3], [7.5, 4.6], [12.5, 1.7], [17.5, 6.2], [22.6, 2.7]],   // 花の枝の先（からみ先）の Σ座標
 };
 
 // ---------------------------------------------------------------- 描画面 Σ
-// 画面をなぞった指のレイが当たる「縦の帯」。右へ行くほど奥へ遠ざかる(β=40°)。
+// 画面をなぞった指のレイが当たる「縦の帯」。右へ行くほど少し奥へ遠ざかる(β=50°)。正面に近いので、なぞった形がほぼそのままコースの形になる。
 // X(u,y) = Q + d*u + n*w(u) + (0,y,0)
-const BETA = 40 * DEG;
-const SQ = new V3(0.5, 0, -21.95);
+const BETA = 50 * DEG;
+const SQ = new V3(-0.9, 0, -14.1);
 const SD = new V3(Math.sin(BETA), 0, -Math.cos(BETA));
 const SN = new V3(Math.cos(BETA), 0, Math.sin(BETA));
 export const surf = {
   Q: SQ, d: SD, n: SN,
-  uMin: -6, uMax: 44, yMin: LAYOUT.cloudTop - 2.6, yMax: 17,
-  w(u) { const k = smoothstep(-6, 6, u); return k * (1.7 * Math.sin(u * 0.21 + 0.6) + 1.1 * Math.sin(u * 0.093 + 2.0)); },
+  uMin: -3, uMax: 26, yMin: LAYOUT.cloudTop - 2.6, yMax: 12.5,
+  w(u) { const k = smoothstep(-6, 6, u); return k * (1.0 * Math.sin(u * 0.26 + 0.6) + 0.6 * Math.sin(u * 0.11 + 2.0)); },   // ゆるいうねり（画面→Σ の対応が折り返さない範囲）
   dw(u) { const e = 0.05; return (this.w(u + e) - this.w(u - e)) / (2 * e); },
   point(u, y, out = new V3()) {
     const w = this.w(u);

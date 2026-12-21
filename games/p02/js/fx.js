@@ -524,10 +524,11 @@ function makeLights(G, group, rnd, sparkles, stars) {
     varying vec3 vCol; varying vec3 vCtr; varying float vR; varying vec3 vWP;
     void main(){
       float b = aSB.y*(1.0+0.25*uNight);
-      vCtr = aPos; vR = aSB.x*${shell ? '2.3' : '0.5'};
+      float cd = length(aPos-cameraPosition);
+      vCtr = aPos; vR = aSB.x*${shell ? '2.3' : '0.5'}*smoothstep(0.35, 2.6, cd);   // 目の前の光は小さく（大きな円盤で顔を隠さない）
       vec4 wp = vec4(aPos+position*1.2585*vR, 1.0);
       vWP = wp.xyz;
-      vCol = aCol*b*${shell ? '0.7*mix(1.0, 0.45, uNight)' : '1.0'};
+      vCol = aCol*b*${shell ? '0.7*mix(1.0, 0.45, uNight)*smoothstep(0.7, 4.5, cd)' : '1.0'};   // 目の前の光で画面が白く飛ばないように
       gl_Position = projectionMatrix*viewMatrix*wp;
     }`;
   const lu = { ...atmo.u };
