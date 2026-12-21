@@ -72,7 +72,11 @@ export async function createGame(G) {
       else if (st.phase === 'dress') twirl(1);
     } else if (st.phase === 'dress') {
       // 手を離したら、きりのよい回転まで回りきる
-      const rem = st.spinGoal - st.spin; if (Math.abs(rem) > 0.5) st.spinGoal = st.spin + Math.sign(rem) * max(Math.abs(rem), PI);
+      // かならず顔がこちらを向く向き（一回転のきりのよい所）で止まる
+      const T = PI * 2, rem = st.spinGoal - st.spin;
+      if (Math.abs(rem) > 0.5) st.spinGoal = (rem > 0 ? Math.ceil((st.spinGoal - 0.4) / T) : floor((st.spinGoal + 0.4) / T)) * T;
+      else st.spinGoal = Math.round(st.spinGoal / T) * T;
+      princess.joy(0.4);
     }
   };
   el.addEventListener('pointerdown', (e) => { const [x, y] = ndc(e); try { el.setPointerCapture(e.pointerId); } catch (_) { } onDown(x, y); });
@@ -261,6 +265,11 @@ export async function createGame(G) {
       camera.position.copy(cam.pos); camera.lookAt(cam.tgt);
       if (Math.abs(camera.fov - cam.fov) > 1e-3) { camera.fov = cam.fov; camera.updateProjectionMatrix(); }
       camera.updateMatrixWorld(true);
+      // 光はいつもゆっくり揺らぐ（雲の切れ間・月あかり）
+      key.intensity = 2.2 * (1 + 0.07 * sin(t * 0.23) + 0.03 * sin(t * 0.71 + 1));
+      rim.intensity = 1.25 * (1 + 0.12 * sin(t * 0.17 + 2));
+      hemi.intensity = 0.62 + 0.05 * sin(t * 0.11 + 4) + 0.1 * (st.light - 0.25);
+      G.post.uniforms.exposure && (G.post.uniforms.exposure.value = 1 + 0.03 * sin(t * 0.09));
       updateLook(dt, t);
       princess.update(dt, t);
       tower.update(dt, t);
