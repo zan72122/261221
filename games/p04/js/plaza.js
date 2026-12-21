@@ -398,20 +398,23 @@ function makeFlags(scene, wind) {
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(p.x, FLAG_Y, p.z), 3);
     const mesh = new THREE.Mesh(g, mk()); mesh.castShadow = true; mesh.visible = false; scene.add(mesh);
-    flags.push({ p, board, cloth, mesh, uniforms, soft: false, t: 0, r: Math.hypot(p.x, p.z) });
+    flags.push({ p, board, cloth, mesh, uniforms, soft: false, t: 0, r: Math.hypot(p.x, p.z), i });
   });
   const env = { gravity: 9.8, wind, omega: 0 };
+  let tick = 0;
   return {
     flags,
     update(dt, softR) {
-      const fresh = [];
+      const fresh = []; tick++;
       for (const f of flags) {
         if (!f.soft && softR > f.r) { f.soft = true; f.t = 0; f.board.visible = false; f.mesh.visible = true; fresh.push(f); }
         if (!f.soft) continue;
         f.t += dt;
         f.uniforms.uSoftObj.value = Math.min(1, f.t * 2.5);
-        f.cloth.step(Math.min(dt, 1 / 30), env);
-        f.mesh.geometry.attributes.position.needsUpdate = true; f.mesh.geometry.attributes.normal.needsUpdate = true;
+        if (((f.i + tick) & 1) === 0) {
+          f.cloth.step(Math.min(dt * 2, 1 / 28), env);
+          f.mesh.geometry.attributes.position.needsUpdate = true; f.mesh.geometry.attributes.normal.needsUpdate = true;
+        }
       }
       return fresh;
     },

@@ -135,7 +135,7 @@ function buildPerson(def, index, world) {
   const hipR = 0.15 * s;
   const cloth = new Skirt({
     cols: 28, rows: long ? 9 : 7, length: L, flare: fem ? 0.8 : 0.6, waist: { rx: 0.123 * s, rz: 0.1 * s },
-    dragN: 4.5, dragT: 0.6, spinUp: 4.2, spinDown: 1.3, bend: 0.25, iterations: 5,
+    dragN: 4.5, dragT: 0.6, spinUp: 4.2, spinDown: 1.3, bend: 0.25, iterations: 4,
     bell: (h) => (h < 0.93 * s ? hipR * (h < 0.1 * s ? 0.7 : 1) : 0),
     lenFn: kind === 'man' || kind === 'boy' ? undefined : (u) => 1 + 0.025 * Math.cos(u * Math.PI * 2 * 7),
   });
@@ -198,12 +198,13 @@ export function createPeople(world) {
   // ring buffer of the princess's spin so the crowd answers like a wave
   const HN = 256, hist = new Float32Array(HN); let hi = 0, hAcc = 0; const HDT = 1 / 40;
   const pastOmega = (delay) => { const k = Math.min(HN - 1, Math.round(delay / HDT)); return hist[(hi - k + HN * 2) % HN]; };
+  let tick = 0;
   return {
     list,
     update(dt, softR, princessOmega) {
       hAcc += dt; while (hAcc >= HDT) { hAcc -= HDT; hi = (hi + 1) % HN; hist[hi] = princessOmega; }
       const fresh = [];
-      const h = Math.min(dt, 1 / 30);
+      tick++;
       for (const P of list) {
         if (!P.soft) { if (softR > P.r + 0.15) { P.soft = true; fresh.push(P); P.hop = 1; } else continue; }
         P.softT += dt; P.t += dt;
@@ -228,8 +229,9 @@ export function createPeople(world) {
         P.root.updateMatrixWorld(true);
         P.env.omega = P.omega;
         P.cloth.setWaist(P.body.matrixWorld, P.waistY, 0, 1 / P.s);
-        P.cloth.step(h, P.env, 1);
-        P.cloth.updateGeometry();
+        // cloth of the crowd runs at half rate, staggered between neighbours
+        const mask = world.lite ? 3 : 1;
+        if (((P.index + tick) & mask) === 0) { P.cloth.step(Math.min(dt * (mask + 1), 1 / 24), P.env, 1); P.cloth.updateGeometry(); }
       }
       return fresh;
     },

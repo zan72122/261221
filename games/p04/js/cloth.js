@@ -169,7 +169,7 @@ export class Skirt extends ClothBase {
             if (d2 > mx * mx) { const f = mx / Math.sqrt(d2); p[i] = ax + dx * f; p[i + 1] = ay + dy * f; p[i + 2] = az + dz * f; }
           }
         }
-        if (it % 2 === 1 || it === this.iterations - 1) this.collide(env);
+        if (it === (this.iterations >> 1) - 1 || it === this.iterations - 1) this.collide(env);
       }
     }
     this.computeNormals();

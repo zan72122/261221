@@ -213,6 +213,10 @@ function frame(now) {
   if (fN >= 45) {
     const avg = fAcc / fN; fAcc = 0; fN = 0;
     if (avg > 0.026 && pixelRatio > 0.75) { pixelRatio = Math.max(0.75, pixelRatio - 0.15); onResize(); }
+    else if (avg > 0.03 && !world.lite) {            // still slow at the lowest resolution: lighten the crowd sim + shadows
+      world.lite = true; sun.shadow.mapSize.set(1024, 1024);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    }
     else if (avg < 0.0175 && pixelRatio < Math.min(window.devicePixelRatio || 1, MAX_DPR)) { pixelRatio = Math.min(Math.min(window.devicePixelRatio || 1, MAX_DPR), pixelRatio + 0.1); onResize(); }
   }
   requestAnimationFrame(frame);

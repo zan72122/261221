@@ -138,11 +138,11 @@ export function createPrincess(ctx) {
   const waistY = RIG.waistRing.y - RIG.waist[1], waistCz = RIG.waistRing.cz - RIG.waist[2];
   const waist = { rx: RIG.waistRing.rx * S, rz: RIG.waistRing.rz * S };
   const bell = (h) => 0.082 + 0.365 * Math.pow(Math.max(0, 1 - h / 0.93), 0.62);
-  const lining = new Skirt({ cols: 56, rows: 14, length: 0.87, flare: 0.5, waist, dragN: 3, dragT: 0.4, spinUp: 5, spinDown: 2.2, bend: 0.3, bell, iterations: 6 });
-  const tulle = new Skirt({ cols: 84, rows: 20, length: 0.9, flare: 0.92, waist, dragN: 8.5, dragT: 1.3, spinUp: 3.0, spinDown: 0.75, bend: 0.12, bendH: 0.6, inner: lining, gap: 0.014, iterations: 7, damp: 0.99 });
+  const lining = new Skirt({ cols: 48, rows: 12, length: 0.87, flare: 0.5, waist, dragN: 3, dragT: 0.4, spinUp: 5, spinDown: 2.2, bend: 0.3, bell, iterations: 4 });
+  const tulle = new Skirt({ cols: 72, rows: 18, length: 0.9, flare: 0.92, waist, dragN: 8.5, dragT: 1.3, spinUp: 3.0, spinDown: 0.75, bend: 0.12, bendH: 0.6, inner: lining, gap: 0.014, iterations: 6, damp: 0.99 });
   const petals = 8;
   const silk = new Skirt({
-    cols: 96, rows: 20, length: 0.64, flare: 0.78, waist, dragN: 4.2, dragT: 0.5, spinUp: 4.6, spinDown: 1.3, bend: 0.22, inner: tulle, gap: 0.012, iterations: 8,
+    cols: 80, rows: 18, length: 0.64, flare: 0.78, waist, dragN: 4.2, dragT: 0.5, spinUp: 4.6, spinDown: 1.3, bend: 0.22, inner: tulle, gap: 0.012, iterations: 7,
     lenFn: (u) => 0.82 + 0.18 * Math.pow(Math.abs(Math.sin(Math.PI * petals * u)), 0.55),
   });
   const layers = [lining, tulle, silk];
