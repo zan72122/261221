@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>&#8203;</title>
+<style>
+*{box-sizing:border-box;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;background:#05060d}
+body{position:fixed;inset:0}
+canvas{display:block;position:absolute;inset:0;width:100%;height:100%;outline:none}
+#veil{position:fixed;inset:0;background:radial-gradient(circle at 50% 55%,#1b1d3c 0%,#05060d 70%);display:flex;align-items:center;justify-content:center;transition:opacity 1.6s ease;pointer-events:none}
+#veil.gone{opacity:0}
+#veil i{display:block;width:9vmin;height:9vmin;border-radius:50%;background:radial-gradient(circle at 50% 50%,#fff 0%,#ffe9b8 28%,#ffb86b 55%,rgba(255,150,80,0) 72%);box-shadow:0 0 9vmin 3vmin rgba(255,200,130,.45);animation:fl 1.8s ease-in-out infinite}
+@keyframes fl{0%,100%{transform:translateY(-1.2vmin) scale(.9)}50%{transform:translateY(1.2vmin) scale(1.08)}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="veil"><i></i></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
