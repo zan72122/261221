@@ -353,7 +353,7 @@ void main(){
   #endif
   s.Ng = s.N;
   vec3 V = normalize(cameraPosition - vWP);
-  ${o.surface || ''}
+  { ${o.surface || ''} }
   vec3 col = lightAll(s, vWP, V);
   float fogD = length(cameraPosition - vWP);
   col = mix(col, uFogCol, 1.0 - exp(-fogD * uFogDen));
