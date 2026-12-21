@@ -36,11 +36,18 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 const page = await browser.newPage({ viewport: { width: +opt('w', 1366), height: +opt('h', 1024) }, deviceScaleFactor: +opt('dpr', 1) });
 const logs = [];
 page.on('console', (m) => { const t = m.text(); if (!/GPU stall|Automatic fallback|GL Driver Message/.test(t)) logs.push(`[${m.type()}] ${t}`); });
-page.on('pageerror', (e) => logs.push('[pageerror] ' + e.message + '\n' + (e.stack || '')));
+let pageErr = null;
+page.on('pageerror', (e) => { pageErr = e; logs.push('[pageerror] ' + e.message + '\n' + (e.stack || '')); });
 const snap = async (file) => page.screenshot(jpg ? { path: file, type: 'jpeg', quality: jpg } : { path: file });
 try {
   await page.goto(`http://127.0.0.1:${port}/${urlPath}`);
-  await page.waitForFunction('window.__ready === true', null, { timeout: +opt('timeout', 180000) });
+  const tEnd = Date.now() + +opt('timeout', 180000);
+  for (;;) {
+    if (await page.evaluate('window.__ready === true')) break;
+    if (pageErr) throw new Error('page error before ready');
+    if (Date.now() > tEnd) throw new Error('timeout waiting for __ready');
+    await page.waitForTimeout(250);
+  }
   const multi = opt('multi', '');
   if (multi) {
     for (const part of multi.split('|')) {
