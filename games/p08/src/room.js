@@ -38,9 +38,9 @@ export function buildRoom(scene) {
       float rnd = hash21(id + 3.7);
       float grain = fbm(vec2(u, v) * 7.0 + rnd * 31.0);
       float pits = smoothstep(0.55, 0.85, fbm(vec2(u, v) * 31.0 + rnd * 9.0)) * 0.6;
-      vec3 stone = mix(vec3(0.50, 0.45, 0.42), vec3(0.66, 0.60, 0.53), rnd) * (0.70 + 0.55 * grain);
+      vec3 stone = mix(vec3(0.30, 0.275, 0.27), vec3(0.40, 0.365, 0.335), rnd) * (0.70 + 0.55 * grain);
       stone = mix(stone, stone * vec3(0.80, 0.86, 0.92), smoothstep(0.55, 0.9, vnoise(vec2(u, v) * 1.7)));
-      albedo = mix(stone, vec3(0.34, 0.31, 0.29), mortar) * (1.0 - 0.22 * pits);
+      albedo = mix(stone, vec3(0.20, 0.185, 0.18), mortar) * (1.0 - 0.22 * pits);
       float h = grain * 0.004 - mortar * 0.010 - pits * 0.003 + smoothstep(0.0, 0.03, edge) * 0.004;
       N = bumpN(N, vWP, h, 1.0);
       rough = 0.86; specK = 0.5;
@@ -51,6 +51,7 @@ export function buildRoom(scene) {
   {
     const g = new THREE.CylinderGeometry(ROOM.R, ROOM.R, ROOM.H, 96, 1, true);
     g.translate(0, ROOM.H / 2, ROOM.CZ);
+    { const n = g.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i)); }   // 部屋の内側を向く
     const m = new THREE.Mesh(g, wallMat); m.name = 'wall'; scene.add(m);
   }
   // --- 窓の穴の内側（石の厚み）と、外側の縁どり
@@ -254,12 +255,12 @@ export function buildRoom(scene) {
     out.candles.push({ pos: p, col: new THREE.Color(1.0, 0.60, 0.27), gain: 2.6, rad: 1.55, seed: 4.1 });
   }
   out.waxMat = waxMat;
-  out.update = (t) => {
+  out.update = (t, dim = 1) => {
     out.candles.forEach((c, i) => {
       const fl = 0.86 + 0.09 * Math.sin(t * 11.0 + c.seed * 5) + 0.06 * Math.sin(t * 23.7 + c.seed * 9) + 0.05 * Math.sin(t * 4.1 + c.seed);
       c.flick = fl;
       U.uPLPos.value[i].set(c.pos.x + 0.004 * Math.sin(t * 13 + c.seed), c.pos.y + 0.003 * Math.sin(t * 17 + c.seed * 2), c.pos.z);
-      U.uPLCol.value[i].set(c.col.r * c.gain * fl, c.col.g * c.gain * fl, c.col.b * c.gain * fl, c.rad);
+      U.uPLCol.value[i].set(c.col.r * c.gain * fl * dim, c.col.g * c.gain * fl * dim, c.col.b * c.gain * fl * dim, c.rad);
     });
     waxMat.uniforms.uFlick.value = out.candles[0].flick;
   };

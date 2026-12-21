@@ -111,14 +111,14 @@ export function buildFace(q = 1) {
       vec2 fc = vOP.xy * 720.0; vec2 fi = floor(fc), ff = fract(fc);
       vec2 fo = hash22(fi) * 0.6 + 0.2; float fr = 0.10 + 0.16 * hash21(fi + 7.7);
       float frk = smoothstep(fr, fr * 0.4, length(ff - fo)) * step(0.52, hash21(fi + 3.1));
-      alb = mix(alb, vec3(0.700, 0.440, 0.300), frk * fmask * 0.42);
+      alb = mix(alb, vec3(0.700, 0.440, 0.300), frk * fmask * 0.50);
       // まぶたの色み
       alb = mix(alb, vec3(0.820, 0.540, 0.530), lidShade * 0.22);
       // 唇
       float lipTex = 0.92 + 0.08 * vnoise(vec2(vOP.x * 900.0, vOP.y * 260.0));
       alb = mix(alb, vec3(0.860, 0.300, 0.330) * lipTex, lip);
       // 眉の下塗り・きわの線・粘膜
-      alb = mix(alb, vec3(0.360, 0.215, 0.105), brow * 0.78);
+      alb = mix(alb, vec3(0.400, 0.250, 0.110), brow * 0.80);
       alb = mix(alb, vec3(0.820, 0.430, 0.420), pink * 0.85);
       alb = mix(alb, vec3(0.120, 0.060, 0.045), liner * 0.88);
       // 頭皮は髪の根元の色に
@@ -126,8 +126,8 @@ export function buildFace(q = 1) {
       alb *= 1.0 - 0.72 * aoP;
       float nv = max(dot(N, V), 0.0);
       Surf s; s.P = vWP; s.N = N; s.V = V; s.albedo = alb;
-      s.rough = mix(mix(0.46, 0.24, lip), 0.2, pink);
-      s.metal = 0.0; s.wrap = vec3(0.40, 0.24, 0.16) * (1.0 - scalp); s.ao = 1.0 - 0.6 * aoP; s.specK = 0.85 + 0.6 * lip;
+      s.rough = mix(mix(0.56, 0.26, lip), 0.2, pink);
+      s.metal = 0.0; s.wrap = vec3(0.40, 0.24, 0.16) * (1.0 - scalp); s.ao = 1.0 - 0.6 * aoP; s.specK = 0.55 + 0.9 * lip;
       col = shade(s);
       // 産毛のようなふちの明るさ
       col += alb * (uAmbTop + uAmbBot + uWinCol * 0.10) * pow(1.0 - nv, 3.5) * 0.30 * (1.0 - aoP) * (1.0 - scalp);
@@ -201,7 +201,7 @@ export function buildFace(q = 1) {
       float edgeX = smoothstep(0.35, 0.95, abs(sd.x));
       sclera = mix(sclera, vec3(0.86, 0.66, 0.62), edgeX * 0.42);
       // 虹彩
-      float pupilR = 0.40;
+      float pupilR = 0.37;
       float fib = vnoise(vec2(th * 14.0, rr * 3.0)) * 0.6 + vnoise(vec2(th * 41.0, rr * 7.0 + 3.0)) * 0.4;
       vec3 irisA = vec3(0.115, 0.330, 0.095);            // 外側の深い緑
       vec3 irisB = vec3(0.330, 0.640, 0.170);            // 明るい若草色
@@ -212,7 +212,7 @@ export function buildFace(q = 1) {
       iris *= 0.72 + 0.56 * fib;
       // 下側が明るく、上はまぶたの影で暗い（光が入り込む表現）
       iris *= 0.62 + 0.80 * smoothstep(0.75, -0.85, ip.y);
-      iris *= 1.0 - 0.80 * smoothstep(0.80, 1.0, rr);     // ふちの輪
+      iris *= 1.0 - 0.66 * smoothstep(0.88, 1.03, rr);    // ふちの輪
       float pupil = smoothstep(pupilR, pupilR - 0.05, rr);
       iris = mix(iris, vec3(0.012, 0.010, 0.012), pupil);
       vec3 alb = mix(sclera, iris, inIris);
@@ -372,17 +372,17 @@ export function buildLashesAndBrows(face) {
   }
   for (const side of [1, -1]) {
     // 上まつ毛: 目尻に向かって長く、外へ流れる
-    const NUp = 40;
+    const NUp = 66;
     for (let i = 0; i < NUp; i++) {
       const s = lerp(0.12, 0.99, (i + 0.3 * R()) / NUp);
-      const L = lerp(0.0040, 0.0100, smooth(0.05, 0.88, s)) * (0.88 + 0.24 * R()) * (s > 0.95 ? 0.9 : 1);
+      const L = lerp(0.0030, 0.0078, smooth(0.05, 0.88, s)) * (0.85 + 0.30 * R()) * (s > 0.95 ? 0.9 : 1);
       const splay = lerp(-0.18, 1.05, Math.pow(s, 1.6)) + R.range(-0.06, 0.06);
-      addLash(side, s, true, L, 1.20 + R.range(-0.08, 0.08), splay * side, 0.00036);
+      addLash(side, s, true, L, 1.20 + R.range(-0.08, 0.08), splay * side, 0.00042);
     }
     // 下まつ毛: 目尻側に少し
-    for (let i = 0; i < 12; i++) {
-      const s = lerp(0.40, 0.95, (i + R()) / 12);
-      addLash(side, s, false, 0.0024 * (0.7 + 0.6 * R()), 0.5, (0.25 + 0.5 * s) * side, 0.00013);
+    for (let i = 0; i < 9; i++) {
+      const s = lerp(0.50, 0.95, (i + R()) / 9);
+      addLash(side, s, false, 0.0017 * (0.7 + 0.6 * R()), 0.5, (0.25 + 0.5 * s) * side, 0.00011);
     }
     // まつ毛の生えぎわの帯（縁に沿った太い線）
     {
@@ -392,7 +392,7 @@ export function buildLashesAndBrows(face) {
         const off = (b) => { const p = marginPoint(side, s, b, true); return [p[0], p[1] + 0.00022, p[2] + 0.00028]; };
         po.push(off(0)); pm.push(off(0.5)); pc.push(off(1));
       }
-      tubeInto(arr, po, 0.00034, 0.00060, (i) => {
+      tubeInto(arr, po, 0.00048, 0.00092, (i) => {
         arr.closed.push(pc[i][0] - po[i][0], pc[i][1] - po[i][1], pc[i][2] - po[i][2]);
         arr.mid.push(4 * (pm[i][0] - (po[i][0] + pc[i][0]) / 2), 4 * (pm[i][1] - (po[i][1] + pc[i][1]) / 2), 4 * (pm[i][2] - (po[i][2] + pc[i][2]) / 2));
         arr.rnd.push(0.2);

@@ -13,22 +13,22 @@ export function buildSky(scene) {
       vec3 d = normalize(vOP);
       float h = d.y;
       // 夜
-      vec3 night = mix(vec3(0.030, 0.050, 0.120), vec3(0.006, 0.010, 0.040), smoothstep(-0.05, 0.6, h));
-      night += vec3(0.05, 0.07, 0.13) * exp(-max(h, 0.0) * 9.0);                // 地平のもや（月あかり）
+      vec3 night = mix(vec3(0.030, 0.050, 0.120), vec3(0.006, 0.010, 0.040), smoothstep(-0.30, 0.5, h));
+      night += vec3(0.030, 0.042, 0.085) * exp(-max(h + 0.26, 0.0) * 9.0);         // 地平のもや（月あかり）。塔は高く、地平は目より下
       // 星
-      vec3 q = d * 140.0; vec3 id = floor(q); vec3 fr = fract(q) - 0.5;
+      vec3 q = d * 150.0; vec3 id = floor(q); vec3 fr = fract(q) - 0.5;
       float rnd = hash31(id);
-      float star = smoothstep(0.985, 1.0, rnd) * smoothstep(0.20, 0.0, length(fr + (vec3(hash31(id + 1.0), hash31(id + 2.0), hash31(id + 3.0)) - 0.5) * 0.5));
+      float star = smoothstep(0.945, 1.0, rnd) * smoothstep(0.24, 0.0, length(fr + (vec3(hash31(id + 1.0), hash31(id + 2.0), hash31(id + 3.0)) - 0.5) * 0.5));
       star *= 0.55 + 0.45 * sin(uTime * (1.5 + 4.0 * hash31(id + 5.0)) + rnd * 100.0);
       vec3 starCol = mix(vec3(0.8, 0.9, 1.3), vec3(1.3, 1.0, 0.7), hash31(id + 7.0));
-      night += starCol * star * 2.4 * smoothstep(-0.02, 0.15, h);
+      night += starCol * star * 3.4 * smoothstep(-0.42, -0.25, h);
       // うす雲
       float cl = fbm(vec2(atan(d.x, -d.z) * 3.0 + uTime * 0.004, h * 9.0)) * smoothstep(0.5, 0.0, abs(h - 0.12));
       night += vec3(0.035, 0.045, 0.08) * smoothstep(0.45, 0.8, cl);
       // 朝
       float sunA = max(dot(d, uSunDir), 0.0);
-      vec3 dawn = mix(vec3(1.25, 0.62, 0.30), vec3(0.30, 0.48, 0.90), smoothstep(-0.02, 0.45, h));
-      dawn = mix(dawn, vec3(1.3, 0.55, 0.50), smoothstep(0.30, 0.0, abs(h - 0.10)) * 0.5);
+      vec3 dawn = mix(vec3(1.25, 0.62, 0.30), vec3(0.30, 0.48, 0.90), smoothstep(-0.28, 0.40, h));
+      dawn = mix(dawn, vec3(1.3, 0.55, 0.50), smoothstep(0.30, 0.0, abs(h + 0.08)) * 0.5);
       dawn += vec3(2.2, 1.3, 0.6) * pow(sunA, 6.0) + vec3(6.0, 4.2, 2.2) * pow(sunA, 90.0);
       dawn += vec3(0.9, 0.5, 0.45) * smoothstep(0.5, 0.85, cl) * 0.8;
       col = mix(night, dawn, uDawn);
@@ -56,8 +56,8 @@ export function buildSky(scene) {
       const rad = 34 + L * 22, n = 160, base = pos.length / 3, ph = R.range(0, 10);
       for (let i = 0; i <= n; i++) {
         const a = (i / n) * Math.PI * 2;
-        const hgt = (-3.5 + L * 2.8) + (2.2 + L * 1.6) * (0.5 + 0.5 * Math.sin(a * 3 + ph) * Math.sin(a * 7.3 + ph * 2)) + 1.2 * Math.sin(a * 17 + ph * 3) * 0.5 + 0.7 * Math.sin(a * 41 + ph);
-        pos.push(rad * Math.sin(a), -22, -rad * Math.cos(a), rad * Math.sin(a), hgt, -rad * Math.cos(a));
+        const hgt = (-15.5 + L * 2.4) + (2.2 + L * 1.6) * (0.5 + 0.5 * Math.sin(a * 3 + ph) * Math.sin(a * 7.3 + ph * 2)) + 1.2 * Math.sin(a * 17 + ph * 3) * 0.5 + 0.7 * Math.sin(a * 41 + ph);
+        pos.push(rad * Math.sin(a), -40, -rad * Math.cos(a), rad * Math.sin(a), hgt, -rad * Math.cos(a));
         uv.push(0, 0, 0, 1); lay.push(L / 2, L / 2);
       }
       for (let i = 0; i < n; i++) { const a = base + i * 2; idx.push(a, a + 2, a + 3, a, a + 3, a + 1); }
@@ -68,8 +68,8 @@ export function buildSky(scene) {
     const m = new THREE.Mesh(g, hillMat); m.frustumCulled = false; hillMat.side = THREE.DoubleSide; scene.add(m);
     // 町の灯（小さな光の粒）
     const lm = makeMat({ name: 'town', shadow: false, noLight: true, uniforms: SU, fragHead: `uniform float uDawn;`, frag: `col = vec3(2.6, 1.6, 0.6) * (1.0 - 0.85 * uDawn) * (0.7 + 0.3 * sin(uTime * 3.0 + vWP.x * 5.0));` });
-    const im = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.06, 0), lm, 70); const mm = new THREE.Matrix4();
-    for (let i = 0; i < 70; i++) { const a = R.range(-0.9, 0.9) + (R() < 0.5 ? 0 : 0.2), rr = R.range(30, 52); mm.makeTranslation(rr * Math.sin(a), R.range(-6.5, -2.0), -rr * Math.cos(a)); im.setMatrixAt(i, mm); }
+    const im = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.09, 0), lm, 70); const mm = new THREE.Matrix4();
+    for (let i = 0; i < 70; i++) { const a = R.range(-0.9, 0.9) + (R() < 0.5 ? 0 : 0.2), rr = R.range(30, 52); mm.makeTranslation(rr * Math.sin(a), R.range(-17.5, -13.5), -rr * Math.cos(a)); im.setMatrixAt(i, mm); }
     im.frustumCulled = false; scene.add(im);
   }
   // 流れ星: 光る頭と長い尾（細長い立体）

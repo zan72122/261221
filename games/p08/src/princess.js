@@ -77,7 +77,7 @@ export async function buildPrincess(scene, q = 0.85) {
       const ex = clamp(yawT - st.yaw, -0.62, 0.62) + st.sacX, ey = clamp(pitT - st.pitch, -0.40, 0.40) + st.sacY;
       st.gx = damp(st.gx, ex, 16, dt); st.gy = damp(st.gy, ey, 16, dt);
       FU.uGaze.value.set(Math.sin(st.gx), Math.sin(st.gy), Math.cos(st.gx) * Math.cos(st.gy)).normalize();
-      FU.uBlinkL.value = FU.uBlinkR.value = clamp(st.blink + 0.10 * st.joy + 0.25 * Math.max(0, -st.gy), 0, 1);
+      FU.uBlinkL.value = FU.uBlinkR.value = clamp(0.10 + 0.90 * st.blink + 0.08 * st.joy + 0.25 * Math.max(0, -st.gy) - 0.10 * st.surprise, 0, 1);
       FU.uSmile.value = st.smile; FU.uOpen.value = st.open; FU.uBrowUp.value = st.brow;
       // --- 首と頭の骨
       _e.set(-st.pitch * 0.4, st.yaw * 0.4, st.roll * 0.4, 'YXZ');

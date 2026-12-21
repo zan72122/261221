@@ -46,7 +46,9 @@ export function glassMaterial(tex) {
       float edgeF = step(0.5, vFace) * step(vFace, 2.5);   // 面取りと側面
       if (uPass > 0.5) {
         // 光の型紙 / 宙のかけらの色つき影
-        vec3 tl = tint * mix(1.0, 0.62, opal) * (1.0 - came) * (1.0 - 0.55 * crack);
+        // 床や壁に落ちる色は、目で見るガラスより濃く（色つきの影がはっきり出る）
+        vec3 tg = pow(max(des, vec3(0.004)), vec3(0.80 + 1.20 * th)) * 1.22;
+        vec3 tl = tg * mix(1.0, 0.66, opal) * (1.0 - came) * (1.0 - 0.55 * crack);
         tl = mix(tl, vec3(1.0), edgeF * 0.8);
         col = tl * (1.0 - inlay);
         alpha = uPass > 1.5 ? gl_FragCoord.z : 1.0;

@@ -14,12 +14,12 @@ const KEY = 'p08_kintsugi_v1';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const L_MOON = V(0.07, 0.914, -0.40).normalize();
 // 朝日の向き（面 → 光源）: 床 → ドレス → 壁へと光の模様が動いていく
-const L_DAWN = [L_MOON, V(0.34, 0.70, -0.62).normalize(), V(0.60, 0.56, -0.57).normalize(), V(0.86, 0.33, -0.39).normalize(), V(0.70, 0.50, -0.51).normalize()];
-const C_NIGHT = new THREE.Color(0.52, 0.70, 1.12).multiplyScalar(2.3), C_DAWN = new THREE.Color(1.55, 1.02, 0.60).multiplyScalar(3.0);
+const L_DAWN = [L_MOON, V(0.34, 0.70, -0.62).normalize(), V(0.62, 0.52, -0.58).normalize(), V(0.88, 0.18, -0.43).normalize(), V(0.84, 0.30, -0.45).normalize()];
+const C_NIGHT = new THREE.Color(0.56, 0.72, 1.10).multiplyScalar(2.7), C_DAWN = new THREE.Color(1.50, 1.04, 0.66).multiplyScalar(1.75);
 const SHOTS = {
   work: { pos: V(-0.22, 1.92, 2.80), tgt: V(-0.30, 0.93, 0.15), fov: 50 },
   crack: { pos: V(-0.18, 1.72, 2.30), tgt: V(-0.26, 1.22, 0.10), fov: 48 },
-  dawn: { pos: V(-0.34, 2.15, 3.30), tgt: V(-0.50, 0.92, 0.30), fov: 50 },
+  dawn: { pos: V(1.30, 1.70, 2.70), tgt: V(-1.10, 0.90, 0.80), fov: 52 },   // 右手から: 姫と、光の模様が落ちる左の壁
 };
 
 function loadSave() { try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && Array.isArray(s.rounds)) return s; } catch (e) { /* 保存が使えなくても遊べる */ } return { rounds: [], count: 0 }; }
@@ -47,7 +47,7 @@ export class Game {
     // 映りこみ用の全方位の絵
     this.cubeRT = new THREE.WebGLCubeRenderTarget(96, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     this.cubeCam = new THREE.CubeCamera(0.05, 60, this.cubeRT); this.cubeCam.position.set(WIN.C.x - 0.1, WIN.C.y - 0.15, 0.55);
-    this.envT = -10; this.envDefault = U.uEnv.value;
+    this.envT = 0; this.envFace = null; this.envDefault = U.uEnv.value;
     // カメラ
     this.shot = { pos: SHOTS.work.pos.clone(), tgt: SHOTS.work.tgt.clone(), fov: 48 };
     this.camCur = { pos: SHOTS.work.pos.clone(), tgt: SHOTS.work.tgt.clone(), fov: 48 };
@@ -171,7 +171,7 @@ export class Game {
       const tp = P.lock.tip, g = this.phase === 'cracks' ? 1.0 : 0.35;
       U.uPLPos.value[5].set(tp.x, tp.y, tp.z + 0.03); U.uPLCol.value[5].set(1.3 * g, 0.85 * g, 0.32 * g, 0.26);
     }
-    this.room.update(t);
+    this.room.update(t, 1 - 0.6 * this.dawn);   // 朝はろうそくの光が目立たなくなる
     // はまった瞬間などの光
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 2.2);
     this.joy = Math.max(0, this.joy - dt * 0.22);
@@ -229,7 +229,7 @@ export class Game {
       case 'dawn': {
         // 朝日がのぼる。光の模様が床からドレス、壁へ
         this.dawn = smooth(0, 9, t);
-        this.dawnDir = smooth(1.5, 17, t);
+        this.dawnDir = smooth(1.0, 19, t);
         if (t > 4 && t < 20) this.joy = Math.max(this.joy, 0.7);
         if (!this.saved && t > 2) {
           this.saved = true; const s = this.save;
@@ -266,14 +266,14 @@ export class Game {
       const col = new THREE.Color(2.4, 2.0, 1.1), p = V(0, 0, 0), v = V(0, 0, 0);
       const poly = c.d.poly;
       for (let i = 0; i < poly.length; i += 1) { p.set(poly[i][0] + WIN.C.x, poly[i][1] + WIN.C.y, 0.02); v.set((poly[i][0] - c.d.cx) * 3, (poly[i][1] - c.d.cy) * 3 + 0.2, 0.6 + Math.random() * 0.5); this.fx.emit(p, v, col, 0.7 + Math.random() * 0.5, 0.005, 0.8, 2.0); }
-      this.envT = -10;
+      if (this.envFace < 0) this.envFace = 0;
     }
   }
 
   // --- 魔法の髪の先の行き先
   updateLock(dt) {
     const P = this.princess, tip = P ? P.lock.tip : this.tipTarget, t = this.time, tgt = this.tipTarget;
-    const rest = this._v2.set(-0.08 + 0.04 * Math.sin(t * 0.41), 0.46 + 0.05 * Math.sin(t * 0.7), 1.06 + 0.05 * Math.sin(t * 0.53));
+    const rest = this._v2.set(0.12 + 0.05 * Math.sin(t * 0.41), 0.17 + 0.05 * Math.sin(t * 0.7), 1.04 + 0.04 * Math.sin(t * 0.53));
     if (this.phase === 'pieces' || this.phase === 'piecesDone') {
       const c = this.held;
       if (!c) { this.lockMode = 'idle'; tgt.lerp(rest, 1 - Math.exp(-dt * 2.5)); return; }
@@ -314,7 +314,7 @@ export class Game {
       }
     } else {
       this.lockMode = 'idle'; this.autoTrace = false;
-      if (this.phase === 'dawn' || this.phase === 'cracksDone') rest.set(-0.12 + 0.06 * Math.sin(t * 0.5), 0.58 + 0.10 * Math.sin(t * 0.8), 1.04 + 0.08 * Math.sin(t * 0.6));
+      if (this.phase === 'dawn' || this.phase === 'cracksDone') rest.set(0.10 + 0.08 * Math.sin(t * 0.5), 0.30 + 0.12 * Math.sin(t * 0.8), 1.06 + 0.06 * Math.sin(t * 0.6));
       tgt.lerp(rest, 1 - Math.exp(-dt * 1.6));
     }
   }
@@ -333,7 +333,7 @@ export class Game {
       case 'piecesDone': toCam(); break;
       case 'cracks': if (this.idle < 3 || this.autoTrace) o.p.copy(tip); else if (Math.sin(t * 0.45) > 0.1) toCam(); else o.p.copy(tip); break;
       case 'cracksDone': toCam(); break;
-      case 'dawn': if (this.pt < 6) o.p.set(WIN.C.x, WIN.C.y, 0); else if (this.pt < 11) o.p.set(-0.4, 0.2, 1.0); else toCam(); break;
+      case 'dawn': if (this.pt < 4.5) o.p.set(WIN.C.x, WIN.C.y, 0); else if (this.pt < 9.5) o.p.set(-0.55, 0.30, 0.95); else if (this.pt < 14.5 || Math.sin((this.pt - 14.5) * 0.55) < -0.35) o.p.set(WIN.C.x + 0.3, WIN.C.y + 0.1, 0); else toCam(); break;
       default: toCam();
     }
     return o;
@@ -353,12 +353,12 @@ export class Game {
     this.sky.SU.uDawn.value = d;
     this.sky.SU.uSunDir.value.set(this.L.x, Math.max(0.03, this.L.y * 0.25), this.L.z).normalize();
     // 床の光だまりからの照り返し
-    const tt = WIN.C.y / Math.max(0.1, this.L.y);
+    const tt = Math.min(2.6, WIN.C.y / Math.max(0.1, this.L.y));
     U.uBouncePos.value.set(WIN.C.x - this.L.x * tt, 0.05, -this.L.z * tt);
     U.uBounceCol.value.copy(U.uWinCol.value).multiplyScalar(0.10 + 0.05 * d);
     U.uWobble.value = 1;
-    this.post.exposure = lerp(1.30, 1.0, d) * (1 + fl * 0.25);
-    this.post.bloomGain = lerp(0.55, 0.70, d);
+    this.post.exposure = lerp(1.30, 0.94, d) * (1 + fl * 0.25);
+    this.post.bloomGain = lerp(0.55, 0.50, d);
     if (this.post.shafts) { /* 朝は光の筋が濃い */ }
     void dt;
   }
@@ -373,9 +373,10 @@ export class Game {
       } else rate = 1.1;
     } else if (this.phase === 'cracks' || this.phase === 'cracksDone') src = SHOTS.crack;
     else if (this.phase === 'dawn') {
-      if (this.pt < 13) src = SHOTS.dawn;
+      if (this.pt < 3.5) src = SHOTS.crack;                      // まず、明るくなっていく窓
+      else if (this.pt < 18.5) { src = SHOTS.dawn; rate = 0.55; }  // 右へまわりこむ
       else { // 朝の光の中の姫へ寄る
-        s.pos.set(head.x + 0.62, head.y + 0.10, head.z + 1.45); s.tgt.set(head.x + 0.18, head.y - 0.16, head.z - 0.05); s.fov = 36; src = null; rate = 0.5;
+        s.pos.set(head.x + 1.18, head.y + 0.05, head.z + 0.50); s.tgt.set(head.x + 0.0, head.y - 0.07, head.z + 0.02); s.fov = 33; src = null; rate = 0.5;
       }
     } else if (this.phase === 'dusk') { src = SHOTS.work; rate = 0.6; }
     if (src) { s.pos.copy(src.pos); s.tgt.copy(src.tgt); s.fov = src.fov; }
@@ -395,14 +396,21 @@ export class Game {
   render() {
     const r = this.r;
     this.scene.updateMatrixWorld();
-    // 映りこみ（ときどき撮りなおす）
-    if (this.time - this.envT > (this.phase === 'dawn' ? 0.8 : 2.5)) {
-      this.envT = this.time;
-      this.win.group.visible = false; const sh = this.post.shafts; r.autoClear = true;
-      U.uEnv.value = this.envDefault;
+    // 映りこみ: はじめは全面、そのあとは 1 フレームに 1 面ずつ撮りなおす（負荷をならす）
+    if (this.envFace == null) {
+      this.win.group.visible = false; r.autoClear = true; U.uEnv.value = this.envDefault;
       this.cubeCam.update(r, this.scene);
-      this.win.group.visible = true; r.autoClear = false; void sh;
-      U.uEnv.value = this.cubeRT.texture; U.uEnvGain.value = 1.0;
+      this.win.group.visible = true; r.autoClear = false; r.setRenderTarget(null);
+      U.uEnv.value = this.cubeRT.texture; U.uEnvGain.value = 1.0; this.envFace = -1; this.envT = this.time;
+    } else if (this.envFace < 0 && this.time - this.envT > (this.phase === 'dawn' || this.phase === 'dusk' ? 0.5 : 2.5)) this.envFace = 0;
+    if (this.envFace >= 0) {
+      const f = this.envFace, rt = this.cubeRT, gm = rt.texture.generateMipmaps;
+      this.win.group.visible = false; r.autoClear = true; U.uEnv.value = this.envDefault;
+      rt.texture.generateMipmaps = f === 5;
+      r.setRenderTarget(rt, f); r.render(this.scene, this.cubeCam.children[f]); r.setRenderTarget(null);
+      rt.texture.generateMipmaps = gm;
+      this.win.group.visible = true; r.autoClear = false; U.uEnv.value = rt.texture;
+      this.envFace = f === 5 ? -1 : f + 1; if (f === 5) this.envT = this.time;
     }
     this.light.update(this.scene);
     this.win.mat.uniforms.uRefr.value = this.post.rtRefr.texture;

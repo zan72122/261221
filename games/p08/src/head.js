@@ -12,7 +12,7 @@ export const HP = {
     cx: 0.0360, cy: 0.0026, cz: 0.0565, rx: 0.0272, ry: 0.0262, rz: 0.0205, yaw: 11 * DEG,
     xi: 0.0150, xo: 0.0568, yi: -0.0030, yo: 0.0040,
     Hu: 0.0138, Hl: 0.0092, ku: 0.86, pu: 0.80, kl: 1.12, pl: 0.90,
-    lidT: 0.0011, edge: 0.0013, irisR: 0.0144,
+    lidT: 0.0011, edge: 0.0013, irisR: 0.0153,
   },
   mouth: { y0: -0.0535, hw: 0.0158 },
   brow: { x0: 0.0105, x1: 0.0640 },
@@ -41,7 +41,7 @@ const za_ = (y) => {
 };
 const ZA = LUT(za_, Y_LO, Y_HI, 2048);
 // 頭（閉じる前の筒）
-const WH = LUT(curve([[-0.110, 0.0380], [-0.092, 0.0400], [-0.083, 0.0426], [-0.073, 0.0464], [-0.062, 0.0514], [-0.050, 0.0580], [-0.035, 0.0654], [-0.020, 0.0711], [0.000, 0.0742], [0.025, 0.0786], [0.050, 0.0802], [0.13, 0.0802]]), Y_LO, Y_HI);
+const WH = LUT(curve([[-0.110, 0.0380], [-0.092, 0.0404], [-0.083, 0.0438], [-0.073, 0.0482], [-0.062, 0.0536], [-0.050, 0.0598], [-0.035, 0.0664], [-0.020, 0.0714], [0.000, 0.0742], [0.025, 0.0786], [0.050, 0.0802], [0.13, 0.0802]]), Y_LO, Y_HI);
 const ZFH = LUT(curve([[-0.110, 0.0745], [-0.092, 0.0766], [-0.082, 0.0794], [-0.070, 0.0810], [-0.052, 0.0842], [-0.028, 0.0836], [-0.002, 0.0790], [0.030, 0.0866], [0.060, 0.0880], [0.13, 0.0870]]), Y_LO, Y_HI);
 const ZBH = LUT(curve([[-0.13, -0.058], [-0.08, -0.074], [-0.05, -0.090], [-0.02, -0.102], [0.02, -0.107], [0.06, -0.103], [0.13, -0.097]]), Y_LO, Y_HI);
 const NFH = LUT(curve([[-0.10, 2.0], [-0.07, 2.05], [-0.040, 2.25], [-0.012, 2.70], [0.008, 2.80], [0.045, 2.40], [0.10, 2.1]]), Y_LO, Y_HI);
@@ -148,8 +148,8 @@ const NOSE_W = LUT(curve([[-0.047, 0.0036], [-0.0395, 0.0042], [-0.0350, 0.0066]
 export function browCurve(ax) {
   const t = sat((ax - HP.brow.x0) / (HP.brow.x1 - HP.brow.x0));
   // ゆるい山形: 内側は低め、6割あたりが山、外へ下がる
-  const y = 0.0268 + 0.0082 * Math.sin(Math.PI * 0.5 * Math.min(1, t / 0.62)) - 0.0078 * Math.pow(Math.max(0, (t - 0.62) / 0.38), 1.5);
-  const th = lerp(0.0056, 0.0014, Math.pow(t, 1.25)) * smooth(-0.02, 0.08, t);
+  const y = 0.0240 + 0.0066 * Math.sin(Math.PI * 0.5 * Math.min(1, t / 0.62)) - 0.0062 * Math.pow(Math.max(0, (t - 0.62) / 0.38), 1.5);
+  const th = lerp(0.0064, 0.0019, Math.pow(t, 1.15)) * smooth(-0.02, 0.08, t);
   return { y, th, t };
 }
 
@@ -243,10 +243,11 @@ export function pointAt(phi, y, ex, out, side0) {
     const sm = ex.smile, o = ex.open;
     let dz = 0;
     // 額・眉の骨・こめかみ
-    dz += 0.0012 * gauss2(ax - 0.032, y - 0.0330, 0.026, 0.0090);
+    const axs = Math.sqrt(ax * ax + 0.000036);   // 中心線で折れないように、ゆるい起伏は |x| を丸めて使う
+    dz += 0.0012 * gauss2(axs - 0.032, y - 0.0330, 0.026, 0.0090);
     dz -= 0.0010 * gauss2(ax - 0.066, y - 0.012, 0.012, 0.022);
     // ほお
-    dz += (0.0026 + 0.0030 * sm) * gauss2(ax - 0.0400, y + 0.0275 - 0.0045 * sm, 0.0205, 0.0160);
+    dz += (0.0026 + 0.0030 * sm) * gauss2(axs - 0.0400, y + 0.0275 - 0.0045 * sm, 0.0205, 0.0160);
     dz -= 0.0005 * gauss2(ax - 0.019, y + 0.020, 0.008, 0.009); // 目の下〜鼻わきのくぼみ
     // 鼻
     const nh = NOSE_H(y);
@@ -302,7 +303,7 @@ export function pointAt(phi, y, ex, out, side0) {
     {
       const yc = M.y0 + 0.0004 * sm + (0.0009 + 0.0052 * sm) - 0.0016 * o;
       const dmp = gauss2(ax - (hw + 0.0013), y - yc, 0.0028, 0.0030);
-      dz -= (0.0009 + 0.0010 * sm) * dmp; ao = Math.max(ao, 0.20 * dmp);
+      dz -= (0.0004 + 0.0009 * sm) * dmp; ao = Math.max(ao, 0.10 * dmp);
       // 笑ったときの法令線（ごく浅く）
       if (sm > 0) {
         const fx = 0.0150 + (y + 0.034) * -0.28;
@@ -323,7 +324,9 @@ export function pointAt(phi, y, ex, out, side0) {
       const ddyS = y > lc.up ? y - lc.up : y < lc.lo ? y - lc.lo : 0, ddy = Math.abs(ddyS);
       const above = y > lc.up;
       const dd = Math.hypot(ddx, ddy);
-      const wl = 1 - smoother(0.0020, lerp(0.0175, 0.0170, smooth(-1, 1, dd > 1e-9 ? ddyS / dd : 0)), dd);
+      // 目頭の側は顔の中心線まで届かせない（額〜鼻すじに折れ目を作らない）
+      const inner = s < 0 && dd > 1e-9 ? ddx / dd : 0;
+      const wl = 1 - smoother(0.0020, lerp(lerp(0.0175, 0.0170, smooth(-1, 1, dd > 1e-9 ? ddyS / dd : 0)), 0.0138, inner * inner), dd);
       if (wl > 0) {
         const ze = eyeSurfZ(ax, y, true);
         const inside = ddx === 0 && ddy === 0 && s > 0 && s < 1;

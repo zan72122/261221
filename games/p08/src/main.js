@@ -45,7 +45,7 @@ game.ready.then(() => {
   if (DEV) {
     // 開発・検証用: 時間を手で進める
     window.__g = {
-      game,
+      game, U,
       advance(sec, step = 1 / 30) { const n = Math.round(sec / step); for (let i = 0; i < n; i++) game.tick(step); game.render(); return game.info(); },
       render() { game.render(); },
       tap(x, y) { game.pointer('down', x, y); game.tick(1 / 30); game.pointer('up', x, y); },

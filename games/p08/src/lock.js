@@ -53,7 +53,7 @@ export class DynLock {
     this.nodes = []; for (let i = 0; i < NN; i++) this.nodes.push(new THREE.Vector3().lerpVectors(this.A, this.tip, i / (NN - 1)));
     this.vel = []; for (let i = 0; i < NN; i++) this.vel.push(new THREE.Vector3());
     const R = rng(909);
-    this.sub = []; for (let j = 0; j < NJ; j++) this.sub.push({ a: (j / NJ) * Math.PI * 2 + R.range(-0.3, 0.3), r: j === 0 ? 0 : R.range(0.7, 1.1), rnd: R(), tw: R.range(1.5, 3.5) * R.sign(), w: R.range(0.8, 1.2) });
+    this.sub = []; for (let j = 0; j < NJ; j++) this.sub.push({ a: (j / NJ) * Math.PI * 2 + R.range(-0.3, 0.3), r: j === 0 ? 0 : R.range(0.7, 1.1), rnd: R(), tw: R.range(4.5, 7.5), w: R.range(0.8, 1.2) });
     const nv = NJ * NN * K;
     this.pos = new Float32Array(nv * 3); this.nrm = new Float32Array(nv * 3); this.tan = new Float32Array(nv * 4); const lock = new Float32Array(nv * 4), idx = [];
     for (let j = 0; j < NJ; j++) for (let i = 0; i < NN; i++) for (let k = 0; k < K; k++) {

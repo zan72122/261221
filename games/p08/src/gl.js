@@ -122,14 +122,14 @@ vec3 winLight(vec3 P){
   vec2 wob = vec2(sin(q.y * 9.0 + uTime * 0.9) + sin(q.x * 13.0 - uTime * 0.63 + 1.7), cos(q.x * 8.0 + uTime * 0.71) + sin(q.y * 15.0 + uTime * 0.52)) * 0.0011 * uWobble;
   vec2 uv2 = uv - defl * 0.0105 * tt - wob * (0.4 + tt);
   if (uv2.x < 0.0 || uv2.x > 1.0 || uv2.y < 0.0 || uv2.y > 1.0) return vec3(0.0);
-  float lod = log2(1.0 + tt * 2.4);
+  float lod = log2(1.0 + tt * 1.3);
   vec3 c = texture2DLodEXT_(uWinGobo, uv2, lod);
   float curv = (texture2D(uWinAux, uv2).b - 0.5) * 2.0;
   float focus = 1.0 / clamp(1.0 + curv * 0.36 * tt, 0.6, 2.0);
   float shimmer = 1.0 + 0.05 * uWobble * sin(uTime * 1.7 + q.x * 21.0 + q.y * 17.0);
   // 壁の厚み（窓の穴のふち）にさえぎられる分
   float rev = 1.0;
-  { float zw = 3.12 - sqrt(max(0.01, 9.0 - P.x * P.x)) - 0.008;   // 壁の内面の奥行き（world.js の ROOM と同じ値）
+  { float zw = 3.12 - sqrt(max(0.01, 9.0 - Q.x * Q.x)) - 0.008;   // 壁の内面の奥行き（world.js の ROOM と同じ値）
     float tr = t + zw / min(dn, -0.05);
     vec3 Q2 = P + uWinDir * max(tr, 0.0); rev = smoothstep(1.055, 1.02, length(vec2(dot(Q2 - uWinC, uWinX), dot(Q2 - uWinC, uWinY))) / uWinR); }
   return uWinCol * c * focus * shimmer * rev * winShadow(P, t) * winTint(P);
