@@ -172,14 +172,14 @@ function lashGeometry(side, rng) {
     }
   };
   // upper lashes: longer and more swept towards the outer corner, gathered in soft clumps of three
-  const NUP = 60;
+  const NUP = 74;
   for (let i = 0; i < NUP; i++) {
     const u = 0.07 + 0.92 * (i + (rng() - 0.5) * 0.5) / (NUP - 1);
     const outer = Math.pow(Math.max(u, 0), 1.6);
-    const len = (0.0058 + 0.0070 * outer) * (0.86 + rng() * 0.3);
+    const len = (0.0066 + 0.0082 * outer) * (0.86 + rng() * 0.3);
     const clumpC = (Math.floor(i / 3) * 3 + 1) / (NUP - 1) * 0.92 + 0.07;
     const splay = (u - 0.42) * 1.25 + (clumpC - u) * 9.0 + (rng() - 0.5) * 0.12;
-    add(u, len, 0.00024 + rng() * 0.00006, splay, 1.0 + rng() * 0.25, 0, 0);
+    add(u, len, 0.00034 + rng() * 0.00008, splay, 1.0 + rng() * 0.25, 0, 0);
   }
   // lower lashes: short, sparse, outer two thirds
   const NLO = 15;
@@ -264,13 +264,13 @@ function browGeometry(head, side, rng) {
     return best;
   };
   // brow centre line: starts near the nose bridge, arches, tapers towards the temple
-  const N = 1000; const P = [], Nn = [], idx = [], si = [], sw = [], aB = [];
+  const N = 1500; const P = [], Nn = [], idx = [], si = [], sw = [], aB = [];
   const SEG = 4, SIDES = 3;
   for (let i = 0; i < N; i++) {
     const t = Math.pow(rng(), 0.9);                      // 0 = inner end, 1 = tail
     const cx = 0.0135 + t * 0.0475;
     const arch = 0.0062 + 0.0062 * Math.sin(Math.min(t / 0.66, 1) * Math.PI * 0.5) - 0.0075 * Math.pow(Math.max(t - 0.66, 0) / 0.34, 1.5);
-    const halfW = 0.0033 * (1 - 0.86 * Math.pow(t, 2.2)) + 0.0003;
+    const halfW = 0.0041 * (1 - 0.86 * Math.pow(t, 2.2)) + 0.0003;
     const off = (rng() * 2 - 1);
     const y = arch + off * halfW * (1.0 - 0.3 * rng());
     const v = surf(cx, y); if (v < 0) continue;
@@ -284,7 +284,7 @@ function browGeometry(head, side, rng) {
     const dn = dx * nx + dy * ny + dz * nz; dx -= dn * nx; dy -= dn * ny; dz -= dn * nz;
     const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
     const len = (0.0036 + rng() * 0.0022) * (1 - 0.35 * t);
-    const r0 = 0.00014 + rng() * 0.00005;
+    const r0 = 0.00017 + rng() * 0.00006;
     const base = P.length / 3;
     // side vector
     const sx = dy * nz - dz * ny, sy = dz * nx - dx * nz, sz = dx * ny - dy * nx;
@@ -321,7 +321,7 @@ function makeBrowMat() {
     vertMain: /* glsl */`vRnd = aB.w; transformed += exprDeform(aB.xyz - uHeadC);`,
     fragPars: /* glsl */`varying float vRnd;`,
     surface: /* glsl */`
-      s.albedo = mix(vec3(0.26, 0.15, 0.06), vec3(0.42, 0.27, 0.11), vRnd); s.rough = 0.4; s.spec = 0.5; s.wrap = 0.4;
+      s.albedo = mix(vec3(0.21, 0.12, 0.052), vec3(0.37, 0.225, 0.10), vRnd); s.rough = 0.4; s.spec = 0.5; s.wrap = 0.4;
     `,
   });
 }

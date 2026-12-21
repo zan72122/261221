@@ -152,12 +152,12 @@ export function makeSkinMat(extra = {}) {
       #endif
       float lip = vPaint.r, blush = vPaint.g, scalp = vPaint.b, thin = vPaint.a;
       float ao = vPaint2.r;
-      vec3 base = vec3(0.905, 0.640, 0.520);              // fair warm skin (linear)
+      vec3 base = vec3(0.905, 0.630, 0.500);              // fair warm skin (linear)
       vec3 col = base;
       // subtle large-scale tone variation + fine pore-level mottling
       float mott = vnoise3(vRest * 900.0) * 0.5 + vnoise3(vRest * 260.0) * 0.5;
       col *= 0.965 + 0.07 * mott;
-      col = mix(col, vec3(0.90, 0.40, 0.36), blush * 0.34);
+      col = mix(col, vec3(0.93, 0.36, 0.36), blush * 0.50);
       #ifdef IS_HEAD
       {
         vec3 q = vRest - uHeadC;
@@ -168,9 +168,17 @@ export function makeSkinMat(extra = {}) {
         float fk = smoothstep(0.17, 0.06, fr) * step(0.52, hash21(fi + 7.3)) * fm;
         col = mix(col, col * vec3(0.80, 0.60, 0.48), fk * 0.42);
         // lips
-        vec3 lipc = vec3(0.78, 0.235, 0.245);
+        // nostrils and the soft shadow under the nose tip
+        float axq = abs(q.x);
+        float nos = exp(-(pow((axq - 0.0070) / 0.0034, 2.0) + pow((q.y + 0.0545) / 0.0024, 2.0))) * smoothstep(0.070, 0.088, q.z);
+        col = mix(col, vec3(0.42, 0.15, 0.12), nos * 0.75);
+        float und = exp(-(pow(axq / 0.013, 2.0) + pow((q.y + 0.0580) / 0.0040, 2.0))) * smoothstep(0.070, 0.088, q.z);
+        col *= 1.0 - 0.20 * und;
+        float tipW = exp(-(pow(axq / 0.010, 2.0) + pow((q.y + 0.047) / 0.008, 2.0))) * smoothstep(0.085, 0.10, q.z);
+        col = mix(col, vec3(0.95, 0.52, 0.47), tipW * 0.22);
+        vec3 lipc = vec3(0.80, 0.205, 0.255);
         float lfine = vnoise2(vec2(q.x * 1500.0, q.y * 240.0));
-        col = mix(col, lipc * (0.97 + 0.06 * lfine), lip * 0.86);
+        col = mix(col, lipc * (0.97 + 0.06 * lfine), lip * 0.93);
         col = mix(col, vec3(0.30, 0.07, 0.08), vPaint2.g * 0.85);
         // eyelids: soft shadow tint + lash line along the upper lid edge
         vec3 dir; float rr; int side;
@@ -179,7 +187,7 @@ export function makeSkinMat(extra = {}) {
           float above = ep.y - ep.z;
           float sh = smoothstep(0.42, 0.0, above) * step(0.0, above + 0.03) * vPaint2.a;
           col = mix(col, col * vec3(0.80, 0.60, 0.58), sh * 0.45);
-          float line = smoothstep(0.075, 0.012, above) * step(-0.04, above) * smoothstep(0.0, 0.10, ep.x) * (0.55 + 0.45 * smoothstep(0.2, 0.9, ep.x));
+          float line = smoothstep(0.110, 0.022, above) * step(-0.04, above) * smoothstep(0.0, 0.10, ep.x) * (0.55 + 0.45 * smoothstep(0.2, 0.9, ep.x));
           col = mix(col, vec3(0.045, 0.028, 0.022), line * 0.94);
           float below = ep.w - ep.y;
           float line2 = smoothstep(0.045, 0.008, below) * step(-0.03, below) * smoothstep(0.25, 0.9, ep.x);
@@ -192,7 +200,7 @@ export function makeSkinMat(extra = {}) {
       col = mix(col, uScalpCol, scalp);
       s.albedo = col;
       s.ao = mix(0.35, 1.0, ao) * (1.0 - 0.6 * smoothstep(0.2, 0.9, vOpen));
-      s.rough = 0.45; s.spec = 1.0;
+      s.rough = 0.50; s.spec = 0.72;
       s.x = vec4(lip, thin, mix(0.25, 1.0, ao) * (1.0 - scalp), 1.0 - scalp);
       s.sheen = vec3(0.10, 0.085, 0.075) * (1.0 - lip) * (1.0 - scalp);
     `,

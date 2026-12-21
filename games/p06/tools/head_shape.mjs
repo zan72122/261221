@@ -74,6 +74,30 @@ function lips(ax, y) {
   return [dz, m];
 }
 
+// planar outline of the eye opening (projection of the lid curves on the face plane), as a convex polygon
+const ALM_FADE = 11.5, ALM_LH = 2.0;
+const ALM = (() => {
+  const N = 72, pts = [];
+  const P2 = (u, up) => { const a = (EYE.aIn + u * (EYE.aOut - EYE.aIn)) * DEG, b = (up ? lidUpper(u) : lidLower(u)) * DEG; return [EYE.rLid * 1000 * Math.sin(a) * Math.cos(b), EYE.rLid * 1000 * Math.sin(b)]; };
+  for (let i = 0; i < N; i++) pts.push(P2(i / N, false));          // lower lid, inner -> outer
+  for (let i = N; i > 0; i--) pts.push(P2(i / N, true));           // upper lid, outer -> inner
+  return pts;
+})();
+// nearest point on the outline: { d (0 inside), cx, cy }
+function almond(px, py) {
+  let best = 1e9, cx = px, cy = py, inside = true;
+  const n = ALM.length;
+  for (let i = 0; i < n; i++) {
+    const A = ALM[i], B = ALM[(i + 1) % n];
+    const ex = B[0] - A[0], ey = B[1] - A[1], wx = px - A[0], wy = py - A[1];
+    if (ex * wy - ey * wx < 0) inside = false;
+    const t = clamp((wx * ex + wy * ey) / (ex * ex + ey * ey), 0, 1);
+    const qx = A[0] + ex * t, qy = A[1] + ey * t, dd = (px - qx) * (px - qx) + (py - qy) * (py - qy);
+    if (dd < best) { best = dd; cx = qx; cy = qy; }
+  }
+  return inside ? { d: 0, cx: px, cy: py } : { d: Math.sqrt(best), cx, cy };
+}
+
 // ---------------- frontal height field ----------------
 const EX = EYE.cx * 1000, EY = EYE.cy * 1000, EZ = EYE.cz * 1000, RL = EYE.rLid * 1000;
 export function Zf(x, y, info) {
@@ -99,28 +123,37 @@ export function Zf(x, y, info) {
   if (y < -54 && y > -67.5) { const f = sstep(-67.5, -64.5, y) * (1 - sstep(-57.5, -54.5, y)); z -= 0.8 * f * g1(ax, 2.5); z += 0.3 * f * g1(ax - 4.1, 1.8); }
   // lips
   const L = lips(ax, y); z += L[0];
-  // closed lid shell (sphere cap) - the eye opening itself is carved at runtime in the vertex shader
-  const q = RL * RL - (ax - EX) * (ax - EX) - (y - EY) * (y - EY);
+  // closed lid shell: inside the almond the skin IS the lid sphere; outside it the sphere is continued along its
+  // tangent (saturating after a couple of mm) and cross-faded into the face over ALM_FADE mm measured on the face
+  // plane, so the eye never reads as a dome stuck onto the face and no wall forms beside the nose bridge.
+  // (the eye opening itself is carved at runtime in the vertex shader)
+  const dx = ax - EX, dy = y - EY;
   let lid = 0;
-  if (q > 0) {
-    const zl = EZ + Math.sqrt(q);
-    const dx = ax - EX, dy = y - EY, dzz = zl - EZ;
-    const a = Math.atan2(dx, dzz) / DEG, b = Math.asin(clamp(dy / RL, -1, 1)) / DEG;
-    const u = (a - EYE.aIn) / (EYE.aOut - EYE.aIn);
-    // orbital hollow: around the (slightly enlarged) almond the skin must sit behind the lid sphere
-    const uc = clamp(u, 0.0, 1.0);
-    const eU = b - lidUpper(uc), eL = lidLower(uc) - b;
-    const eS = Math.max(-u, u - 1) * (EYE.aOut - EYE.aIn);
-    const e = Math.max(eU, eL, eS);
-    const wgt = 1 - sstep(-2, 26, e);
-    if (wgt > 0) z -= wgt * wgt * Math.max(0, z - (zl - 0.9));
-    z = smax(z, zl, 5.0);
-    lid = (1 - sstep(4, 9, e));
+  if (Math.abs(dx) < 36 && Math.abs(dy) < 32) {
+    const al = almond(dx, dy);
+    if (al.d < ALM_FADE) {
+      const zz = Math.sqrt(Math.max(1, RL * RL - al.cx * al.cx - al.cy * al.cy));
+      let ze = EZ + zz;
+      if (al.d > 0) {
+        const nx = (dx - al.cx) / al.d, ny = (dy - al.cy) / al.d;
+        const sl = -(al.cx * nx + al.cy * ny) / zz;
+        ze += sl * ALM_LH * (1 - Math.exp(-al.d / ALM_LH));
+      }
+      const w = 1 - sstep(0, ALM_FADE, al.d);
+      z += (ze - z) * w;
+      lid = 1 - sstep(1.8, 4.1, al.d);
+    }
     // upper lid crease
-    if (u > 0.1 && u < 1.1) {
-      const bc = lidUpper(uc) + 6.0 + 3.5 * uc;
-      const env = sstep(0.1, 0.32, u) * (1 - sstep(0.94, 1.1, u));
-      z -= 0.6 * env * g1(b - bc, 1.7);
+    const q = RL * RL - dx * dx - dy * dy;
+    if (q > 0) {
+      const a = Math.atan2(dx, Math.sqrt(q)) / DEG, b = Math.asin(clamp(dy / RL, -1, 1)) / DEG;
+      const u = (a - EYE.aIn) / (EYE.aOut - EYE.aIn);
+      if (u > 0.1 && u < 1.1) {
+        const uc = clamp(u, 0, 1);
+        const bc = lidUpper(uc) + 6.0 + 3.5 * uc;
+        const env = sstep(0.1, 0.32, u) * (1 - sstep(0.94, 1.1, u));
+        z -= 0.6 * env * g1(b - bc, 1.7);
+      }
     }
   }
   if (info) { info.lip = L[1]; info.lid = lid; info.line = (1 - sstep(MOUTH.hw - 2.5, MOUTH.hw + 0.5, ax)) * g1(y - lipLine(ax), 0.55); }

@@ -9,7 +9,7 @@ export const EYE = {
   aIn: -49, aOut: 48, bIn: -5.5, bOut: 3.5,
   hU: 31, eU: 0.60, skU: 0.35,
   hL: 16, eL: 0.78, skL: 0.40,
-  irisR: 0.0093,
+  irisR: 0.0102,
 };
 export function lidU(aDeg) { return (aDeg - EYE.aIn) / (EYE.aOut - EYE.aIn); }
 export function lidUpper(u) { const q = Math.max(0, 4 * u * (1 - u)); return EYE.bIn + (EYE.bOut - EYE.bIn) * u + EYE.hU * Math.pow(q, EYE.eU) * (1 + EYE.skU * (0.5 - u)); }

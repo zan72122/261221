@@ -3,6 +3,7 @@ import { THREE } from '../core.js';
 import { J, BONES, BI, ARM_DIR, HAND_V, FINGERS, FINGER_NAMES, handDirToWorld, UPPER_LEN, FORE_LEN, THIGH_LEN, SHIN_LEN, BRAID_N } from './skel.js';
 
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+export const HEAD_SCALE = 1.10;
 const DEG = Math.PI / 180;
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Vector3();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
@@ -48,6 +49,7 @@ export class Rig {
     });
     this.root.updateMatrixWorld(true);
     this.skeleton = new THREE.Skeleton(this.bones);
+    this.bones[BI.head].scale.setScalar(HEAD_SCALE);
     this.wq = BONES.map(() => new THREE.Quaternion());      // world quaternions (bind = identity)
     this.parent = BONES.map((b) => (b.parent ? BI[b.parent] : -1));
     this.B = {}; BONES.forEach((b, i) => { this.B[b.name] = this.bones[i]; });
@@ -208,10 +210,12 @@ export class Rig {
       target.set(s.sg * tx, ty, tz).applyQuaternion(this.chestQ).add(s.shoulderW);
       pole.set(s.sg * p['a' + k + 'px'], p['a' + k + 'py'], p['a' + k + 'pz']).normalize().applyQuaternion(this.chestQ);
     }
-    this._ik(s.shoulderW, target, UPPER_LEN, FORE_LEN, pole, s.armInv, s.armInv, wq[s.ids.upper], wq[s.ids.fore], s.elbowW);
+    const sc = (opt && opt.scale) || 1;
+    this.bones[s.ids.upper].scale.setScalar(sc); s.scale = sc;
+    this._ik(s.shoulderW, target, UPPER_LEN * sc, FORE_LEN * sc, pole, s.armInv, s.armInv, wq[s.ids.upper], wq[s.ids.fore], s.elbowW);
     // wrist position actually reached
     const fdir = new THREE.Vector3().copy(ARM0[s.sfx]).applyQuaternion(wq[s.ids.fore]);
-    s.wristW.copy(s.elbowW).addScaledVector(fdir, FORE_LEN);
+    s.wristW.copy(s.elbowW).addScaledVector(fdir, FORE_LEN * sc);
     // hand: palm faces away from the elbow pole (inside of the arm's curve), fingers continue the forearm with a soft break
     const flex = (opt && opt.flex !== undefined) ? opt.flex : p['a' + k + 'f'];
     const roll = (opt && opt.roll !== undefined) ? opt.roll : p['a' + k + 'r'];
@@ -261,6 +265,6 @@ export class Rig {
   }
   /** world position of a bone joint (after root.updateMatrixWorld) */
   jointWorld(name, out) { return out.setFromMatrixPosition(this.B[name].matrixWorld); }
-  headTop(out) { return out.set(0, 0.112, 0.0).applyQuaternion(this.headQ).add(_a.setFromMatrixPosition(this.B.head.matrixWorld)).add(_b.set(0, 0.06, 0.012).applyQuaternion(this.headQ)); }
+  headTop(out) { return out.set(0, 0.112 * HEAD_SCALE + 0.006, 0.0).applyQuaternion(this.headQ).add(_a.setFromMatrixPosition(this.B.head.matrixWorld)).add(_b.set(0, 0.06 * HEAD_SCALE, 0.012).applyQuaternion(this.headQ)); }
 }
 const ARM0 = { L: new THREE.Vector3(ARM_DIR[0], ARM_DIR[1], ARM_DIR[2]), R: new THREE.Vector3(-ARM_DIR[0], ARM_DIR[1], ARM_DIR[2]) };

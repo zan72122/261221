@@ -183,7 +183,8 @@ function tubeGeo(curves, sides = 4, withSkin = false) {
     for (let i = 0; i < m; i++) {
       const p = c.pts[i]; const s = i / (m - 1);
       t.copy(c.pts[Math.min(i + 1, m - 1)]).sub(c.pts[Math.max(i - 1, 0)]).normalize();
-      n.addScaledVector(t, -n.dot(t)).normalize(); b.crossVectors(t, n);
+      if (c.out) { n.crossVectors(c.out[i], t); if (n.lengthSq() < 1e-8) n.set(1, 0, 0); n.normalize(); } else n.addScaledVector(t, -n.dot(t)).normalize();
+      b.crossVectors(t, n);
       const r = c.r(s); const ell = c.ell || 1;
       for (let k = 0; k < sides; k++) {
         const a = k / sides * Math.PI * 2 + (c.twist ? c.twist(s) : 0); const ca = Math.cos(a), sa = Math.sin(a);
@@ -231,16 +232,16 @@ function buildTendrils(head, headBone) {
   };
   for (const sg of [1, -1]) {
     const root = surf(sg * 64, 22).add(new THREE.Vector3(sg * 0.004, 0, 0.003));
-    const NS = 46, M = 22, LEN = sg > 0 ? 0.175 : 0.160;
+    const NS = 64, M = 24, LEN = sg > 0 ? 0.185 : 0.170;
     for (let k = 0; k < NS; k++) {
       const ox = (rnd() - 0.5), oz = (rnd() - 0.5), ph = rnd() * 6.28, lenK = LEN * (0.8 + 0.3 * rnd());
       const pts = [];
       for (let i = 0; i < M; i++) {
         const s = i / (M - 1);
-        const spread = 0.0045 * (0.6 + 1.2 * s);
+        const spread = 0.0075 * (0.5 + 1.3 * s);
         const curl = sstep(0.55, 1.0, s); const ca = curl * 4.2 + ph * 0.15;
         const p = new THREE.Vector3(
-          root.x + sg * (0.007 * Math.sin(Math.PI * s * 0.9) + 0.004 * s) + ox * spread + sg * 0.012 * curl * Math.sin(ca),
+          root.x + sg * (0.009 * Math.sin(Math.PI * s * 0.9) + 0.004 * s) + ox * spread + sg * 0.014 * curl * Math.sin(ca) + 0.004 * Math.sin(s * 9.0 + ph),
           root.y - lenK * s + 0.010 * curl * (1 - Math.cos(ca)),
           root.z + 0.016 * Math.sin(Math.PI * s * 0.7) + oz * spread + 0.010 * curl * Math.sin(ca * 0.7 + 1.0),
         ).add(off);
@@ -264,6 +265,53 @@ function buildTendrils(head, headBone) {
   setCast(mesh, {});
   mesh.frustumCulled = false;
   headBone.add(mesh);
+  return mesh;
+}
+
+// curtain bangs: flattened locks that sweep from the parting across the forehead towards the temples (head-bone local)
+function buildBangs(head, headBone) {
+  const hc = SK.headCenter, hp = J.head;
+  const off = new THREE.Vector3(hc[0] - hp[0], hc[1] - hp[1], hc[2] - hp[2]);
+  const { NU, NV, pos, nrm } = head;
+  const surf = (thDeg, y, nOut) => {
+    let best = 0, bd = 1e9;
+    for (let v = 0; v < NU * NV; v += 5) {
+      const z = pos[v * 3 + 2] - hc[2]; if (z < -0.03) continue;
+      const x = pos[v * 3] - hc[0], yy = pos[v * 3 + 1] - hc[1];
+      const th = Math.atan2(x, z) / DEG; const dd = (th - thDeg) * (th - thDeg) * 0.25 + (yy * 1000 - y) * (yy * 1000 - y);
+      if (dd < bd) { bd = dd; best = v; }
+    }
+    nOut.set(nrm[best * 3], nrm[best * 3 + 1], nrm[best * 3 + 2]);
+    return new THREE.Vector3(pos[best * 3] - hc[0], pos[best * 3 + 1] - hc[1], pos[best * 3 + 2] - hc[2]);
+  };
+  const curves = [];
+  // side-swept fringe: parted on her right, the long side sweeps across the forehead to her left temple,
+  // the short side tucks back towards her right ear
+  const part = -20;
+  for (const sg of [1, -1]) {
+    const NL = sg > 0 ? 42 : 18;
+    for (let k = 0; k < NL; k++) {
+      const f = k / (NL - 1);
+      let th0, th1, y1;
+      if (sg > 0) { th0 = part + 2 + 60 * f; th1 = Math.min(82, th0 + 48 - 12 * f + 6 * rnd()); y1 = 20 - 50 * f - 6 * rnd(); }
+      else { th0 = part - 2 - 26 * f; th1 = th0 - 20 - 10 * (1 - f) - 6 * rnd(); y1 = 26 - 50 * f - 6 * rnd(); }
+      const y0 = hairlineY(Math.abs(th0)) + 12 + 3 * rnd();
+      const M = 17, pts = [], outs = [];
+      const bulge = 0.0040 + 0.0030 * rnd();
+      for (let i = 0; i < M; i++) {
+        const s = i / (M - 1);
+        const th = th0 + (th1 - th0) * Math.pow(s, 1.15), y = y0 + (y1 - y0) * Math.pow(s, 0.85);
+        const n = new THREE.Vector3(); const p = surf(th, y, n);
+        p.addScaledVector(n, 0.0030 + 0.0105 * (1 - s) * (1 - s) + bulge * Math.sin(Math.PI * Math.min(1, s * 1.1)) + 0.0007 * (k % 3)).add(off);
+        pts.push(p); outs.push(n);
+      }
+      const w0 = 0.0064 + 0.002 * rnd();
+      curves.push({ pts, out: outs, r: (s) => w0 * (0.60 + 0.40 * Math.sin(Math.PI * Math.min(1, s * 1.2 + 0.15))) * (1 - 0.8 * Math.pow(s, 3)), ell: 0.30, rnd: rnd(), sway: (s) => 0.06 * s * s, len: 3 });
+    }
+  }
+  const g = tubeGeo(curves, 7);
+  const mesh = new THREE.Mesh(g, hairMat('braid'));
+  setCast(mesh, {}); mesh.frustumCulled = false; headBone.add(mesh);
   return mesh;
 }
 
@@ -353,6 +401,7 @@ export function buildHair(pr) {
   const rig = pr.rig, headBone = rig.B.head;
   const cap = buildCap(pr.head, headBone);
   const tendrils = buildTendrils(pr.head, headBone);
+  const bangs = buildBangs(pr.head, headBone);
   const br = buildBraid(rig);
   const bow = buildBow(headBone, br.decoMat);
   // ---- braid simulation (verlet chain in world space)
@@ -408,7 +457,7 @@ export function buildHair(pr) {
   }
   const yawQ = new THREE.Quaternion(); const eu = new THREE.Euler();
   const api = {
-    cap, tendrils, bow, ...br, points: p,
+    cap, tendrils, bangs, bow, ...br, points: p,
     update(dt) {
       // head yaw for braid twist
       headBone.matrixWorld.decompose(hpw, hq, tmp2); eu.setFromQuaternion(hq, 'YXZ'); yawQ.setFromAxisAngle(down, -eu.y);

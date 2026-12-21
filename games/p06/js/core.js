@@ -29,7 +29,8 @@ export const G = {
   uOrbDepth0: { value: null }, uOrbDepth1: { value: null }, uOrbDepth2: { value: null },
   uOrbTrans0: { value: null }, uOrbTrans1: { value: null }, uOrbTrans2: { value: null },
   uOrbCount: { value: 1 },
-  uShadowDark: { value: 1.0 },          // 1 = physically black shadow from the orb, <1 lifts it
+  uShadowDark: { value: 1.0 },
+  uOrbFall: { value: 0.15 },          // 1 = physically black shadow from the orb, <1 lifts it
   uMoonDir: { value: v3(-0.5, 0.75, 0.2).normalize() },   // direction TOWARDS the moon
   uMoonCol: { value: lin(0x8fb4ff, 0.0) },
   uMoonVP: { value: new THREE.Matrix4() },
@@ -77,7 +78,7 @@ uniform vec4 uOrbB[${NUM_ORB}];
 uniform sampler2D uOrbDepth0; uniform sampler2D uOrbDepth1; uniform sampler2D uOrbDepth2;
 uniform sampler2D uOrbTrans0; uniform sampler2D uOrbTrans1; uniform sampler2D uOrbTrans2;
 uniform int uOrbCount;
-uniform float uShadowDark;
+uniform float uShadowDark; uniform float uOrbFall;
 uniform vec3 uMoonDir; uniform vec3 uMoonCol; uniform mat4 uMoonVP; uniform sampler2D uMoonDepth;
 uniform vec3 uMoonWinC; uniform vec3 uMoonWinU; uniform vec3 uMoonWinN; uniform vec4 uMoonWinS;
 uniform vec3 uCandlePos[${NC}];
@@ -276,7 +277,7 @@ vec3 lightAll(Surf s, vec3 wp, vec3 V){
 ${[0, 1, 2].map((i) => /* glsl */`
   if (uOrbCount > ${i}) {
     vec3 Lv = uOrbPos[${i}] - wp; float d2 = dot(Lv, Lv); vec3 L = Lv * inversesqrt(d2);
-    vec3 rad = uOrbCol[${i}] / (d2 + 0.15);
+    vec3 rad = uOrbCol[${i}] / (d2 + uOrbFall);
 #if SHQ > 0
     rad *= orbShadow${i}(wp, s.Ng * (dot(s.Ng, L) < 0.0 ? -1.0 : 1.0), rnd);
 #endif

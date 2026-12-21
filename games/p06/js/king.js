@@ -737,8 +737,8 @@ export async function buildKing(engine) {
     // ---------- head / eyes smoothing ----------
     const ks = 1 - Math.exp(-dt * (R || state === 'startle' ? 13 : 2.2)), ke = 1 - Math.exp(-dt * (R ? 18 : 7));
     headYaw += (yawT * 0.65 * lookW + hYawT - headYaw) * ks;
-    headPitch += (-pitT * 0.5 * lookW + hPitchT - headPitch) * ks;
-    eyeYaw += (clamp(yawT * 0.35 * lookW + eYawT, -0.55, 0.55) - eyeYaw) * ke; eyePitch += (clamp(-pitT * 0.5 * lookW + ePitchT, -0.5, 0.4) - eyePitch) * ke;
+    headPitch += (-pitT * 0.18 * lookW + hPitchT - headPitch) * ks;   // small: the crown must stay put (shadow target); the eyes do most of the vertical looking
+    eyeYaw += (clamp(yawT * 0.35 * lookW + eYawT, -0.55, 0.55) - eyeYaw) * ke; eyePitch += (clamp(-pitT * 0.7 * lookW + ePitchT, -0.5, 0.4) - eyePitch) * ke;
     // blink
     blinkIn -= dt; if (blinkIn <= 0) { blinkT = 0; blinkIn = 2.2 + Math.random() * 3.2; }
     blinkT += dt; const blink = blinkT < 0.17 ? Math.sin(blinkT / 0.17 * PI) : 0;
@@ -843,4 +843,3 @@ export async function buildKing(engine) {
   update(1 / 60, 0);
   return api;
 }
-export const _dbg = { robeSDF, collarSDF, headSDF, beardSDF, aoOf, sculpt, handSDF, bootSDF, hairSDF, stacheSDF, browSDF };
