@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>p06 dev</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style></head>
+<body><canvas id="c"></canvas>
+<script type="module">
+// dev harness:  dev.html?m=<module in tools/dev/>   The module exports async build(engine, api) -> optional object merged into window.P06
+import { Engine } from '../js/engine.js';
+import * as core from '../js/core.js';
+const q = new URLSearchParams(location.search);
+const engine = new Engine(document.getElementById('c'), { paused: true, maxPixelRatio: 1, shadow: { size0: +(q.get('sm') || 2048), sizeN: 1024 } });
+const THREE = core.THREE;
+const P = window.P06 = {
+  engine, core, THREE,
+  advance: (s, step) => engine.advance(s, step || 1 / 30),
+  frame: () => engine.frame(0),
+  cam: (px, py, pz, tx, ty, tz, fov) => { const c = engine.camera; c.position.set(px, py, pz); c.lookAt(tx, ty, tz); if (fov) { c.fov = fov; c.updateProjectionMatrix(); } engine.frame(0); },
+  orb: (x, y, z) => { core.G.uOrbPos.value[0].set(x, y, z); engine.frame(0); },
+};
+try {
+  const mod = await import(`./dev/${q.get('m') || 'testcore'}.js`);
+  const extra = await mod.build(engine, P);
+  if (extra) Object.assign(P, extra);
+  engine.frame(1 / 30);
+} catch (e) { console.error('dev build failed: ' + (e && e.stack || e)); }
+window.__ready = true;
+</script></body></html>
