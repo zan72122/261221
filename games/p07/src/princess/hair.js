@@ -8,14 +8,15 @@
 //                        z: 風ゆれの重み（0 で固定）   w: 明るさ（谷や内側を 0 に近づける AO。ふつう 1）
 // 色の式（fragment の hairShade）の要点:
 //   拡散   = key * mix(sqrt(1-(T·L)^2), 1, 0.3) * wrap(N·L)          （Kajiya-Kay ＋ 回り込み）
-//   反射   = key * [ pow(sin(T1,H), 170)*0.30*白金 + pow(sin(T2,H), 34)*0.55*髪色 ]   T1,T2 = T を法線方向へずらしたもの（毛ごとにばらつく）
-//   自発光 = HAIR_GLOW_COL * uHairGlow * (0.30 + 脈) * 髪色の明るさ ＋ uLit * opts.lit（コイル用。8〜20 を想定）
+//   反射   = key * [ pow(sin(T1,H), 170)*0.11*淡い金 + pow(sin(T2,H), 34)*0.42*髪色 ]   T1,T2 = T を法線方向へずらしたもの（毛ごとにばらつく）
+//   自発光 = HAIR_EMIT(1.0,0.60,0.22) * uHairGlow * (0.20 + 0.75*脈) * 毛ごとの明るさ ＋ uLit * opts.lit（コイル用。8〜20 を想定）
 import * as THREE from '../../lib/three.module.js';
 import { GLSL_LIGHT_DECL, sharedUniforms, LIGHT_UNIFORM_NAMES } from '../shared.js';
 import { GLSL_LIGHT_FN } from './skin.js';
 import { decodePos } from './binload.js';
+import { FD } from './facedef.js';
 
-export const HAIR = { base: [0.56, 0.39, 0.165], tip: [0.86, 0.67, 0.36] };   // リニア色（根元・影側／毛先・明るい毛）
+export const HAIR = { base: [0.36, 0.185, 0.038], tip: [0.60, 0.34, 0.085] };   // リニア色（根元・影側／毛先・明るい毛）
 // 髪だけで共有するユニフォーム（脈の位相は姫の update が進める）
 export const HAIR_U = {
   uHairPhase: { value: 0 },
@@ -27,12 +28,14 @@ export const GLSL_HAIR = /* glsl */`
 uniform float uHairPhase;
 const vec3 HAIR_BASE = ${v3(HAIR.base)};
 const vec3 HAIR_TIP = ${v3(HAIR.tip)};
+const vec3 HAIR_EMIT = vec3(1.0, 0.60, 0.22);
+vec3 hnrm(vec3 v){ return v * inversesqrt(max(dot(v, v), 1e-10)); }
 float hh1(float n){ return fract(sin(n * 12.9898) * 43758.5453); }
 float hn1(float x){ float i = floor(x), f = fract(x); f = f*f*(3.0 - 2.0*f); return mix(hh1(i), hh1(i + 1.0), f); }
 // 光の脈（根元 g=0 から末端 g=1 へ流れる）。uCharge が上がるほど細かく多く、位相は CPU 側で速くなる
 float hairPulse(float g){
   float a = fract((g - uHairPhase) * 4.0), b = fract((g - uHairPhase * 1.6) * 13.0 + 0.37);
-  float pa = exp(-pow((a - 0.5) / 0.17, 2.0)), pb = exp(-pow((b - 0.5) / 0.20, 2.0));
+  float xa = (a - 0.5) / 0.17, xb = (b - 0.5) / 0.20; float pa = exp(-xa*xa), pb = exp(-xb*xb);
   return mix(pa * 0.45, pa * 0.7 + pb * 1.25, uCharge) + uLit * (0.35 + 0.4 * pb);
 }
 // T: 毛の向き, N: 面の法線, hu: aHU。litBoost: uLit のときの追加発光（コイル用）
@@ -44,15 +47,17 @@ vec3 hairShade(vec3 P, vec3 T, vec3 N, vec3 V, vec4 hu, float litBoost, float gl
   vec3 alb = mix(HAIR_BASE, HAIR_TIP, clamp(0.15 + 0.55 * clump + 0.45 * (fine - 0.5), 0.0, 1.0));
   alb *= 0.82 + 0.36 * mid;
   // 毛ごとに法線を少し振る（束の中の凹凸）
-  vec3 Bt = normalize(cross(N, T));
-  N = normalize(N + Bt * ((fine - 0.5) * 0.55 + (mid - 0.5) * 0.35));
-  vec3 T1 = normalize(T + N * (-0.10 + 0.28 * (clump - 0.5) + 0.16 * (fine - 0.5)));
-  vec3 T2 = normalize(T + N * (0.20 + 0.30 * (mid - 0.5)));
+  T = hnrm(T + N * 1e-4);
+  vec3 Bt = hnrm(cross(N, T));
+  N = hnrm(N + Bt * ((fine - 0.5) * 0.55 + (mid - 0.5) * 0.35));
+  vec3 T1 = hnrm(T + N * (-0.10 + 0.28 * (clump - 0.5) + 0.16 * (fine - 0.5)));
+  vec3 T2 = hnrm(T + N * (0.20 + 0.30 * (mid - 0.5)));
   vec3 Lk; vec3 key = lensIrr(P, Lk);
   float ndl = dot(N, Lk);
   float wrap = clamp((ndl + 0.60) / 1.60, 0.0, 1.0);
   float tl = dot(T, Lk);
   vec3 light = key * mix(sqrt(max(1.0 - tl*tl, 0.0)), 1.0, 0.3) * wrap * mix(0.45, 1.0, shade);
+  light *= 0.85;
   light += ambientIrr(N) * 1.5 * shade;
   float nm = dot(N, uMoonDir); vec3 moon = uMoonCol * uMoonLocal;
   float tm = dot(T, uMoonDir);
@@ -60,21 +65,22 @@ vec3 hairShade(vec3 P, vec3 T, vec3 N, vec3 V, vec4 hu, float litBoost, float gl
   light += vec3(0.75, 0.85, 1.0) * uFlash * clamp((dot(N, uFlashDir) + 0.5) / 1.5, 0.0, 1.0) * 1.5;
   vec3 col = alb * light;
   // 二段のハイライト
-  vec3 H = normalize(Lk + V);
-  float s1 = sqrt(max(1.0 - pow(dot(T1, H), 2.0), 0.0)), s2 = sqrt(max(1.0 - pow(dot(T2, H), 2.0), 0.0));
+  vec3 H = hnrm(Lk + V);
+  float d1 = dot(T1, H), d2 = dot(T2, H);
+  float s1 = sqrt(max(1.0 - d1*d1, 0.0)), s2 = sqrt(max(1.0 - d2*d2, 0.0));
   float gate = smoothstep(-0.35, 0.35, ndl) * mix(0.35, 1.0, shade);
-  col += key * (pow(s1, 170.0) * 0.30 * vec3(1.0, 0.95, 0.84) + pow(s2, 34.0) * 0.55 * alb) * gate * (0.55 + 0.9 * fine);
-  vec3 Hm = normalize(uMoonDir + V);
-  float sm = sqrt(max(1.0 - pow(dot(T1, Hm), 2.0), 0.0));
-  col += moon * pow(sm, 90.0) * 0.5 * smoothstep(-0.3, 0.4, nm) * shade;
+  col += key * (pow(s1, 170.0) * 0.11 * vec3(1.0, 0.88, 0.66) + pow(s2, 34.0) * 0.42 * alb) * gate * (0.55 + 0.9 * fine);
+  vec3 Hm = hnrm(uMoonDir + V);
+  float dm = dot(T1, Hm); float sm = sqrt(max(1.0 - dm*dm, 0.0));
+  col += moon * pow(sm, 90.0) * 0.35 * smoothstep(-0.3, 0.4, nm) * shade;
   // 輪郭を透ける光（うしろからの月・稲光・空）
   float rim = pow(1.0 - max(dot(N, V), 0.0), 2.5);
   col += alb * (moon * 0.9 * clamp(0.6 - dot(V, uMoonDir), 0.0, 1.2) + uAmbSky * 2.5 + vec3(0.75, 0.85, 1.0) * uFlash) * rim * 0.55 * shade;
   // 自発光（昼にためた日光）と光の脈
   float pulse = hairPulse(hu.y);
   float lum = 0.55 + 0.9 * clump * fine + 0.25 * mid;
-  vec3 glow = HAIR_GLOW_COL * uHairGlow * (0.30 + pulse) * lum * mix(0.5, 1.0, shade) * glowMul;
-  glow += vec3(1.0, 0.86, 0.60) * uLit * litBoost * (0.55 + 0.9 * fine * clump + 0.5 * pulse);
+  vec3 glow = HAIR_EMIT * uHairGlow * (0.20 + 0.75 * pulse) * lum * mix(0.5, 1.0, shade) * glowMul;
+  glow += vec3(1.0, 0.82, 0.50) * uLit * litBoost * (0.55 + 0.9 * fine * clump + 0.5 * pulse);
   return col + glow;
 }
 `;
@@ -97,7 +103,7 @@ export function hairMaterial(opts = {}) {
       varying vec3 vWPos; varying vec3 vWNor; varying vec3 vWTan; varying vec4 vHU;
       void main(){
         vec3 p = position, n = normal, t = aTan;
-        ${head ? 'p = uHeadPivot + qrot(uHeadQ, p - uHeadPivot); n = qrot(uHeadQ, n); t = qrot(uHeadQ, t);' : ''}
+        ${head ? `p = uHeadPivot + qrot(uHeadQ, (p - uHeadPivot) * ${FD.headScale.toFixed(4)}); n = qrot(uHeadQ, n); t = qrot(uHeadQ, t);` : ''}
         vec4 w = modelMatrix * vec4(p, 1.0);
         float sw = aHU.z;
         if (sw > 0.0) {
@@ -108,7 +114,7 @@ export function hairMaterial(opts = {}) {
                     + cross(wd, vec3(0.0, 1.0, 0.0)) * 0.35 * sin(uTime * 5.3 + ph * 2.1)) * (uSway * g * sw);
           w.xyz += uHairLag * sw;
         }
-        vWPos = w.xyz; vWNor = normalize(mat3(modelMatrix) * n); vWTan = normalize(mat3(modelMatrix) * t); vHU = aHU;
+        vWPos = w.xyz; vWNor = normalize(mat3(modelMatrix) * n); vWTan = mat3(modelMatrix) * t; vHU = aHU;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: /* glsl */`
@@ -119,8 +125,8 @@ export function hairMaterial(opts = {}) {
       uniform float uLitBoost; uniform float uGlowMul;
       varying vec3 vWPos; varying vec3 vWNor; varying vec3 vWTan; varying vec4 vHU;
       void main(){
-        vec3 N = normalize(vWNor); if (!gl_FrontFacing) N = -N;
-        vec3 col = hairShade(vWPos, normalize(vWTan), N, normalize(cameraPosition - vWPos), vHU, uLitBoost, uGlowMul);
+        vec3 N = hnrm(vWNor); if (!gl_FrontFacing) N = -N;
+        vec3 col = hairShade(vWPos, vWTan, N, normalize(cameraPosition - vWPos), vHU, uLitBoost, uGlowMul);
         gl_FragColor = vec4(col, 1.0);
       }`,
   });

@@ -65,7 +65,8 @@ uniform float uTwist; uniform vec4 uPWind;
 vec3 skirtP(float phi, float v){
   float vv = v * (uLayer.y + uLayer.z * abs(sin(phi * 4.0)));
   float sp = sin(phi), cp = cos(phi);
-  float wr = uSkirt.x * uSkirt.y / sqrt(pow(uSkirt.y * sp, 2.0) + pow(uSkirt.x * cp, 2.0));
+  float wr = uSkirt.x * uSkirt.y / sqrt(uSkirt.y * uSkirt.y * sp * sp + uSkirt.x * uSkirt.x * cp * cp);
+  vv = max(vv, 0.0);
   float r = wr + (uSkirt2.y - wr) * pow(vv, 0.75) + uLayer.x * (0.25 + 0.75 * smoothstep(0.0, 0.2, vv));
   float fold = sin(phi * 11.0 + 1.2 * sin(phi * 3.0) + uLayer.x * 40.0) * 0.6 + sin(phi * 17.0 + 2.0) * 0.4;
   r += 0.046 * pow(vv, 1.35) * fold;
@@ -116,7 +117,7 @@ export function makeClothMaterial(bodyU, { mode = 'plain', colA = COL.rose, colB
         float phi = position.x, v = position.y;
         vec3 p = skirtP(phi, v);
         vec3 dv = skirtP(phi, v + 0.012) - skirtP(phi, v - 0.012), dp = skirtP(phi + 0.012, v) - skirtP(phi - 0.012, v);
-        vec3 n = normalize(cross(dv, dp));
+        vec3 n = cross(dv, dp); n *= inversesqrt(max(dot(n, n), 1e-12));
         float vv = v * uLayer.y;
         float band = uLayer.w > 0.5 ? smoothstep(0.955, 0.975, v) : smoothstep(0.900, 0.912, v) * (1.0 - smoothstep(0.948, 0.960, v));
         vC = vec4(pow(vv, 1.2), band, phi, mix(0.55, 1.0, smoothstep(0.0, 0.25, v)) * (uLayer.w > 0.5 ? 1.0 : mix(0.75, 1.0, smoothstep(0.5, 0.9, vv))));
@@ -134,7 +135,7 @@ export function makeClothMaterial(bodyU, { mode = 'plain', colA = COL.rose, colB
         float u = position.x, s = position.y, k = position.z;
         vec3 p = ribP(u, s, k);
         vec3 du = ribP(u + 0.02, s, k) - ribP(max(u - 0.02, 0.0), s, k), ds = ribP(u, s + 0.2, k) - ribP(u, s - 0.2, k);
-        vec3 n = normalize(cross(du, ds));
+        vec3 n = cross(du, ds); n *= inversesqrt(max(dot(n, n), 1e-12));
         vC = vec4(u * 0.6, smoothstep(0.80, 0.90, abs(s)), u, 1.0);
         vec4 w = modelMatrix * vec4(p, 1.0);
         vWPos = w.xyz; vWNor = normalize(mat3(modelMatrix) * n);
@@ -147,7 +148,7 @@ export function makeClothMaterial(bodyU, { mode = 'plain', colA = COL.rose, colB
       varying vec3 vWPos; varying vec3 vWNor; varying vec4 vC;
       void main(){
         vec3 p = position;
-        p += vec3(0.0, 0.35, 1.0) * (uBreath * 0.0035 * exp(-pow((position.y + 0.295) / 0.075, 2.0)) * smoothstep(-0.05, 0.03, position.z));
+        float by = (position.y + 0.295) / 0.075; p += vec3(0.0, 0.35, 1.0) * (uBreath * 0.0035 * exp(-by*by) * smoothstep(-0.05, 0.03, position.z));
         vC = vec4(smoothstep(-0.26, -0.43, position.y) * 0.35, 0.0, 0.0, aMask.y);
         vec4 w = modelMatrix * vec4(p, 1.0);
         vWPos = w.xyz; vWNor = normalize(mat3(modelMatrix) * normal);

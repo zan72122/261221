@@ -41,7 +41,11 @@ export function hairSDF(x, y, z) {
   return d;
 }
 // 流れの向き（面に沿って G の方へ）
-function flow(n) { const d = dot(AX, n); return norm([AX[0] - d * n[0], AX[1] - d * n[1], AX[2] - d * n[2]]); }
+function flow(n) {
+  const d = dot(AX, n), v = [AX[0] - d * n[0], AX[1] - d * n[1], AX[2] - d * n[2]];
+  if (Math.hypot(v[0], v[1], v[2]) < 0.08) { const e = dot(E2, n); return norm([E2[0] - e * n[0], E2[1] - e * n[1], E2[2] - e * n[2]]); }   // 極（法線が軸と平行）では別の向きで代える
+  return norm(v);
+}
 
 let seed = 12345;
 const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -130,41 +134,51 @@ export function bakeHair(file, log) {
       if (u > (o.free ?? 2)) { nr.push(nr[nr.length - 1]); continue; }      // 先のほうは体から離れて自由に垂れる
       snap(both, pts[i], clr, 6); nr.push(gradN(both, pts[i]));
     }
-    addLock(L, pts, nr, { sides: o.sides || 10, id: id++, w: o.w, t: o.t, rip: 0.16, g0: 0.01, g1: 0.05, sway: o.sway, shade: o.shade });
+    // 寄せたあとの折れをならす
+    for (let it = 0; it < 2; it++) for (let i = 1; i < pts.length - 1; i++) for (let c = 0; c < 3; c++) pts[i][c] = 0.25 * pts[i - 1][c] + 0.5 * pts[i][c] + 0.25 * pts[i + 1][c];
+    addLock(L, pts, nr, { sides: o.sides || 6, id: id++, w: o.w, t: o.t, rip: 0, g0: 0.01, g1: 0.05, sway: o.sway, shade: o.shade });
   };
-  // 前髪: 分け目から左へ流す（多い）／右へ下ろす（少ない）
-  const NB = 13;
+  const zg = (x, y) => 0.090 - 6.5 * x * x - Math.max(y - 0.06, 0) * 0.5;
+  // 前髪: 分け目（右上）から額に沿って流す細い毛束を 3 層に重ねる。左へ流す分が多い
+  const NB = 84;
   for (let i = 0; i < NB; i++) {
-    const e = (i + 0.5) / NB, xe = -0.060 + 0.134 * e + (rnd() - 0.5) * 0.006;
-    const left = xe > -0.034;
-    const q = left ? (xe + 0.034) / 0.108 : (-0.034 - xe) / 0.026;
-    const ye = left ? 0.044 - 0.074 * Math.pow(q, 1.45) + (rnd() - 0.5) * 0.008 : 0.040 - 0.050 * q + (rnd() - 0.5) * 0.006;
-    const ze = 0.088 - 7.0 * xe * xe;
-    const root = [-0.026 + (e - 0.5) * 0.022, 0.121, 0.046 + rnd() * 0.01];
-    const xm = root[0] + (xe - root[0]) * (left ? 0.38 : 0.55), ym = 0.100 - 0.012 * q;
-    const x2 = root[0] + (xe - root[0]) * 0.80, y2 = ye + (left ? 0.024 + 0.012 * (1 - q) : 0.020);
-    const w0 = 0.0080 + rnd() * 0.0030;
-    lockFrom([root, [xm, ym, 0.080 - 5 * xm * xm], [x2, y2, 0.090 - 7 * x2 * x2], [xe, ye, ze]], {
-      clr: (u) => 0.0020 + 0.0075 * Math.sin(Math.PI * Math.min(u * 1.15, 1)) + 0.0030 * u + (i % 3) * 0.0012,
-      w: (u) => w0 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.62)), 0.65) * (0.35 + 0.65 * (1 - u * u)) + 0.0005,
-      t: (u) => 0.0026 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.62)), 0.5) + 0.0004,
-      sway: (u) => u * u * 0.35,
-    });
+    const e = (i + rnd()) / NB, layer = i % 3, j = () => (rnd() - 0.5);
+    let root, A, B, E, T2, q;
+    if (e > 0.20) {
+      q = (e - 0.20) / 0.80;
+      const xe = -0.022 + 0.098 * q + j() * 0.004, ye = 0.052 - 0.070 * Math.pow(q, 1.6) + j() * 0.005;
+      root = [-0.040 + 0.022 * q + j() * 0.004, 0.116 + 0.006 * q, 0.056 - 0.030 * q + j() * 0.004];
+      A = [root[0] + 0.20 * (xe - root[0]), 0.5 * (root[1] + ye) + 0.028, 0]; B = [root[0] + 0.68 * (xe - root[0]), ye + 0.022 + 0.014 * (1 - q), 0];
+      E = [xe, ye, 0]; T2 = [xe + 0.004 + 0.012 * q, ye - 0.012 - 0.012 * q, -0.004 - 0.022 * q];
+    } else {
+      q = 1 - e / 0.20;
+      const xe = -0.040 - 0.034 * q + j() * 0.003, ye = 0.045 - 0.055 * q + j() * 0.005;
+      root = [-0.040 - 0.004 * q + j() * 0.003, 0.115, 0.050 - 0.020 * q + j() * 0.004];
+      A = [root[0] + 0.30 * (xe - root[0]), 0.5 * (root[1] + ye) + 0.026, 0]; B = [root[0] + 0.75 * (xe - root[0]), ye + 0.020, 0];
+      E = [xe, ye, 0]; T2 = [xe - 0.003 - 0.008 * q, ye - 0.014 - 0.006 * q, -0.004 - 0.020 * q];
+    }
+    A[2] = zg(A[0], A[1]); B[2] = zg(B[0], B[1]); E[2] = zg(E[0], E[1]); T2[2] += E[2];
+    const w0 = 0.0030 + rnd() * 0.0020, c0 = 0.0020 + layer * 0.0021 + rnd() * 0.0008;
+    const wf = (u) => w0 * Math.min(1, u * 8 + 0.3) * (1 - 0.78 * sstep(0.70, 1.0, u));
+    lockFrom([root, A, B, E, T2], { n: 26, sides: 6,
+      clr: (u) => c0 + 0.0048 * Math.sin(Math.PI * Math.min(u * 1.08, 1)) * (0.6 + 0.4 * layer / 2),
+      w: wf, t: (u) => 0.40 * wf(u) + 0.0003, sway: (u) => u * u * u * 0.22, shade: 0.86 + 0.07 * layer });
   }
-  // 顔まわりの長い房（左 3・右 2）
+  // 顔まわりの長い房（耳の前を通ってあご〜鎖骨へ。細めを数本ずつ）
   const frame = (sx, k, len) => {
-    const j = () => (rnd() - 0.5) * 0.006;
-    const x0 = sx > 0 ? 0.030 : -0.046;
-    const ctrl = [[x0 + j(), 0.112, 0.022 + k * 0.012], [sx * (0.070 + j()), 0.050 + j(), 0.040 + k * 0.006], [sx * (0.0775 + k * 0.002), -0.010 + j(), 0.030 + k * 0.008],
-      [sx * (0.072 + j()), -0.070, 0.030 + k * 0.006], [sx * (0.064 + k * 0.004), -0.070 - len * 0.5, 0.040 + k * 0.004], [sx * (0.070 + k * 0.005 + j()), -0.070 - len, 0.052 + k * 0.004]];
-    const w0 = 0.0085 + rnd() * 0.002;
-    lockFrom(ctrl, { n: 30, clr: (u) => 0.0030 + 0.0060 * Math.sin(Math.PI * Math.min(u * 1.6, 1)) + 0.004 * u, free: 0.80,
-      w: (u) => w0 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.55)), 0.6) * (1 - 0.55 * u) + 0.0005, t: (u) => 0.0032 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.55)), 0.5) + 0.0004,
-      sway: (u) => Math.pow(Math.max(u - 0.35, 0) / 0.65, 1.6) });
+    const j = () => (rnd() - 0.5) * 0.005;
+    const x0 = sx > 0 ? 0.026 : -0.044;
+    const ctrl = [[x0 + j(), 0.114, 0.020 + k * 0.008], [sx * (0.066 + j()), 0.058 + j(), 0.040 + k * 0.005], [sx * (0.0775 + k * 0.0015), -0.004 + j(), 0.030 + k * 0.007],
+      [sx * (0.074 + j()), -0.060, 0.030 + k * 0.006], [sx * (0.066 + k * 0.003), -0.060 - len * 0.55, 0.038 + k * 0.004 + j()], [sx * (0.070 + k * 0.004 + j()), -0.060 - len, 0.048 + k * 0.004]];
+    const w0 = 0.0042 + rnd() * 0.0016;
+    const wf = (u) => w0 * Math.min(1, u * 7 + 0.3) * (1 - 0.80 * sstep(0.62, 1.0, u));
+    lockFrom(ctrl, { n: 32, sides: 6, clr: (u) => 0.0028 + 0.0045 * Math.sin(Math.PI * Math.min(u * 1.6, 1)) + 0.003 * u + k * 0.0012, free: 0.80,
+      w: wf, t: (u) => 0.45 * wf(u) + 0.0003, sway: (u) => Math.pow(Math.max(u - 0.35, 0) / 0.65, 1.6), shade: 0.9 });
   };
-  frame(1, 0, 0.115); frame(1, 1, 0.150); frame(1, 2, 0.085); frame(-1, 0, 0.105); frame(-1, 1, 0.135);
+  [0.105, 0.150, 0.075, 0.125, 0.060].forEach((len, k) => frame(1, k, len));
+  [0.095, 0.135, 0.070, 0.110].forEach((len, k) => frame(-1, k, len));
   log('bang/frame locks', L.pos.length / 3);
-  // 表面に重なる房（流れに沿って下地の上をたどる）
+  // 表面に重なる毛束（流れに沿って下地の上をたどる）
   const cand = [];
   for (let i = 0; i < nv; i++) { const x = m.pos[i * 3], y = m.pos[i * 3 + 1], z = m.pos[i * 3 + 2]; if (hairH(x, y, z) > 0.006) cand.push(i); }
   const trace = (start, len, steps, lift, dev) => {
@@ -173,35 +187,36 @@ export function bakeHair(file, log) {
     for (let k = 0; k <= steps; k++) {
       const u = k / steps;
       snap(smooth, p, lift(u), 3);
+      if (hairH(p[0], p[1], p[2]) < -0.004 && scalp(p[0], p[1], p[2]) < 0.006) break;      // 生え際を越えたら止める
       const n = gradN(smooth, p), t = flow(n), b = cross(n, t);
       pts.push([p[0], p[1], p[2]]); nr.push(n);
       const st = len / steps;
       p[0] += (t[0] * ca + b[0] * sa) * st; p[1] += (t[1] * ca + b[1] * sa) * st; p[2] += (t[2] * ca + b[2] * sa) * st;
-      if (Math.hypot(p[0] - G[0], p[1] - G[1], p[2] - G[2]) < 0.03) { if (pts.length < 5) return null; break; }
+      if (Math.hypot(p[0] - G[0], p[1] - G[1], p[2] - G[2]) < 0.03) break;
     }
     return pts.length >= 5 ? [pts, nr] : null;
   };
   let nOver = 0;
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 180; i++) {
     const s = cand[Math.floor(rnd() * cand.length)];
-    const len = 0.07 + rnd() * 0.08, l0 = 0.0018 + rnd() * 0.0028;
-    const r = trace(s, len, 16, (u) => 0.0006 + l0 * Math.sin(Math.PI * Math.min(u * 1.2, 1)), (rnd() - 0.5) * 0.30);
+    const len = 0.07 + rnd() * 0.09, l0 = 0.0008 + rnd() * 0.0018;
+    const r = trace(s, len, 16, (u) => 0.0005 + l0 * Math.sin(Math.PI * Math.min(u * 1.2, 1)), (rnd() - 0.5) * 0.22);
     if (!r) continue;
-    const w0 = 0.0050 + rnd() * 0.0045;
-    addLock(L, r[0], r[1], { sides: 8, id: id++, rip: 0.2, g0: 0.0, g1: 0.05, sway: () => 0, shade: 1,
-      w: (u) => w0 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.8)), 0.7) + 0.0004, t: (u) => 0.0019 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.8)), 0.6) + 0.0003 });
+    const w0 = 0.0028 + rnd() * 0.0024;
+    const wf = (u) => w0 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.8)), 0.7) + 0.0003;
+    addLock(L, r[0], r[1], { sides: 6, id: id++, rip: 0, g0: 0.0, g1: 0.05, sway: () => 0, shade: 1, w: wf, t: (u) => 0.40 * wf(u) + 0.0002 });
     nOver++;
   }
   log('overlay locks', nOver, 'total lock verts', L.pos.length / 3);
   // 後れ毛・浮き毛（細い筒）
   const F = { pos: [], nor: [], tan: [], hu: [], idx: [] };
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 300; i++) {
     const s = cand[Math.floor(rnd() * cand.length)];
-    const len = 0.05 + rnd() * 0.09, l0 = 0.0015 + rnd() * rnd() * 0.0075;
-    const r = trace(s, len, 12, (u) => 0.0008 + l0 * Math.pow(Math.sin(Math.PI * u * 0.92), 1.0), (rnd() - 0.5) * 0.5);
+    const len = 0.05 + rnd() * 0.09, l0 = 0.0012 + rnd() * rnd() * 0.0060;
+    const r = trace(s, len, 12, (u) => 0.0008 + l0 * Math.pow(Math.sin(Math.PI * u * 0.92), 1.0), (rnd() - 0.5) * 0.4);
     if (!r) continue;
-    const r0 = 0.00028 + rnd() * 0.00022;
-    addLock(F, r[0], r[1], { sides: 3, id: id++, g0: 0.0, g1: 0.05, sway: (u) => u * 0.25, shade: 1.15, w: (u) => r0 * (1 - 0.7 * u), t: (u) => r0 * (1 - 0.7 * u) });
+    const r0 = 0.00026 + rnd() * 0.00020;
+    addLock(F, r[0], r[1], { sides: 3, id: id++, g0: 0.0, g1: 0.05, sway: (u) => u * 0.25, shade: 1.1, w: (u) => r0 * (1 - 0.7 * u), t: (u) => r0 * (1 - 0.7 * u) });
   }
   log('fly strands', F.pos.length / 3);
   // 肩から垂れる房の節（頭ローカル。体と服に沈まないよう押し出す）

@@ -28,6 +28,7 @@ export async function createPrincess({ U, L }) {
 
   const head = buildHead(headBin, faceU);
   headSpace.add(head.skin, head.brows, head.lashes, head.headJoint);
+  head.headJoint.scale.setScalar(FD.headScale);
   const hair = buildHeadHair(hairBin, faceU);
   headSpace.add(hair.cap, hair.locks, hair.fly);
   const rope = buildRope({ g0: 0.05, g1: 0.12 });
@@ -172,7 +173,7 @@ export async function createPrincess({ U, L }) {
     for (let i = 0; i < NN; i++) {
       const r = rest[i], n = nodes[i];
       tp.set(r[0], r[1], r[2]);
-      if (i < 3) { v.copy(tp).sub(pivot).applyQuaternion(q).add(pivot); tp.lerp(v, headW[i]); }
+      if (i < 3) { v.copy(tp).sub(pivot).multiplyScalar(FD.headScale).applyQuaternion(q).add(pivot); tp.lerp(v, headW[i]); }
       if (chargeTo[i]) { const c = chargeTo[i]; tp.x += (c[0] - tp.x) * cw; tp.y += (c[1] - tp.y) * cw; tp.z += (c[2] - tp.z) * cw; }
       // 手より下は風で少しゆれる（頭の動きにも遅れる）
       const free = clamp((i - (6.4 - 2.4 * cw - 1.5 * awe)) / 2.2, 0, 1);

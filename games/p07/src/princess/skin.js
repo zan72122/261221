@@ -43,7 +43,7 @@ vec3 eyeAngles(vec3 p){
 export const GLSL_DEFORM = /* glsl */`
 uniform vec4 uHeadQ; uniform vec3 uHeadPivot; uniform vec4 uFace; uniform vec4 uFace2;
 ${GLSL_EYEDEF}
-const float NECK0 = ${f(FD.neckW0)}; const float NECK1 = ${f(FD.neckW1)};
+const float NECK0 = ${f(FD.neckW0)}; const float NECK1 = ${f(FD.neckW1)}; const float HEAD_S = ${f(FD.headScale)};
 vec3 qrot(vec4 q, vec3 v){ return v + 2.0*cross(q.xyz, cross(q.xyz, v) + q.w*v); }
 vec3 lidRotV(vec3 q, float ang, float side){
   q.x *= side;
@@ -78,6 +78,7 @@ void faceDeform(inout vec3 p, inout vec3 n, vec2 lid, float headW){
   float ang = blink * lid.x - (blink * 0.06 + uFace.w * 0.22) * lid.y;
   if (abs(ang) > 1e-5){ p = lidRotP(p, ang, side); n = lidRotV(n, ang, side); }
   // モーフ（法線は差分で）
+  n = normalize(n + vec3(1e-6));
   vec3 t1 = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
   vec3 t2 = cross(n, t1);
   const float e = 0.0012;
@@ -86,7 +87,7 @@ void faceDeform(inout vec3 p, inout vec3 n, vec2 lid, float headW){
   p = m0;
   // 頭の回転（首は重みでねじる）
   vec4 q = normalize(mix(vec4(0.0, 0.0, 0.0, 1.0), uHeadQ, headW));
-  p = uHeadPivot + qrot(q, p - uHeadPivot); n = qrot(q, n);
+  p = uHeadPivot + qrot(q, (p - uHeadPivot) * mix(1.0, HEAD_S, headW)); n = qrot(q, n);
 }
 float neckWeight(float y){ return smoothstep(NECK0, NECK1, y); }
 `;
@@ -94,7 +95,7 @@ float neckWeight(float y){ return smoothstep(NECK0, NECK1, y); }
 // 近景の共通ライティング（肌・目・髪・布で使い回す部品）
 export const GLSL_LIGHT_FN = /* glsl */`
 uniform vec3 uHeadCenter;
-const vec3 HAIR_GLOW_COL = vec3(1.0, 0.76, 0.40);
+const vec3 HAIR_GLOW_COL = vec3(1.0, 0.72, 0.36);
 // 髪の発光がまわりを照らす補助光（頭のまわりから回り込む）
 vec3 hairFill(vec3 p, vec3 n){
   vec3 d = uHeadCenter + vec3(0.0, -0.10, 0.0) - p; float l = length(d);
@@ -149,7 +150,7 @@ void main(){
     // そばかす
     vec2 fp = r.xy * 900.0; vec2 fi = floor(fp); float fh = hash3(vec3(fi, 3.0));
     vec2 fc = fi + 0.5 + (vec2(hash3(vec3(fi, 7.0)), hash3(vec3(fi, 11.0))) - 0.5) * 0.6;
-    float fm = exp(-pow(a.x / 0.036, 2.0) - pow((r.y + 0.030) / 0.013, 2.0)) * step(0.06, r.z);
+    float fmx = a.x / 0.036, fmy = (r.y + 0.030) / 0.013; float fm = exp(-fmx*fmx - fmy*fmy) * step(0.06, r.z);
     frk = (1.0 - smoothstep(0.16, 0.34, length(fp - fc))) * step(0.62, fh) * fm * 0.36;
     // まぶたのふちの線・アイシャドウ
     vec3 ea = eyeAngles(a);
@@ -160,7 +161,7 @@ void main(){
       float dU = ea.y - U;
       lashLine = (1.0 - smoothstep(0.035, 0.085, abs(dU - 0.02))) * inS * rad * (0.65 + 0.35 * smoothstep(0.1, 0.9, s));
       // 目尻のはね上げ
-      float wing = exp(-pow((ea.x - TH_OUT - 0.05) / 0.06, 2.0) - pow((ea.y - PH_OUT - 0.035) / 0.035, 2.0));
+      float wgx = (ea.x - TH_OUT - 0.05) / 0.06, wgy = (ea.y - PH_OUT - 0.035) / 0.035; float wing = exp(-wgx*wgx - wgy*wgy);
       lashLine = max(lashLine, wing * 0.8 * rad);
       float dL = Lo - ea.y;
       lashLine = max(lashLine, (1.0 - smoothstep(0.0, 0.05, abs(dL - 0.01))) * inS * rad * 0.30 * smoothstep(0.35, 0.9, s));
@@ -237,7 +238,7 @@ export function makeSkinMaterial(faceU, { face = true, bones = 0, breath = null 
         vRest = position; vMask = aMask;
         ${face ? 'faceDeform(p, n, aLid.xy, neckWeight(position.y));' : ''}
         ${bones ? 'mat4 B = uBones[int(aBone + 0.5)]; p = (B * vec4(p, 1.0)).xyz; n = normalize(mat3(B) * n);' : ''}
-        ${breath ? 'p += vec3(0.0, 0.35, 1.0) * (uBreath * 0.0035 * exp(-pow((position.y + 0.295) / 0.075, 2.0)) * smoothstep(-0.05, 0.03, position.z));' : ''}
+        ${breath ? 'float by = (position.y + 0.295) / 0.075; p += vec3(0.0, 0.35, 1.0) * (uBreath * 0.0035 * exp(-by*by) * smoothstep(-0.05, 0.03, position.z));' : ''}
         vec4 w = modelMatrix * vec4(p, 1.0);
         vWPos = w.xyz; vWNor = normalize(mat3(modelMatrix) * n);
         gl_Position = projectionMatrix * viewMatrix * w;
@@ -267,7 +268,7 @@ export function makeFaceHairMaterial(faceU, { color = [0.20, 0.11, 0.055], lash 
         vec3 m = faceMorph(p); p = m;
         `}
         vec4 q = uHeadQ;
-        p = uHeadPivot + qrot(q, p - uHeadPivot); n = qrot(q, n); t = qrot(q, t);
+        p = uHeadPivot + qrot(q, (p - uHeadPivot) * HEAD_S); n = qrot(q, n); t = qrot(q, t);
         vec4 w = modelMatrix * vec4(p, 1.0);
         vWPos = w.xyz; vWNor = normalize(mat3(modelMatrix) * n); vWTan = normalize(mat3(modelMatrix) * t);
         vU = aEx.x; vRnd = aEx.y;

@@ -52,7 +52,7 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
     phase: 'intro', pt: 0, t: 0,
     charge: 0, lit: 0, holding: false, idle: 99, everTouched: false,
     storm: 1, wet: 0.0, flash: 0, flashT: 6, flashEnv: 0,
-    joy: 0, joyT: 0, waveT: 0, aweT: 0, lookCamT: 2, lookSeaT: 0, closeT: 0, glanceT: 7,
+    joy: 0, joyT: 0, waveT: 0, aweT: 0, closeT: 0, gaze: 'cam', gazeT: 2,
     cycle: 0, spawnPending: false, finaleT: 0,
     autoO: null, autoPh: 0, autoHold: 0,
   };
@@ -113,7 +113,7 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
     if (!ptr.down) return; ptr.down = false; S.holding = false; S.idle = 0;
     const tap = (S.t - ptr.t0) < 0.4 && ptr.moved < 24;
     if (tap && S.phase === 'charge') S.charge = Math.min(1, S.charge + 0.10);
-    if (tap && overPrincess(ptr.x, ptr.y)) { S.joyT = 2.2; S.lookCamT = 2.6; } // 姫をタップ → よろこぶ
+    if (tap && overPrincess(ptr.x, ptr.y)) { S.joyT = 2.2; S.gaze = 'cam'; S.gazeT = 2.8; } // 姫をタップ → よろこぶ
   }
   function overPrincess(px, py) {
     v3.copy(head).project(camera); const hx = (v3.x * 0.5 + 0.5) * viewW, hy = (-v3.y * 0.5 + 0.5) * viewH;
@@ -127,6 +127,12 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   function setPhase(p) { S.phase = p; S.pt = 0; }
+  // 姫の体の正面から左へ aDeg・上へ pDeg の向きにある見かけの注視点
+  function gazePoint(out, aDeg, pDeg, dist = 4) {
+    const a = aDeg * DEG, yw = princess.group.rotation.y, c = Math.cos(a), s2 = Math.sin(a);
+    const fx = Math.sin(yw), fz = Math.cos(yw), lx = Math.cos(yw), lz = -Math.sin(yw);
+    return out.set(head.x + (fx * c + lx * s2) * dist, head.y + Math.tan(pDeg * DEG) * dist, head.z + (fz * c + lz * s2) * dist);
+  }
 
   // ---------------- 自動のねらい（さわらない時は姫が自分でゆっくり探す）
   function autoAim(dt) {
@@ -165,7 +171,7 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
       else if (S.idle > 4.0 && S.pt > 5.0) S.charge += dt / 6.0; // 放っておいても、姫が自分でともす
       if (S.charge >= 1) { S.charge = 1; setPhase('ignite'); S.joyT = 2.5; }
     } else if (S.phase === 'ignite') {
-      if (S.pt > 2.2) { setPhase('search'); S.lookCamT = 2.2; }
+      if (S.pt > 2.2) { setPhase('search'); S.gaze = 'cam'; S.gazeT = 2.4; }
     } else if (S.phase === 'search') {
       if (fleet.lostList().length === 0 && fleet.movingList().length === 0 && !S.spawnPending) { setPhase('finale'); S.aweT = 6; S.cycle++; }
     } else if (S.phase === 'finale') {
@@ -211,21 +217,35 @@ export async function createGame({ renderer, scene, camera, post, noise, canvas,
     fleet.active = S.phase === 'search' || S.phase === 'finale';
     fleet.update(dt, t);
     for (const e of fleet.pollEvents()) {
-      if (e.type === 'found') { S.joyT = 2.6; S.waveT = 3.2; S.lookSeaT = 3.0; S.lookCamT = 0; }
-      else if (e.type === 'home') { S.joyT = 3.4; S.lookCamT = 3.4; S.closeT = 3.6; }
+      if (e.type === 'found') { S.joyT = 2.6; S.waveT = 3.2; S.gaze = 'sea'; S.gazeT = 3.0; }
+      else if (e.type === 'home') { S.joyT = 3.4; S.gaze = 'cam'; S.gazeT = 3.6; if (!ptr.down) S.closeT = 3.6; } // 指で光を動かしている間はカメラを寄せない
     }
     rain.update(dt, viewH); spray.update(dt, t);
 
     // ---- 姫
     princess.headPos(head);
     S.joyT = Math.max(0, S.joyT - dt); S.waveT = Math.max(0, S.waveT - dt); S.aweT = Math.max(0, S.aweT - dt);
-    S.lookCamT = Math.max(0, S.lookCamT - dt); S.lookSeaT = Math.max(0, S.lookSeaT - dt); S.closeT = Math.max(0, S.closeT - dt);
-    S.glanceT -= dt; if (S.glanceT < 0) { S.glanceT = 7 + Math.random() * 6; if (S.lookSeaT <= 0) S.lookCamT = Math.max(S.lookCamT, 2.4); }
+    S.closeT = Math.max(0, S.closeT - dt);
+    // 視線: こちら（プレイヤー）／レンズを見上げる／肩ごしに光の先の海、を行き来する。
+    // 海とレンズは姫の斜めうしろにあるので、顔が見える角度（横顔まで）に収まる見かけの注視点を渡す
+    S.gazeT -= dt;
+    if (S.gazeT <= 0) {
+      S.gaze = S.gaze === 'lens' ? 'sea' : (S.gaze === 'sea' ? 'cam' : 'lens');
+      S.gazeT = S.gaze === 'lens' ? 3.6 + Math.random() * 2.4 : (S.gaze === 'cam' ? 2.8 + Math.random() * 1.4 : 2.0 + Math.random() * 1.2);
+    }
     const searching = S.phase === 'search' || S.phase === 'finale';
     let lookCam = 1, lookTarget = null;
-    if (S.phase === 'charge') { lookCam = (S.holding || S.charge > 0.05) && (t % 5) < 3.6 ? 0 : 1; lookTarget = L.LENS; }
-    else if (S.phase === 'ignite') { lookCam = S.pt > 1.5 ? 1 : 0; lookTarget = S.pt < 0.9 ? L.LENS : target; }
-    else if (searching) { lookCam = S.lookCamT > 0 ? 1 : 0; lookTarget = S.aweT > 0 ? v3b.copy(head).addScaledVector(U.uMoonDir.value, 30) : target; }
+    const be = Math.atan2(target.x - L.CAM.x, -(target.z - L.CAM.z));
+    if (S.phase === 'charge') {
+      const up = S.holding || S.charge > 0.05;
+      lookCam = up && (t % 5.2) < 4.0 ? 0 : 1; lookTarget = gazePoint(v3b, 40, 24);
+    } else if (S.phase === 'ignite') { lookCam = S.pt > 1.6 ? 1 : 0; lookTarget = S.pt < 0.9 ? gazePoint(v3b, 40, 24) : gazePoint(v3b, 66, 2); }
+    else if (searching) {
+      if (S.aweT > 0) { lookCam = 0; lookTarget = gazePoint(v3b, 64, 12); }           // 月を見上げる
+      else if (S.gaze === 'cam') lookCam = 1;
+      else if (S.gaze === 'lens') { lookCam = 0; lookTarget = gazePoint(v3b, 38, 22); }
+      else { lookCam = 0; lookTarget = gazePoint(v3b, 66 - be * 14, -3); }
+    }
     S.joy = damp(S.joy, S.joyT > 0 ? 1 : (S.phase === 'intro' ? 0.35 : 0.12), 5, dt);
     princess.update(dt, t, { camPos, lookCam, lookTarget, joy: S.joy, wave: S.waveT > 0 ? 1 : 0, charge: S.phase === 'charge' ? Math.max(S.charge, S.holding ? 0.4 : 0) : 0, awe: S.aweT > 0 ? 1 : 0 });
     if (princess.coil) princess.coil.rotation.y -= dt * (0.25 + 5.0 * S.charge * (1 - lit) + 0.8 * lit);

@@ -10,7 +10,7 @@ import { BD } from './bodydef.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const normAttr = (arr, n) => new THREE.BufferAttribute(arr, n, true);
 const DEG = Math.PI / 180;
-export const HAND_S = 0.86;
+export const HAND_S = 0.80;
 
 function bakedGeometry(t) {
   const g = new THREE.BufferGeometry();
@@ -108,7 +108,7 @@ function makeLimb(mat) {
       const dd = ux * tx + uy * ty + uz * tz; ux -= dd * tx; uy -= dd * ty; uz -= dd * tz;
       const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
       const vx = ty * uz - tz * uy, vy = tz * ux - tx * uz, vz = tx * uy - ty * ux;
-      const r = rad(i / R);
+      const r = rad(i / R) * (i >= R - 2 ? (i === R ? 0.55 : i === R - 1 ? 0.88 : 0.98) : 1);
       for (let s = 0; s < S; s++) {
         const an = s / S * Math.PI * 2, cs = Math.cos(an), sn = Math.sin(an), o = (i * S + s) * 3;
         const nx = ux * cs + vx * sn, ny = uy * cs + vy * sn, nz = uz * cs + vz * sn;
@@ -128,8 +128,8 @@ const FINGERS = [
   { b: [-0.0090, 0.090, 0], L: [0.037, 0.023, 0.019], r: 0.95, sp: 5 },
   { b: [-0.0255, 0.080, 0], L: [0.028, 0.017, 0.016], r: 0.82, sp: 11 },
 ];
-const FR = [0.0080, 0.0073, 0.0066];
-const THUMB = { b: [0.0290, 0.022, -0.006], L: [0.032, 0.027, 0.022], r: [0.0098, 0.0086, 0.0076] };
+const FR = [0.0068, 0.0061, 0.0055];
+const THUMB = { b: [0.0260, 0.022, -0.006], L: [0.032, 0.027, 0.022], r: [0.0086, 0.0075, 0.0066] };
 function makeHand(mir, faceU) {
   const pos = [], nor = [], bone = [], mask = [], idx = [];
   const add = (geom, bi, sc) => {
@@ -143,8 +143,8 @@ function makeHand(mir, faceU) {
     for (let i = 0; i < ix.length; i += 3) { if (mir > 0) idx.push(base + ix[i], base + ix[i + 1], base + ix[i + 2]); else idx.push(base + ix[i], base + ix[i + 2], base + ix[i + 1]); }
     geom.dispose();
   };
-  add(new THREE.SphereGeometry(1, 16, 12), 0, [0.0360, 0.0470, 0.0135, 0, 0.046, 0]);
-  add(new THREE.SphereGeometry(1, 12, 8), 0, [0.0235, 0.0220, 0.0175, 0, 0.004, 0]);
+  add(new THREE.SphereGeometry(1, 16, 12), 0, [0.0330, 0.0470, 0.0120, 0, 0.046, 0]);
+  add(new THREE.SphereGeometry(1, 12, 8), 0, [0.0255, 0.0240, 0.0215, 0, 0.002, 0]);
   add(new THREE.SphereGeometry(1, 10, 8), 0, [0.0150, 0.0240, 0.0120, 0.022, 0.030, -0.004]);   // 親指の付け根のふくらみ
   const cap = (r, L) => { const g = new THREE.CapsuleGeometry(r, L, 4, 8); g.translate(0, L / 2, 0); return g; };
   FINGERS.forEach((f, fi) => f.L.forEach((L, j) => add(cap(FR[j] * f.r, L), 1 + fi * 3 + j)));
