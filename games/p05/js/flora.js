@@ -115,6 +115,8 @@ function makeTubeMaterial() {
           float hh = bk.a * mix(0.014, 0.004, k1) * (1.0 - young) / max(vTW.z * 0.0 + 1.0, 1.0) + moss * (mossN - 0.4) * 0.012;
           vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
           float hx = dFdx(hh), hy = dFdy(hh);
+          float lim = 1.0 / (1.0 + length(vec2(hx, hy)) / max(max(length(dpx), length(dpy)), 1e-6) * 1.4);
+          hx *= lim; hy *= lim;
           vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx);
           float det = dot(dpx, r1);
           normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2));

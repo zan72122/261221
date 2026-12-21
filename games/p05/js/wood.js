@@ -31,23 +31,32 @@ ${GLSL_PULSE}
 uniform vec3 uWoodA[${NS}]; uniform vec3 uWoodB[${NS}]; uniform vec3 uBarkA[${NS}]; uniform vec3 uBarkB[${NS}]; uniform vec3 uBarkP[${NS}];
 struct WoodOut { vec3 col; float rough; vec3 n; vec3 emis; float coat; };
 // bark pattern shared with the tube (branch) shader.  W = (along, c1, c2) in metres. returns colour, height in a.
+// the bark noise is stretched ~10:1 along the limb, so its texels are many pixels long: ease the lattice
+// interpolation or every contour line turns into a staircase of texel-sized steps
+vec3 softTexel(vec3 q){ vec3 u = q + 0.5; vec3 i = floor(u); vec3 f = u - i; f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); return (i + f - 0.5) * 0.015625; }
 vec4 barkPattern(vec3 W, int si, vec4 fib, vec4 lowf, float lodW){
   vec3 bp = uBarkP[si];
   vec3 q = vec3(W.x * bp.x, W.y * bp.y, W.z * bp.y);
   float lod = lodW + log2(bp.y);
-  vec4 bq = textureLod(uNoise3, (q + 3.1) * 0.015625, lod);
+  float fibK = smoothstep(-1.2, -2.8, lodW + 8.23);
+  vec4 bq = textureLod(uNoise3, softTexel(q + 3.1), lod);
   float bv = 0.5 + (bq.r + bq.g - 1.0) * 0.72;      // two channels: finer steps than one 8-bit lookup
-  float bw = textureLod(uNoise3, (q * 0.31 + 9.7) * 0.015625, lod - 1.69).r;
+  float bw = textureLod(uNoise3, softTexel(q * 0.31 + 9.7), lod - 1.69).r;
   // furrows are thin contour lines of the stretched noise (level kept off 0.5 so distant mips read as plain plates)
   float fw = 0.016 + 0.024 * bw;
   float aa = exp2(lod) * 0.16, w1 = max(fw, aa);
   float furrow = (1.0 - smoothstep(w1 * 0.2, w1 * 1.5, abs(bv - 0.57))) * clamp(fw * 1.6 / max(aa, 1e-4), 0.2, 1.0);
-  float plate = clamp(0.35 + 0.9 * (bw - 0.3) + (fib.a - 0.5) * 0.7 + (bv - 0.5) * 0.8, 0.0, 1.0);
-  float hF = (1.0 - furrow) * (0.55 + 0.45 * plate);
+  float plate = clamp(0.35 + 0.9 * (bw - 0.3) + (fib.a - 0.5) * 0.7 * fibK + (bv - 0.5) * 0.8, 0.0, 1.0);
+  float plateH = plate;
+  // relief is shaded from screen-space derivatives (one value per 2x2 pixels), so the height that feeds it must
+  // never change faster than a few pixels: V-grooves at least ~4 px wide, and no fibre detail once it is pixel-sized
+
+  float groove = 1.0 - smoothstep(0.0, max(fw * 2.2, aa * 3.6), abs(bv - 0.57));
+  float hF = (1.0 - groove) * (0.55 + 0.45 * plateH);
   vec3 colF = mix(uBarkA[si] * 1.6, uBarkB[si], plate) * mix(0.5, 1.0, 1.0 - furrow);
   float dash = smoothstep(0.6, 0.69, bq.r);
   vec3 colS = mix(uBarkB[si], uBarkA[si], dash * 0.9) * (0.8 + 0.4 * lowf.b) * (0.9 + 0.2 * bw);
-  float hS = 0.4 + dash * 0.5 + (bw - 0.5) * 0.25;
+  float hS = 0.4 + smoothstep(0.6 - aa * 2.0, 0.69 + aa * 2.0, bq.r) * 0.5 + (bw - 0.5) * 0.25;
   float k1 = step(0.5, bp.z);
   return vec4(mix(colF, colS, k1), mix(hF, hS, k1));
 }
@@ -104,7 +113,7 @@ WoodOut woodSurface(vec3 P, vec3 G, vec3 W, float life0, float specF, vec3 N, ve
   col *= 1.0 + 0.25 * heal * (1.0 - bark);
 
   // --- awakening: the varnish crazes, cracks open along the grain
-  float crack = 0.0;
+  float crack = 0.0, crackH = 0.0;
   if (awake > 0.0) {
     if (bark < 0.995) {
       vec4 cq = textureLod(uNoise3, (vec3(W.x * 3.0, W.y * 120.0, W.z * 120.0) + 11.0) * 0.015625, lodW + 6.9);
@@ -113,6 +122,7 @@ WoodOut woodSurface(vec3 P, vec3 G, vec3 W, float life0, float specF, vec3 N, ve
       float cw = 0.012 + 0.075 * awake;
       float caa = exp2(lodW + 6.9) * 0.16, cw1 = max(cw, caa);
       crack = (1.0 - smoothstep(cw1 * 0.35, cw1 * 1.2, abs(cf - 0.62))) * clamp(cw * 1.6 / max(caa, 1e-4), 0.2, 1.0) * cmask * awake * (1.0 - bark * 0.85);
+      crackH = (1.0 - smoothstep(0.0, max(cw * 1.5, caa * 3.6), abs(cf - 0.62))) * cmask * awake * (1.0 - bark * 0.85);
       col = mix(col, vec3(0.05, 0.032, 0.022), crack * 0.95);
     }
     rough = mix(rough, 0.92, max(awake * 0.65, crack));
@@ -136,9 +146,14 @@ WoodOut woodSurface(vec3 P, vec3 G, vec3 W, float life0, float specF, vec3 N, ve
   }
 
   // --- relief
-  float hh = bk.a * mix(0.014, 0.004, k1) * bark - crack * 0.004 + moss * (mossN - 0.4) * 0.012 - dmg * 0.0009;
+  float hh = bk.a * mix(0.010, 0.004, k1) * bark - crackH * 0.004 + moss * (mossN - 0.4) * 0.012 - dmg * 0.0009;
   vec3 dpx = dFdx(viewPos), dpy = dFdy(viewPos);
   float hx = dFdx(hh), hy = dFdy(hh);
+  // slope limiter: a groove a few pixels wide must not swing the normal past ~35 degrees, or neighbouring
+  // 2x2 pixel blocks (the resolution of these derivatives) flip between lit and dark
+  float slope = length(vec2(hx, hy)) / max(max(length(dpx), length(dpy)), 1e-6);
+  float lim = 1.0 / (1.0 + slope * 1.4);
+  hx *= lim; hy *= lim;
   vec3 r1 = cross(dpy, N), r2 = cross(N, dpx);
   float det = dot(dpx, r1);
   o.n = normalize(abs(det) * N - sign(det) * (hx * r1 + hy * r2));
