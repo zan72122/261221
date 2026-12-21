@@ -4,6 +4,8 @@ import { meshSDF } from './sdf.js';
 import { headSDF, skinMasks, lidWeights, smileDelta, EYE, lidUp, lidLow, MW } from './headsdf.js';
 import { clamp, lerp, damp, smoothstep, noise1, rng, GLSL_NOISE } from './util.js';
 import { TubeBatch, spline } from './strands.js';
+import { buildHair } from './hair.js';
+import { buildBody, buildSkeleton, bustWeights, buildTiara, JOINT, FLOOR_Y, WAIST_Y } from './body.js';
 
 export const HU = 0.27;                 // 頭単位 → ワールド
 const srgb = (hex) => new THREE.Color(hex);   // THREE.Color は sRGB→リニア変換済み
@@ -197,11 +199,11 @@ function buildBrows() {
   const curve = spline(ctrl.map(c => [c[0], c[1], 0]), 40);
   const at = (t) => { const f = t * 39, i = Math.min(38, Math.floor(f)), k = f - i; return [curve[i][0] + (curve[i + 1][0] - curve[i][0]) * k, curve[i][1] + (curve[i + 1][1] - curve[i][1]) * k, curve[i + 1][0] - curve[i][0], curve[i + 1][1] - curve[i][1]]; };
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 190; i++) {
+    for (let i = 0; i < 220; i++) {
       const t = Math.pow(R(), 0.85) * 0.98;
       const [bx, by, tx, ty] = at(t);
       const tl = Math.hypot(tx, ty) || 1, ux = tx / tl, uy = ty / tl;
-      const width = 0.0125 * (1 - 0.75 * smoothstep(0.3, 1, t)) * (0.6 + 0.4 * smoothstep(0, 0.12, t));
+      const width = 0.016 * (1 - 0.75 * smoothstep(0.3, 1, t)) * (0.6 + 0.4 * smoothstep(0, 0.12, t));
       const off = (R() * 2 - 1) * width;
       // 眉頭は上向き、眉尻へ向かって寝る
       const upMix = 0.6 * (1 - smoothstep(0.0, 0.25, t)) + 0.16;
@@ -330,7 +332,22 @@ export function createPrincess(G) {
   geo.setIndex(new THREE.BufferAttribute(m.index, 1));
   geo.computeBoundingSphere();
   const skinMat = makeSkinMaterial(U);
-  const bust = new THREE.Mesh(geo, skinMat);
+  {
+    const si = new Uint16Array(nV * 4), sw = new Float32Array(nV * 4), o = [];
+    for (let i = 0; i < nV; i++) {
+      o.length = 0; bustWeights(m.position[i * 3], m.position[i * 3 + 1], m.position[i * 3 + 2], o);
+      for (let k = 0; k < 3; k++) { si[i * 4 + k] = o[k * 2]; sw[i * 4 + k] = o[k * 2 + 1]; }
+    }
+    geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+    geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  }
+  const bust = new THREE.SkinnedMesh(geo, skinMat);
+  bust.frustumCulled = false;
+  const { B, list: boneList } = buildSkeleton();
+  hu.add(B.hips);
+  const head = new THREE.Group();          // 頭の骨に乗る部品（座標は頭単位のまま）
+  head.position.set(-JOINT.head[0], -JOINT.head[1], -JOINT.head[2]);
+  B.head.add(head);
   {
     const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     dm.onBeforeCompile = (sh) => {
@@ -368,20 +385,159 @@ export function createPrincess(G) {
     const eyeMat = new THREE.ShaderMaterial({ vertexShader: EYE_VERT, fragmentShader: EYE_FRAG, uniforms: { ...eyeU, uSide: { value: s } } });
     const e = new THREE.Mesh(eyeGeo, eyeMat);
     e.position.set(s * EYE.x, EYE.y, EYE.z);
-    hu.add(e);
+    head.add(e);
     return e;
   });
 
-  const lashes = buildLashes(U); hu.add(lashes);
-  const brows = buildBrows(); hu.add(brows);
+  const lashes = buildLashes(U); head.add(lashes);
+  const brows = buildBrows(); head.add(brows);
 
-  const P = { root, hu, U, eyeU, eyes, bust, skinMat, lashes, brows };
+  const hair = buildHair({ uTime: G.uTime }); head.add(hair.group);
+  console.log('hair locks', hair.locks, 'verts', hair.mesh.geometry.attributes.position.count);
 
+  // --- 体・ドレス ---
+  const shellFn = (d, lift) => { let a = 0.2, b = 0.7; for (let i = 0; i < 24; i++) { const mm = (a + b) / 2; if (headSDF(d[0] * mm, d[1] * mm + 0.05, d[2] * mm) < 0) a = mm; else b = mm; } const r = (a + b) / 2 + lift; return [d[0] * r, d[1] * r + 0.05, d[2] * r]; };
+  const body = buildBody({ makeSkinMaterial, U, uTime: G.uTime });
+  for (const mesh of body.meshes) { mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true; hu.add(mesh); }
+  const tiara = buildTiara(shellFn, body.gold); head.add(tiara);
+  for (const s of [1, -1]) {
+    const bone = s > 0 ? B.armL : B.armR;
+    const sl = new THREE.Mesh(body.sleeveGeo, body.sleeveMat); sl.position.set(s * 0.035, 0, 0); sl.renderOrder = 3; bone.add(sl);
+    const cf = new THREE.Mesh(body.cuffGeo, body.cuffMat); cf.position.set(s * 0.012, -0.285, 0.002); bone.add(cf);
+  }
+  hu.add(body.skirt);
+  root.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton(boneList);
+  bust.bind(skeleton);
+  for (const mesh of body.meshes) mesh.bind(skeleton);
+
+  const P = { root, hu, head, U, eyeU, eyes, bust, skinMat, lashes, brows, hair, body, B, tiara };
+
+  // ---------- うごき ----------
+  const V3 = THREE.Vector3, Q = THREE.Quaternion;
+  const POSES = {      // 左手（+X）の目標と ひじの向き。右は鏡写し
+    down: { t: [0.74, -2.55, 0.12], p: [1, -0.2, -0.7] },
+    clasp: { t: [0.06, -1.74, 0.37], p: [1, -0.5, -0.5] },
+    chest: { t: [0.07, -1.32, 0.36], p: [1, -0.9, -0.2] },
+    cheek: { t: [0.25, -0.58, 0.36], p: [0.9, -1, 0.1] },
+    cheer: { t: [0.95, 0.12, 0.12], p: [1, -0.6, -0.5] },
+    open: { t: [1.42, -1.32, 0.22], p: [0.2, -1, -0.6] },
+    wave: { t: [0.86, -0.42, 0.3], p: [1, -0.8, -0.2] },
+    hold: { t: [0.62, -1.5, 0.52], p: [1, -0.7, -0.3] },
+  };
+  const arms = [1, -1].map(s => ({
+    s, pose: 'clasp', t: new V3(), p: new V3(), tv: new V3(),
+    bones: s > 0 ? [B.armL, B.foreL, B.handL] : [B.armR, B.foreR, B.handR],
+    S: new V3(...JOINT[s > 0 ? 'armL' : 'armR']).sub(new V3(...JOINT.chest)),
+    a0: new V3(...JOINT[s > 0 ? 'foreL' : 'foreR']).sub(new V3(...JOINT[s > 0 ? 'armL' : 'armR'])),
+    b0: new V3(...JOINT[s > 0 ? 'handL' : 'handR']).sub(new V3(...JOINT[s > 0 ? 'foreL' : 'foreR'])),
+    init: false,
+  }));
+  const tmp = { a: new V3(), b: new V3(), c: new V3(), d: new V3(), q: new Q(), q2: new Q(), e: new THREE.Euler() };
+  function solveArm(A, dt, t) {
+    const ps = POSES[A.pose] || POSES.clasp;
+    const tx = ps.t[0] * A.s, px = ps.p[0] * A.s;
+    const tgt = tmp.a.set(tx, ps.t[1], ps.t[2]);
+    if (A.pose === 'wave') { tgt.x += Math.sin(t * 7.5) * 0.2 * A.s; tgt.y += Math.cos(t * 7.5) * 0.05; }
+    if (A.pose === 'cheer') { tgt.x += Math.sin(t * 5 + A.s) * 0.08; tgt.y += Math.sin(t * 9 + A.s * 2) * 0.05; }
+    if (A.pose === 'open') { tgt.y += Math.sin(t * 1.3 + A.s) * 0.04; }
+    if (!A.init) { A.t.copy(tgt); A.p.set(px, ps.p[1], ps.p[2]); A.init = true; }
+    // ばねで追う
+    const k = 38, c = 11;
+    tmp.b.copy(tgt).sub(A.t).multiplyScalar(k).addScaledVector(A.tv, -c);
+    A.tv.addScaledVector(tmp.b, dt); A.t.addScaledVector(A.tv, dt);
+    A.p.lerp(tmp.b.set(px, ps.p[1], ps.p[2]), 1 - Math.exp(-dt * 5));
+    const L1 = A.a0.length(), L2 = A.b0.length();
+    const cj = JOINT.chest;
+    const T = tmp.b.copy(A.t).sub(tmp.c.set(cj[0], cj[1], cj[2])).sub(A.S);   // 肩からの目標
+    let d = T.length(); const dm = (L1 + L2) * 0.985;
+    if (d > dm) { T.multiplyScalar(dm / d); d = dm; }
+    if (d < 0.25) { T.multiplyScalar(0.25 / d); d = 0.25; }
+    const ca = (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), sa = Math.sqrt(Math.max(0, 1 - ca * ca));
+    const dir = tmp.c.copy(T).multiplyScalar(1 / d);
+    const pole = tmp.d.copy(A.p).addScaledVector(dir, -A.p.dot(dir)).normalize();
+    const E = pole.multiplyScalar(L1 * sa).addScaledVector(dir, L1 * ca);    // ひじ
+    const q1 = tmp.q.setFromUnitVectors(tmp.a.copy(A.a0).normalize(), tmp.c.copy(E).normalize());
+    A.bones[0].quaternion.copy(q1);
+    const fd = tmp.c.copy(T).sub(E).normalize().applyQuaternion(tmp.q2.copy(q1).invert());
+    A.bones[1].quaternion.setFromUnitVectors(tmp.a.copy(A.b0).normalize(), fd);
+  }
+
+  const st = P.state = {
+    blinkT: 1.5, blink: 0, blinkPhase: 0, smile: 0.3, smileT: 0.35, wide: 0, wideT: 0,
+    look: new V3(0, 1.5, 3), lookW: 1, gaze: new THREE.Vector2(), headYaw: 0, headPitch: 0, headRoll: 0,
+    spin: 0, spinV: 0, prevHeadYawW: 0, swing: new V3(), swingV: new V3(), bounce: 0, bounceV: 0, nod: 0,
+    saccT: 1, sacc: new THREE.Vector2(),
+  };
+  const R = rng(4242);
+  P.setPose = (l, r) => { arms[0].pose = l; arms[1].pose = r === undefined ? l : r; };
+  P.joy = (amt = 1) => { st.smileT = Math.min(1.1, 0.5 + amt * 0.6); st.bounceV += 1.6 * amt; };
+  P.surprise = (amt = 1) => { st.wideT = amt; };
+
+  const lp = new V3(), hq = new Q(), eu = new THREE.Euler();
   P.update = (dt, t) => {
+    dt = Math.min(dt, 0.05);
+    // 呼吸
+    const br = Math.sin(t * 1.55), br2 = Math.sin(t * 1.55 - 0.9);
+    B.chest.scale.set(1 + 0.012 * br, 1 + 0.006 * br, 1 + 0.03 * br);
+    B.chest.rotation.x = -0.012 * br2 + st.bounce * -0.03;
+    B.chest.position.y = (JOINT.chest[1] - JOINT.hips[1]) + 0.006 * br;
+    // はずみ
+    st.bounceV += (-st.bounce * 90 - st.bounceV * 9) * dt; st.bounce += st.bounceV * dt;
+    B.hips.position.y = JOINT.hips[1] + st.bounce * 0.06;
+    B.hips.rotation.z = Math.sin(t * 0.63) * 0.012;
+    B.hips.rotation.y = Math.sin(t * 0.41) * 0.03;
+    // まばたき
+    st.blinkT -= dt;
+    if (st.blinkT <= 0 && st.blinkPhase === 0) { st.blinkPhase = 1; st.blinkT = 2.2 + R() * 3.4; if (R() < 0.18) st.blinkT = 0.32; }
+    if (st.blinkPhase === 1) { st.blink += dt / 0.065; if (st.blink >= 1) { st.blink = 1; st.blinkPhase = 2; } }
+    else if (st.blinkPhase === 2) { st.blink -= dt / 0.15; if (st.blink <= 0) { st.blink = 0; st.blinkPhase = 0; } }
+    st.smile = damp(st.smile, st.smileT, 5, dt); st.smileT = damp(st.smileT, 0.38, 0.35, dt);
+    st.wide = damp(st.wide, st.wideT, 8, dt); st.wideT = damp(st.wideT, 0, 0.9, dt);
+    const sm = clamp(st.smile, 0, 1.1);
+    const baseLid = 0.13 + 0.1 * smoothstep(0.5, 1.1, sm) - 0.16 * st.wide;
+    const lid = baseLid + (1 - baseLid) * st.blink * st.blink * (3 - 2 * st.blink);
+    U.uBlink.value.set(lid, lid);
+    U.uSmile.value = sm;
+    U.uSquint.value = 0.5 * smoothstep(0.45, 1.1, sm) + 0.4 * st.blink;
+    brows.position.y = 0.012 * st.wide + 0.004 * sm;
+    // 視線と頭
     hu.updateWorldMatrix(true, false);
-    eyeU.uHeadInv.value.copy(hu.matrixWorld).invert();
-    const b = (U.uBlink.value.x + U.uBlink.value.y) * 0.5;
-    eyeU.uLidDrop.value = lidUp(0) - b * (lidUp(0) - lidLow(0));
+    lp.copy(st.look); B.neck.parent.worldToLocal(lp);            // 胸の空間
+    lp.sub(tmp.a.set(JOINT.head[0] - JOINT.chest[0], JOINT.head[1] - JOINT.chest[1] + 0.33, JOINT.head[2] - JOINT.chest[2] + 0.2));
+    let yaw = Math.atan2(lp.x, lp.z), pitch = -Math.atan2(lp.y, Math.hypot(lp.x, lp.z));
+    yaw = clamp(yaw, -1.0, 1.0) * st.lookW; pitch = clamp(pitch, -0.6, 0.7) * st.lookW;
+    const swy = (noise1(t * 0.23 + 3) - 0.5) * 0.16, swp = (noise1(t * 0.19 + 9) - 0.5) * 0.08, swr = (noise1(t * 0.17 + 5) - 0.5) * 0.1;
+    st.headYaw = damp(st.headYaw, yaw * 0.55 + swy, 3.2, dt);
+    st.headPitch = damp(st.headPitch, pitch * 0.5 + swp + 0.03, 3.2, dt);
+    st.headRoll = damp(st.headRoll, swr + yaw * -0.08 + sm * 0.02 * Math.sin(t * 0.8), 2.5, dt);
+    B.neck.rotation.set(st.headPitch * 0.35, st.headYaw * 0.4, st.headRoll * 0.4);
+    B.head.rotation.set(st.headPitch * 0.65 + st.bounce * 0.04, st.headYaw * 0.6, st.headRoll * 0.6);
+    // 目（頭の残りを目で追う＋小さな跳び）
+    st.saccT -= dt; if (st.saccT <= 0) { st.saccT = 0.5 + R() * 1.8; st.sacc.set((R() - 0.5) * 0.07, (R() - 0.5) * 0.045); }
+    const gy = clamp(yaw - st.headYaw, -0.5, 0.5) + st.sacc.x, gp = clamp(pitch - st.headPitch, -0.3, 0.35) + st.sacc.y;
+    st.gaze.x = damp(st.gaze.x, gy, 22, dt); st.gaze.y = damp(st.gaze.y, gp, 22, dt);
+    for (const e of eyes) e.rotation.set(st.gaze.y * 0.9, st.gaze.x * 0.9 + (e.position.x > 0 ? -0.02 : 0.02), 0);
+    eyeU.uPupil.value = 0.37 + 0.05 * st.wide + 0.02 * Math.sin(t * 0.7);
+    // 腕
+    for (const A of arms) solveArm(A, dt, t);
+    // からだの回転と髪・スカートの遅れ
+    const wYaw = root.rotation.y + st.headYaw;
+    let dv = (wYaw - st.prevHeadYawW) / Math.max(dt, 1e-3); st.prevHeadYawW = wYaw;
+    dv = clamp(dv, -8, 8);
+    const pitchTot = st.headPitch + B.chest.rotation.x, rollTot = st.headRoll;
+    const tgtX = pitchTot * 0.9 - Math.abs(dv) * 0.05, tgtY = -rollTot * 0.9 + dv * 0.035, tgtZ = Math.min(0.5, Math.abs(dv) * 0.09);
+    st.swingV.x += ((tgtX - st.swing.x) * 26 - st.swingV.x * 4.2) * dt; st.swing.x += st.swingV.x * dt;
+    st.swingV.y += ((tgtY - st.swing.y) * 26 - st.swingV.y * 4.2) * dt; st.swing.y += st.swingV.y * dt;
+    st.swingV.z += ((tgtZ - st.swing.z) * 20 - st.swingV.z * 5) * dt; st.swing.z += st.swingV.z * dt;
+    hair.uniforms.uSwing.value.copy(st.swing);
+    const su = body.skirtU;
+    su.uSkirtTwist.value = damp(su.uSkirtTwist.value, clamp(-dv * 0.16, -1.2, 1.2), 3.5, dt);
+    su.uSkirtSway.value.set(Math.sin(t * 0.7) * 0.03, 0, Math.sin(t * 0.53 + 1) * 0.03 + st.bounce * 0.08);
+    // 目シェーダ用
+    root.updateMatrixWorld(true);
+    eyeU.uHeadInv.value.copy(head.matrixWorld).invert();
+    eyeU.uLidDrop.value = lidUp(0) - lid * (lidUp(0) - lidLow(0));
   };
   return P;
 }
