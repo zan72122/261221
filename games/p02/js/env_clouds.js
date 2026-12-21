@@ -175,7 +175,7 @@ export function createClouds(G, group) {
   // ---- 雲海メッシュ（極座標の格子。近景1m間隔→遠景は等比で粗く）
   const SEA_C = new THREE.Vector3(9, 0, -24);
   const SEG = 180, radii = [0.02];
-  for (let r = 1; r <= 76; r += 1) radii.push(r);
+  for (let r = 1; r <= 52; r += 1) radii.push(r);
   while (radii[radii.length - 1] < 3400) radii.push(radii[radii.length - 1] * 1.075);
   const NR = radii.length, pos = new Float32Array(NR * SEG * 3), asp = new Float32Array(NR * SEG);
   for (let i = 0; i < NR; i++) {
@@ -298,15 +298,16 @@ export function createClouds(G, group) {
         vec3 Ng = normalize(vN);
         vec3 q = vWP*vFreq + uTime*0.02;
         const float e = 0.12;
-        float n0 = vnoise(q);
+        float n0 = vnoise(q), m0 = vnoise(q*2.6+7.1);
         vec3 gN = vec3(vnoise(q+vec3(e,0,0))-n0, vnoise(q+vec3(0,e,0))-n0, vnoise(q+vec3(0,0,e))-n0)/e;
-        vec3 N = normalize(Ng - (gN-Ng*dot(gN, Ng))*0.5);
+        gN += vec3(vnoise((q+vec3(e,0,0))*2.6+7.1)-m0, vnoise((q+vec3(0,e,0))*2.6+7.1)-m0, vnoise((q+vec3(0,0,e))*2.6+7.1)-m0)/e*0.28;
+        vec3 N = normalize(Ng - (gN-Ng*dot(gN, Ng))*0.68);
         float ndv = dot(Ng, V);
         float a = smoothstep(0.0, 0.46, ndv + (n0-0.5)*0.22)*vInfo.z;
         a += (hash21(gl_FragCoord.xy)-0.5)*0.14*step(a, 0.98);
         if (a < 0.08) discard;
         float sunVis = mix(0.3, 1.0, smoothstep(-0.75, 0.55, vInfo.x));
-        float ao = clamp(0.55 + 0.55*vInfo.y + 0.5*(vInfo.w-0.45) + 0.3*(n0-0.5), 0.0, 1.0);
+        float ao = clamp(0.55 + 0.55*vInfo.y + 0.6*(vInfo.w-0.45) + 0.4*(n0-0.5) + 0.25*(m0-0.5), 0.0, 1.0);
         vec3 col = cloudShade(N, V, ao, sunVis);
         gl_FragColor = vec4(cloudAtmo(col, vWP), clamp(a, 0.0, 1.0));
       }`,

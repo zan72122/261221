@@ -21,6 +21,12 @@ if (Q.get('mat') === 'clay') {
 } else {
   mod = await import('../js/head.js');
   window.__face = await mod.createHeadForDev(G, bin, scene);
+  if (Q.get('hair') !== '0' && bin.meshes.haircap) {
+    const H = await import('../js/hair.js');
+    window.__hair = H.createHeadHair(bin, window.__face, {}); scene.add(window.__hair.dyn);
+    if (Q.has('wind')) G.wind.set(parseFloat(Q.get('wind')), 0, -0.3);
+    window.__hair.update(1 / 60);
+  }
 }
 const views = { front: [0, 0, 1], q: [0.62, 0.05, 0.78], side: [1, 0, 0.02], low: [0.35, -0.45, 0.82], back: [-0.5, 0.2, -0.85], hi: [0.4, 0.5, 0.75] };
 const list = (Q.get('views') || 'front,q,side').split(',');
@@ -37,6 +43,6 @@ function render() {
     r.setViewport(i * w, 0, w, H); r.setScissor(i * w, 0, w, H); r.render(scene, cam);
   });
 }
-window.__p02 = { G, ready: true, frame(sec) { if (window.__face && window.__face.update) { let n = Math.max(1, Math.round((sec || 0) * 60)); while (n--) { G.time += 1 / 60; G.dt = 1 / 60; window.__face.update(1 / 60); } } render(); }, render };
+window.__p02 = { G, ready: true, frame(sec) { if (window.__face && window.__face.update) { let n = Math.max(1, Math.round((sec || 0) * 60)); while (n--) { G.time += 1 / 60; G.dt = 1 / 60; window.__face.update(1 / 60); if (window.__hair) window.__hair.update(1 / 60); atmo.u.uTime.value = G.time; } } render(); }, render };
 render();
 </script></body></html>

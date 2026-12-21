@@ -145,6 +145,6 @@ export function createEnv(G) {
     refreshEnvMap,
     // 補助（統合側が使ってもよい）
     slot: tower.slot,          // 発進台の先の切り欠き（コースが通る溝）の情報
-    stats() { return { clouds: clouds.triangles, tower: tower.triangles, tree: tree.triangles }; },
+    stats() { return { clouds: clouds.triangles, tower: tower.triangles, tree: tree.triangles, treeCounts: tree.counts }; },
   };
 }

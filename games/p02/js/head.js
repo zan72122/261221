@@ -146,8 +146,8 @@ function makeCornea(P) {
 
 // ------------------------------------------------------------ まぶた（眼球と同心の球殻）
 // 縁の形は開口(アーモンド)の弧に合わせる。edge(t) = 縁の仰角(中心の頂点を0とした相対, rad)
-function lidEdge(P, upper) {
-  const A = P.ALMOND, Rc = P.EYE.R + (upper ? 0.058 : 0.048), inset = upper ? 0.035 : 0.02;
+function lidEdge(P, upper, ov = null) {
+  const A = P.ALMOND, Rc = ov ? ov.R : P.EYE.R + (upper ? 0.058 : 0.048), inset = ov ? ov.inset : upper ? 0.035 : 0.02;
   const rim = (a) => {
     const aa = clamp(a, -A.c, A.c), over = Math.abs(a) - A.c;
     let b = upper ? A.ub + Math.sqrt(Math.max(A.ru * A.ru - (aa - A.ua) * (aa - A.ua), 0)) : A.lb - Math.sqrt(Math.max(A.rl * A.rl - (aa - A.la) * (aa - A.la), 0));
@@ -158,8 +158,10 @@ function lidEdge(P, upper) {
   const a0 = Math.asin(clamp(rim(upper ? A.ua : A.la) / Rc, -1, 1));
   return { a0, edge: (t) => tot(t) - a0, R: Rc * CM };
 }
-function makeLid(P, upper, skinCol) {
-  const L = lidEdge(P, upper), R = L.R;
+function makeLid(P, upper, skinCol, b = 0) {
+  const L = lidEdge(P, upper), R = L.R, LL = lidEdge(P, false);
+  // 上まぶたは閉じるにつれて縁の形が下まぶたの縁の弧に合っていく
+  const edgeAt = (t) => (upper && b > 0 ? lerp(L.edge(t), LL.a0 + LL.edge(t) + 5.0 * DEG - L.a0, b) : L.edge(t));
   const NT = 64, NA = 28, t0 = 16 * DEG, t1 = 164 * DEG, span = 84 * DEG;
   const pos = [], nrm = [], col = [], ext = [], idx = [];
   const lin = (c) => (c < 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
@@ -167,7 +169,7 @@ function makeLid(P, upper, skinCol) {
   for (let j = 0; j <= NA; j++) {
     const f = j / NA, rel = (upper ? 1 : -1) * span * f * (0.12 + 0.88 * f);   // 縁の近くを細かく
     for (let i = 0; i <= NT; i++) {
-      const t = t0 + (t1 - t0) * i / NT, al = L.edge(t) + rel;
+      const t = t0 + (t1 - t0) * i / NT, al = edgeAt(t) + rel;
       const x = Math.cos(t), y = Math.sin(t) * Math.sin(al), z = Math.sin(t) * Math.cos(al);
       pos.push(x * R, y * R, z * R); nrm.push(x, y, z);
       const deg = Math.abs(rel) / DEG; let c;
@@ -178,7 +180,7 @@ function makeLid(P, upper, skinCol) {
       col.push(lin(c[0]), lin(c[1]), lin(c[2])); ext.push(upper ? 0.85 + 0.15 * smoothstep(0, 16, deg) : 0.9, 0, 0, 0.35);
     }
   }
-  for (let j = 0; j < NA; j++) for (let i = 0; i < NT; i++) { const a = j * (NT + 1) + i, b = a + 1, c = a + NT + 1, d = c + 1; if (upper) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d); }
+  for (let j = 0; j < NA; j++) for (let i = 0; i < NT; i++) { const a = j * (NT + 1) + i, b = a + 1, c = a + NT + 1, d = c + 1; if (upper) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c); }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('aExt', new THREE.Float32BufferAttribute(ext, 4)); g.setIndex(idx);
@@ -186,15 +188,17 @@ function makeLid(P, upper, skinCol) {
   return g;
 }
 // 先細りの毛を1つのジオメトリにまとめる。hairs: [{p0:[3], fn:(s)->[x,y,z], r}]
-function tubes(hairs, segs = 5, sides = 3) {
+function tubes(hairs, segs0 = 5, sides0 = 3, fine = null) {
   const pos = [], nrm = [], idx = []; let base = 0;
+  const all = fine ? hairs.concat([fine]) : hairs;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), t = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3(), p = new THREE.Vector3();
-  for (const h of hairs) {
+  for (const h of all) {
+    const segs = h === fine ? 40 : segs0, sides = h === fine ? 5 : sides0;
     for (let j = 0; j <= segs; j++) {
       const s = j / segs; const q = h.fn(s), q2 = h.fn(Math.min(1, s + 0.02)), q1 = h.fn(Math.max(0, s - 0.02));
       a.set(q[0], q[1], q[2]); t.set(q2[0] - q1[0], q2[1] - q1[1], q2[2] - q1[2]).normalize();
       u.set(0.31, 0.74, 0.59).cross(t).normalize(); v.crossVectors(t, u);
-      const r = h.r * (1 - s * 0.94) * (0.75 + 0.25 * Math.sin(Math.min(1, s * 4) * Math.PI / 2));
+      const r = h.taper ? h.r * h.taper(s) : h.r * (1 - s * 0.94) * (0.75 + 0.25 * Math.sin(Math.min(1, s * 4) * Math.PI / 2));
       for (let k = 0; k < sides; k++) { const an = k / sides * Math.PI * 2; b.copy(u).multiplyScalar(Math.cos(an)).addScaledVector(v, Math.sin(an)); p.copy(a).addScaledVector(b, r); pos.push(p.x, p.y, p.z); nrm.push(b.x, b.y, b.z); }
     }
     for (let j = 0; j < segs; j++) for (let k = 0; k < sides; k++) { const k2 = (k + 1) % sides; const A = base + j * sides + k, B = base + j * sides + k2, C = A + sides, D = B + sides; idx.push(A, B, C, B, D, C); }
@@ -203,26 +207,38 @@ function tubes(hairs, segs = 5, sides = 3) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); g.setIndex(idx);
   return g;
 }
-function makeLashes(P, upper) {
-  const L = lidEdge(P, upper), R = L.R + 0.00012, rnd = mulberry32(upper ? 11 : 23), hairs = [];
-  const n = upper ? 34 : 12;
+function makeLashes(P, upper, b = 0) {
+  const L0 = lidEdge(P, upper), L = lidEdge(P, upper, { R: P.EYE.skinR + 0.012, inset: upper ? -0.03 : 0.0 }), LL = lidEdge(P, false), rnd = mulberry32(upper ? 11 : 23), hairs = [];
+  const R = upper ? lerp(L.R, LL.R + 0.0004, b) : L.R;
+  const dA = L.a0 - L0.a0;   // まぶたの回転の基準との差
+  const frame = (t, dal) => {
+    const al = (upper && b > 0 ? lerp(L.edge(t) + dA, LL.a0 + LL.edge(t) + 5.0 * DEG - L0.a0, b) : L.edge(t) + dA) + dal, st = Math.sin(t), ct = Math.cos(t), sa = Math.sin(al), ca = Math.cos(al);
+    return { n: [ct, st * sa, st * ca], outer: [st, -ct * sa, -ct * ca], up: [0, ca, -sa] };   // 法線 / こめかみ向き / 球面に沿った上
+  };
+  const n = upper ? 58 : 10;
   for (let i = 0; i < n; i++) {
     const f = (i + 0.5 * rnd()) / n;                    // 0=目尻(こめかみ側) → 1=目頭
-    const t = (46 + f * 90) * DEG, al = L.edge(t) + (upper ? 0.012 : -0.012);
-    const st = Math.sin(t), ct = Math.cos(t), sa = Math.sin(al), ca = Math.cos(al);
-    const nx = ct, ny = st * sa, nz = st * ca, root = [nx * R, ny * R, nz * R];
-    const outer = [st, -ct * sa, -ct * ca];              // こめかみ向きの接線
-    const upv = [0, ca, -sa];                            // 球面に沿った上向き
+    const t = (45 + f * 92) * DEG, F = frame(t, 0);
+    const root = [F.n[0] * R, F.n[1] * R, F.n[2] * R];
     const k = 1 - f;                                     // 目尻ほど長く外へ流れる
-    const len = upper ? (0.0036 + 0.0088 * Math.pow(k, 1.5) * (0.75 + 0.5 * rnd())) * (0.5 + 0.5 * Math.sin(Math.min(1, f * 5) * Math.PI / 2)) : 0.0020 + 0.0016 * k;
-    const fan = upper ? lerp(-0.15, 1.05, Math.pow(k, 1.4)) + (rnd() - 0.5) * 0.12 : lerp(-0.1, 0.45, k);
-    const curl = upper ? 0.5 + 0.5 * k + rnd() * 0.15 : -0.55;
-    hairs.push({ r: upper ? 0.00062 : 0.00024, fn: (s) => {
-      const fw = s * 0.85 - s * s * 0.22, up = curl * s * s - (upper ? 0.1 : -0.1) * s, la = fan * s;
-      return [root[0] + len * (nx * fw + outer[0] * la + upv[0] * up), root[1] + len * (ny * fw + outer[1] * la + upv[1] * up), root[2] + len * (nz * fw + outer[2] * la + upv[2] * up)];
+    const len = upper ? (0.0026 + 0.0030 * Math.pow(k, 1.3)) * (0.8 + 0.4 * rnd()) * (0.45 + 0.55 * Math.sin(Math.min(1, f * 6) * Math.PI / 2)) : 0.0015 + 0.0012 * k;
+    const fan = upper ? lerp(-0.1, 0.85, Math.pow(k, 1.3)) + (rnd() - 0.5) * 0.1 : lerp(-0.1, 0.4, k);
+    const curl = upper ? (0.55 + 0.35 * k + rnd() * 0.15) * (1 - 1.5 * b) : -0.5;
+    hairs.push({ r: upper ? 0.00042 : 0.0002, fn: (s) => {
+      const fw = s * 0.9 - s * s * 0.25, up = curl * s * s - (upper ? 0.05 : -0.1) * s, la = fan * s;
+      return [root[0] + len * (F.n[0] * fw + F.outer[0] * la + F.up[0] * up), root[1] + len * (F.n[1] * fw + F.outer[1] * la + F.up[1] * up), root[2] + len * (F.n[2] * fw + F.outer[2] * la + F.up[2] * up)];
     } });
   }
-  return tubes(hairs, upper ? 6 : 4, 3);
+  if (upper) {
+    // まつ毛の生え際の濃い線（目尻で少し跳ねる）
+    const W = frame(40 * DEG, 0.0);
+    hairs.push({ r: 0.00052, taper: (s) => 0.25 + 0.75 * Math.sin(Math.PI * Math.min(1, 0.08 + s * 0.98)) ** 0.6, fn: (s) => {
+      if (s < 0.1) { const q = 1 - s / 0.1; return [W.n[0] * R + q * 0.0026 * (W.outer[0] + W.up[0] * 0.75), W.n[1] * R + q * 0.0026 * (W.outer[1] + W.up[1] * 0.75), W.n[2] * R + q * 0.0026 * (W.outer[2] + W.up[2] * 0.75)]; }
+      const t = (40 + (s - 0.1) / 0.9 * 103) * DEG, F = frame(t, 0.0); return [F.n[0] * R, F.n[1] * R, F.n[2] * R];
+    } });
+    return tubes(hairs.slice(0, n), 5, 3, hairs[n]);
+  }
+  return tubes(hairs, 4, 3);
 }
 
 // ------------------------------------------------------------ 頭の組み立て
@@ -246,8 +262,11 @@ export function createHead(bin, shared) {
   const E = P.EYE, eyes = [];
   const ball = makeEyeball(P), cornea = makeCornea(P);
   const skinCol = [0.965, 0.827, 0.745];
-  const lidUG = makeLid(P, true, skinCol), lidLG = makeLid(P, false, skinCol);
-  const lashUG = makeLashes(P, true), lashLG = makeLashes(P, false);
+  const NB = 6;   // 瞬きの形の段階
+  const lidKeys = [], lashKeys = [];
+  for (let k = 0; k < NB; k++) { lidKeys.push(makeLid(P, true, skinCol, k / (NB - 1))); lashKeys.push(makeLashes(P, true, k / (NB - 1))); }
+  const lidUG = lidKeys[0], lidLG = makeLid(P, false, skinCol);
+  const lashUG = lashKeys[0], lashLG = makeLashes(P, false);
   const lashMat = patchStd(new THREE.MeshStandardMaterial({ color: 0x1c0f0a, roughness: 0.45 }));
   for (const side of [1, -1]) {
     const er = new THREE.Group(); er.position.set(side * E.x * CM, E.y * CM, E.z * CM); hg.add(er);
@@ -260,7 +279,7 @@ export function createHead(bin, shared) {
     lr.add(up); lr.add(lo);
     const lu = new THREE.Mesh(lashUG, lashMat); up.add(lu);
     const ll = new THREE.Mesh(lashLG, lashMat); ll.rotation.x = 0; lo.add(ll);
-    eyes.push({ side, er, eb, up, lo, gazeM: eb.material.uniforms.uGaze.value, lidU: eb.material.uniforms.uLid.value });
+    eyes.push({ side, er, eb, up, lo, lu, gazeM: eb.material.uniforms.uGaze.value, lidU: eb.material.uniforms.uLid.value });
   }
   // 眉
   const brows = [];
@@ -281,20 +300,23 @@ export function createHead(bin, shared) {
   const M = P.MOUTH, teeth = new THREE.Group(); hg.add(teeth);
   const toothMat = patchStd(new THREE.MeshPhysicalMaterial({ color: 0xf6f1e8, roughness: 0.18, clearcoat: 0.6, clearcoatRoughness: 0.2 }));
   const tg = new THREE.SphereGeometry(1, 14, 10);
-  const widths = [0.70, 0.70, 0.56, 0.56, 0.5, 0.5];
+  // 歯は一続きのなめらかな帯（歯の境目に浅い溝）
   const mk = (upper) => {
-    const grp = new THREE.Group(); let sL = 0, sR = 0;
-    widths.forEach((w, i) => {
-      const left = i % 2 === 1; const s = left ? -(sL + w / 2) : sR + w / 2; if (left) sL += w; else sR += w;
-      const rr = (M.rm - (upper ? 0.80 : 0.98)) * CM, th = s / M.rm;
-      const m = new THREE.Mesh(tg, toothMat);
-      const hgt = (upper ? 0.52 : 0.40) * (i < 2 ? 1 : i < 4 ? 0.9 : 0.86);
-      m.scale.set(w * 0.56 * CM, hgt * CM, 0.17 * CM);
-      const ym = (M.y0 + 0.062 * s * s * 0.4) * CM;
-      m.position.set(Math.sin(th) * rr, ym + (upper ? 0.50 : -0.72) * CM, M.z0 * CM + Math.cos(th) * rr); m.rotation.y = th;
-      grp.add(m);
-    });
-    return grp;
+    const NS = 84, NV = 12, S = 2.2, pos = [], idx = [];
+    for (let i = 0; i <= NS; i++) {
+      const s = -S + 2 * S * i / NS, th = s / M.rm;
+      const groove = Math.pow(1 - Math.abs(Math.sin((s / 0.64 + 0.5) * Math.PI)), 5);
+      const side = smoothstep(1.2, 2.2, Math.abs(s));
+      const hh = (upper ? 0.37 : 0.25) * (1 - 0.12 * groove) * (1 - 0.3 * side), tk = 0.17 * (1 - 0.28 * groove);
+      const rr = (M.rm - (upper ? 0.74 : 0.95)) * CM, yc = (M.y0 + 0.025 * s * s + (upper ? 0.43 : -0.66)) * CM;
+      for (let v = 0; v < NV; v++) {
+        const a = v / NV * Math.PI * 2, dy = Math.sin(a) * hh * CM, dz = Math.cos(a) * tk * CM;
+        pos.push(Math.sin(th) * (rr + dz), yc + dy, M.z0 * CM + Math.cos(th) * (rr + dz));
+      }
+    }
+    for (let i = 0; i < NS; i++) for (let v = 0; v < NV; v++) { const a = i * NV + v, b = i * NV + (v + 1) % NV, c = a + NV, d = b + NV; idx.push(a, c, b, b, c, d); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    return new THREE.Mesh(g, toothMat);
   };
   const upperTeeth = mk(true); teeth.add(upperTeeth);
   const jawGrp = new THREE.Group(); jawGrp.position.set(0, P.JAW_HINGE.y * CM, P.JAW_HINGE.z * CM); hg.add(jawGrp);
@@ -337,16 +359,18 @@ export function createHead(bin, shared) {
       st.yaw = damp(st.yaw, st.tYaw + st.sacX, 22, dt); st.pitch = damp(st.pitch, st.tPitch + st.sacY, 22, dt);
       shared.uHeadQ.value.set(st.headQ.x, st.headQ.y, st.headQ.z, st.headQ.w);
       pivot.quaternion.copy(st.headQ);
-      shared.uFace.value.set(st.jaw, st.smile, st.pucker, st.cheek);
+      shared.uFace.value.set(st.jaw, st.smile, st.pucker + Math.max(0, st.jaw) * 3.0, st.cheek);
       jawGrp.rotation.x = st.jaw;
       // まぶた: 視線の上下に追従。開き(通常25°) 見開き / 細め / 瞬き
-      const openA = (upRim + st.wide * 1.2 - st.squint * 9 + Math.min(0, st.pitch) * 30) * DEG, closeA = (loRim - 1.0) * DEG;
+      const openA = (upRim + st.wide * 1.2 - st.squint * 9 + Math.min(0, st.pitch) * 30) * DEG, closeA = (loRim + 2.6) * DEG;
       const upA = lerp(openA, closeA, st.blink);
-      const loA = (loRim - 0.6 + st.squint * 9 + st.smile * 2.2 + st.blink * 2.0 + Math.max(0, st.pitch) * 8) * DEG;
+      const kb = Math.round(clamp(st.blink, 0, 1) * (NB - 1)), rotA = lerp(openA, upRim * DEG, st.blink);
+      const loA = (loRim - 0.6 + st.squint * 9 + st.smile * 2.2 + st.blink * 3.4 + Math.max(0, st.pitch) * 8) * DEG;
       for (const e of eyes) {
         e.eb.rotation.set(-st.pitch, st.yaw + e.side * 0.015, 0, 'YXZ');
         e.eb.updateMatrix(); e.gazeM.setFromMatrix4(_m4.copy(e.eb.matrix));
-        e.up.rotation.x = -upA; e.lo.rotation.x = -loA;
+        e.up.rotation.x = -rotA; e.lo.rotation.x = -loA;
+        if (e.up.geometry !== lidKeys[kb]) { e.up.geometry = lidKeys[kb]; e.lu.geometry = lashKeys[kb]; }
         e.lidU.set(upA, loA);
         e.eb.material.uniforms.uPupil.value = 0.34 + st.wide * 0.05;
         e.eb.material.uniforms.uFill.value.copy(atmo.u.uAmbSky.value).multiplyScalar(0.25 + atmo.fill * 0.5);

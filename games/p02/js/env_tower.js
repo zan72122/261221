@@ -135,6 +135,19 @@ export function createTower(G, group, clouds) {
     gGold.prism(star, (a, y, h) => P(h, a, y + 0.46), -1.335, -1.3, white, { top: false, bottom: true });
     pearl(P(-1.345, 0, 0.46), 0.05);
     for (const Hh of [-1.12, -0.9, -0.68]) pearl(P(Hh, -PW - 0.012, 0.47), 0.034);
+    // 切り欠きの側壁と奥の壁（石張り）
+    {
+      const Hend = [ae(b1) - ch, ae(b2) - ch], nW = 5;
+      [-1, 1].forEach((sg, si) => {
+        const dH = (Hend[si] - SLOT_S0) / nW;
+        for (let k = 0; k < nW; k++) {
+          const H0 = SLOT_S0 + k * dH + 0.006, H1 = SLOT_S0 + (k + 1) * dH - 0.006;
+          const poly = [[H0, slotFloorY(H0) - 0.02], [H1, slotFloorY(H1) - 0.02], [H1, -0.059], [H0, -0.059]];
+          gCore.prism(poly, mapPF, sg > 0 ? SLOT_W - 0.03 : -SLOT_W, sg > 0 ? SLOT_W : -SLOT_W + 0.03, stone('#dccdb8', 0.05), { top: true, bottom: true });
+        }
+      });
+      gCore.box(basisBox(P(SLOT_S0 + 0.014, 0, -0.21), Xh, Yu, Zr, 0.03, 0.3, SLOT_W * 2), stone('#dccdb8', 0.04));
+    }
     // 段々（背面の脇に低い踏み石）
     gStatic.box(basisBox(P(-1.47, 0, 0.11), Xh, Yu, Zr, 0.26, 0.22, PW * 2 - 0.1), stone('#d8c8b0', 0.04));
   }

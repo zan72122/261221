@@ -187,6 +187,7 @@ export function shade(x, y, z, nx, ny, nz) {
     const w = 0.045 + Math.max(0, s - 1.15) * 0.85;
     jaw = (1 - sstep(-w, w, u)) * sstep(-11.6, -8.9, y) * sstep(-1.2, 2.6, z);
     jaw *= 1 - sstep(4.5, 9.5, s) * 0.55;
+    jaw *= 1 - 0.45 * sstep(0.8, 2.3, s) * sstep(-2.6, -0.3, u);     // 口角に近い下唇は半分だけ下がる（開けた口が丸くなる）
     if (s < 2.5 && y < -3.6 && y > -7.6) {
       const hu = upperH(s), hl = lowerH(s), gp = mouthGap(s) * 0.5;
       const front = r > lipR(s) - 0.62;
