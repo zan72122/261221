@@ -131,6 +131,7 @@ float goldPulse(vec3 P, vec3 G){
   for (int i = 0; i < ${NPULSE}; i++){
     vec4 pu = uPulse[i];
     float age = uTime - pu.w;
+    if (age < 0.0 || age > 3.2) continue;
     vec3 d = P - pu.xyz;
     float al = dot(d, G);
     float ac2 = max(dot(d, d) - al * al, 0.0);
@@ -140,7 +141,7 @@ float goldPulse(vec3 P, vec3 G){
     float front = exp(-x * x);
     float trail = smoothstep(R, R - 0.22, dist);
     float fade = exp(-age * 1.25) * smoothstep(0.85, 0.25, dist) * step(0.0, age) * step(age, 3.2);
-    gold += (front * 1.5 + trail * 0.2) * fade;
+    gold += (front * 1.5 + trail * 0.07) * fade;
   }
   return gold;
 }

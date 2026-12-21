@@ -228,7 +228,7 @@ export const CHAIR_LAYOUT = (() => {
   const specs = [0, 1, 2, 3, 4, 5, 1, 4, 2, 0, 3, 5];
   const backs = ['slats', 'splat', 'spindles'];
   // hero chairs near the princess
-  out.push({ x: 0.32, z: 2.72, ry: -0.9, style: 'arm', spec: 4, back: 'slats', turned: true, seed: 11, seg: 0.028, hero: true });
+  out.push({ x: 0.58, z: 2.2, ry: -0.6, style: 'arm', spec: 4, back: 'slats', turned: true, seed: 11, seg: 0.028, hero: true });
   out.push({ x: 1.5, z: 1.15, ry: -0.95, style: 'side', spec: 2, back: 'spindles', turned: true, seed: 12, seg: 0.032, hero: true });
   out.push({ x: -1.6, z: 0.8, ry: 0.85, style: 'side', spec: 3, back: 'splat', turned: false, seed: 13, seg: 0.032, hero: true });
   // rows along the table

@@ -31,20 +31,21 @@ ${GLSL_PULSE}
 uniform vec3 uWoodA[${NS}]; uniform vec3 uWoodB[${NS}]; uniform vec3 uBarkA[${NS}]; uniform vec3 uBarkB[${NS}]; uniform vec3 uBarkP[${NS}];
 struct WoodOut { vec3 col; float rough; vec3 n; vec3 emis; float coat; };
 // bark pattern shared with the tube (branch) shader.  W = (along, c1, c2) in metres. returns colour, height in a.
-vec4 barkPattern(vec3 W, int si, vec4 fib, vec4 lowf){
+vec4 barkPattern(vec3 W, int si, vec4 fib, vec4 lowf, float lodW){
   vec3 bp = uBarkP[si];
   vec3 q = vec3(W.x * bp.x, W.y * bp.y, W.z * bp.y);
-  vec4 bq = n3v(q + 3.1);
+  float lod = lodW + log2(bp.y);
+  vec4 bq = textureLod(uNoise3, (q + 3.1) * 0.015625, lod);
   float bv = 0.5 + (bq.r + bq.g - 1.0) * 0.72;      // two channels: finer steps than one 8-bit lookup
-  float bw = n3(q * 0.31 + 9.7);
+  float bw = textureLod(uNoise3, (q * 0.31 + 9.7) * 0.015625, lod - 1.69).r;
   // furrows are thin contour lines of the stretched noise (level kept off 0.5 so distant mips read as plain plates)
   float fw = 0.016 + 0.024 * bw;
-  float aa = fwidth(bv) * 1.3, w1 = max(fw, aa);
+  float aa = exp2(lod) * 0.16, w1 = max(fw, aa);
   float furrow = (1.0 - smoothstep(w1 * 0.2, w1 * 1.5, abs(bv - 0.57))) * clamp(fw * 1.6 / max(aa, 1e-4), 0.2, 1.0);
   float plate = clamp(0.35 + 0.9 * (bw - 0.3) + (fib.a - 0.5) * 0.7 + (bv - 0.5) * 0.8, 0.0, 1.0);
   float hF = (1.0 - furrow) * (0.55 + 0.45 * plate);
   vec3 colF = mix(uBarkA[si] * 1.6, uBarkB[si], plate) * mix(0.5, 1.0, 1.0 - furrow);
-  float dash = smoothstep(0.6, 0.69, bv);
+  float dash = smoothstep(0.6, 0.69, bq.r);
   vec3 colS = mix(uBarkB[si], uBarkA[si], dash * 0.9) * (0.8 + 0.4 * lowf.b) * (0.9 + 0.2 * bw);
   float hS = 0.4 + dash * 0.5 + (bw - 0.5) * 0.25;
   float k1 = step(0.5, bp.z);
@@ -74,49 +75,65 @@ WoodOut woodSurface(vec3 P, vec3 G, vec3 W, float life0, float specF, vec3 N, ve
   float coat = 1.0;
 
   // --- damage: scuffed dull varnish, long pale scratches, a few gouges.  "wearPatch" orders how deep each one is.
+  float lodP = log2(max(length(dFdx(P)), length(dFdy(P))) + 1e-6);
+  float lodW = log2(max(length(dFdx(W)), length(dFdy(W))) + 1e-6);
   float wearPatch = n3(P * 5.5 + 1.7);
   float hurt = smoothstep(0.0, 0.16, wearPatch + 0.12 - heal * 1.14);
-  vec3 Pa = vec3(P.x * 0.94 + P.z * 0.34, P.y, -P.x * 0.34 + P.z * 0.94);
-  vec3 an = abs(NW);
-  float na = n3(Pa * vec3(6.0, 110.0, 110.0) + 3.0);
-  float nb = n3(Pa * vec3(110.0, 110.0, 6.0) + 5.0);
-  float nc = n3(Pa * vec3(110.0, 6.0, 110.0) + 8.0);
-  float ng = n3(Pa * vec3(40.0, 40.0, 3.0) + 6.0);
-  float nh = n3(Pa * vec3(3.0, 44.0, 44.0) + 2.0);
-  float sa = (1.0 - smoothstep(0.008, 0.026, abs(na - 0.68))) * (1.0 - an.x);
-  float sb = (1.0 - smoothstep(0.008, 0.026, abs(nb - 0.68))) * (1.0 - an.z);
-  float sc = (1.0 - smoothstep(0.008, 0.026, abs(nc - 0.68))) * (1.0 - an.y);
-  float gouge = max((1.0 - smoothstep(0.004, 0.013, abs(ng - 0.7))) * (1.0 - an.z), (1.0 - smoothstep(0.004, 0.013, abs(nh - 0.71))) * (1.0 - an.x));
-  float scratch = clamp(max(sa, max(sb, sc)) * 0.7 + gouge, 0.0, 1.0);
-  float scuff = smoothstep(0.4, 0.7, n3(P * 14.0 + 4.0));
-  float dmg = hurt * scratch;
-  float dull = hurt * (0.25 + 0.75 * scuff);
-  col = mix(col, col * 0.7 + vec3(0.10, 0.09, 0.075), dull * 0.6);
-  col = mix(col, vec3(0.60, 0.48, 0.34) * (1.0 - 0.5 * gouge), dmg * 0.8);
-  rough = mix(rough, 0.9, max(dull * 0.9, dmg));
-  coat *= 1.0 - max(dull * 0.92, dmg);
+  float scratch = 0.0, dmg = 0.0, gouge = 0.0;
+  if (hurt > 0.0) {     // explicit LODs: these lookups sit inside a branch
+    vec3 Pa = vec3(P.x * 0.94 + P.z * 0.34, P.y, -P.x * 0.34 + P.z * 0.94);
+    vec3 an = abs(NW);
+    float na = textureLod(uNoise3, (Pa * vec3(6.0, 110.0, 110.0) + 3.0) * 0.015625, lodP + 6.78).r;
+    float nb = textureLod(uNoise3, (Pa * vec3(110.0, 110.0, 6.0) + 5.0) * 0.015625, lodP + 6.78).r;
+    float nc = textureLod(uNoise3, (Pa * vec3(110.0, 6.0, 110.0) + 8.0) * 0.015625, lodP + 6.78).r;
+    float ng = textureLod(uNoise3, (Pa * vec3(40.0, 40.0, 3.0) + 6.0) * 0.015625, lodP + 5.32).r;
+    float nh = textureLod(uNoise3, (Pa * vec3(3.0, 44.0, 44.0) + 2.0) * 0.015625, lodP + 5.46).r;
+    float sa = (1.0 - smoothstep(0.008, 0.026, abs(na - 0.68))) * (1.0 - an.x);
+    float sb = (1.0 - smoothstep(0.008, 0.026, abs(nb - 0.68))) * (1.0 - an.z);
+    float sc = (1.0 - smoothstep(0.008, 0.026, abs(nc - 0.68))) * (1.0 - an.y);
+    gouge = max((1.0 - smoothstep(0.004, 0.013, abs(ng - 0.7))) * (1.0 - an.z), (1.0 - smoothstep(0.004, 0.013, abs(nh - 0.71))) * (1.0 - an.x));
+    scratch = clamp(max(sa, max(sb, sc)) * 0.7 + gouge, 0.0, 1.0);
+    float scuff = smoothstep(0.4, 0.7, textureLod(uNoise3, (P * 14.0 + 4.0) * 0.015625, lodP + 3.8).r);
+    dmg = hurt * scratch;
+    float dull = hurt * (0.25 + 0.75 * scuff);
+    col = mix(col, col * 0.7 + vec3(0.10, 0.09, 0.075), dull * 0.6);
+    col = mix(col, vec3(0.60, 0.48, 0.34) * (1.0 - 0.5 * gouge), dmg * 0.8);
+    rough = mix(rough, 0.9, max(dull * 0.9, dmg));
+    coat *= 1.0 - max(dull * 0.92, dmg);
+  }
   col *= 1.0 + 0.25 * heal * (1.0 - bark);
 
   // --- awakening: the varnish crazes, cracks open along the grain
-  vec4 cq = n3v(vec3(W.x * 3.0, W.y * 120.0, W.z * 120.0) + 11.0);
-  float cf = 0.5 + (cq.r + cq.b - 1.0) * 0.72;
-  float cmask = smoothstep(0.42, 0.6, n3(vec3(W.x * 2.0, W.y * 14.0, W.z * 14.0) + 2.0));
-  float cw = 0.012 + 0.075 * awake;
-  float caa = fwidth(cf) * 1.3, cw1 = max(cw, caa);
-  float crack = (1.0 - smoothstep(cw1 * 0.35, cw1 * 1.2, abs(cf - 0.62))) * clamp(cw * 1.6 / max(caa, 1e-4), 0.2, 1.0) * cmask * awake * (1.0 - bark * 0.85);
-  col = mix(col, vec3(0.05, 0.032, 0.022), crack * 0.95);
-  rough = mix(rough, 0.92, max(awake * 0.65, crack));
-  coat *= 1.0 - smoothstep(0.05, 0.75, awake + (fib.a - 0.5) * 0.7);
+  float crack = 0.0;
+  if (awake > 0.0) {
+    if (bark < 0.995) {
+      vec4 cq = textureLod(uNoise3, (vec3(W.x * 3.0, W.y * 120.0, W.z * 120.0) + 11.0) * 0.015625, lodW + 6.9);
+      float cf = 0.5 + (cq.r + cq.b - 1.0) * 0.72;
+      float cmask = smoothstep(0.42, 0.6, textureLod(uNoise3, (vec3(W.x * 2.0, W.y * 14.0, W.z * 14.0) + 2.0) * 0.015625, lodW + 3.8).r);
+      float cw = 0.012 + 0.075 * awake;
+      float caa = exp2(lodW + 6.9) * 0.16, cw1 = max(cw, caa);
+      crack = (1.0 - smoothstep(cw1 * 0.35, cw1 * 1.2, abs(cf - 0.62))) * clamp(cw * 1.6 / max(caa, 1e-4), 0.2, 1.0) * cmask * awake * (1.0 - bark * 0.85);
+      col = mix(col, vec3(0.05, 0.032, 0.022), crack * 0.95);
+    }
+    rough = mix(rough, 0.92, max(awake * 0.65, crack));
+    coat *= 1.0 - smoothstep(0.05, 0.75, awake + (fib.a - 0.5) * 0.7);
+  }
 
   // --- bark
-  vec4 bk = barkPattern(W, si, fib, lowf);
+  vec4 bk = vec4(0.0);
   float k1 = step(0.5, uBarkP[si].z);
-  col = mix(col, bk.rgb, bark);
-  rough = mix(rough, mix(0.97, 0.66, k1), bark);
-  float mossN = n3(P * 9.0 + 2.2) * 0.6 + n3(P * 33.0) * 0.4;
-  float moss = smoothstep(2.3, 3.1, life) * smoothstep(0.3, 0.9, NW.y) * smoothstep(0.44, 0.62, mossN + (life - 2.7) * 0.2);
-  col = mix(col, mix(vec3(0.05, 0.12, 0.02), vec3(0.17, 0.30, 0.05), fib.r), moss * 0.88);
-  rough = mix(rough, 1.0, moss);
+  float moss = 0.0, mossN = 0.5;
+  if (bark > 0.0) {
+    bk = barkPattern(W, si, fib, lowf, lodW);
+    col = mix(col, bk.rgb, bark);
+    rough = mix(rough, mix(0.97, 0.66, k1), bark);
+    if (life > 2.3) {
+      mossN = textureLod(uNoise3, (P * 9.0 + 2.2) * 0.015625, lodP + 3.17).r * 0.6 + textureLod(uNoise3, P * 33.0 * 0.015625, lodP + 5.04).r * 0.4;
+      moss = smoothstep(2.3, 3.1, life) * smoothstep(0.3, 0.9, NW.y) * smoothstep(0.44, 0.62, mossN + (life - 2.7) * 0.2);
+      col = mix(col, mix(vec3(0.05, 0.12, 0.02), vec3(0.17, 0.30, 0.05), fib.r), moss * 0.88);
+      rough = mix(rough, 1.0, moss);
+    }
+  }
 
   // --- relief
   float hh = bk.a * mix(0.014, 0.004, k1) * bark - crack * 0.004 + moss * (mossN - 0.4) * 0.012 - dmg * 0.0009;
@@ -130,7 +147,7 @@ WoodOut woodSurface(vec3 P, vec3 G, vec3 W, float life0, float specF, vec3 N, ve
   float gold = goldPulse(P, G);
   float veins = fib.r * fib.r * fib.r * 3.4 + late * 0.7 + 0.08;
   float closing = scratch * smoothstep(0.3, 0.0, abs(wearPatch + 0.12 - heal * 1.14 - 0.08)) * step(heal, 0.999) * step(0.02, heal);
-  o.emis = vec3(1.0, 0.66, 0.2) * (1.0 - exp(-gold * 0.9)) * (veins * 1.5 + closing * 4.0) * (1.0 - 0.6 * bark)
+  o.emis = vec3(1.0, 0.66, 0.2) * (1.0 - exp(-gold * 0.7)) * (veins * 1.25 + closing * 4.0) * (1.0 - 0.6 * bark)
          + vec3(0.35, 0.8, 0.15) * crack * (0.03 + 0.5 * min(gold, 1.0));
   o.col = col; o.rough = rough; o.coat = coat;
   return o;

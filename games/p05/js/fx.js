@@ -42,11 +42,11 @@ mat3 pR = mat3(c2, 0.0, -s2, 0.0, 1.0, 0.0, s2, 0.0, c2) * mat3(1.0, 0.0, 0.0, 0
 vec3 objectNormal = pR * normal;
 `;
 const PETAL_BEGIN = /* glsl */`
-float pS = (0.02 + 0.012 * fract(pSeed * 17.3)) * step(0.0, pTau) * step(0.5, iA.y);
+float pS = (0.026 + 0.014 * fract(pSeed * 17.3)) * step(0.0, pTau) * step(0.5, iA.y);
 vec3 transformed = pC + pR * (position - vec3(0.0, 0.0, 0.45)) * pS;
 `;
 
-export function buildPetals(scene, flora, N = 4200) {
+export function buildPetals(scene, flora, N = 6000) {
   const g = new THREE.InstancedBufferGeometry();
   const pg = petalGeometry();
   g.index = pg.index; for (const k of ['position', 'normal', 'aLeaf']) g.setAttribute(k, pg.getAttribute(k));
@@ -154,4 +154,59 @@ export function buildMotes(scene, N = 360) {
     },
     update() { if (hi >= lo) { aA.addUpdateRange(lo * 4, (hi - lo + 1) * 4); aB.addUpdateRange(lo * 4, (hi - lo + 1) * 4); aA.needsUpdate = true; aB.needsUpdate = true; lo = N; hi = -1; } },
   };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Butterflies that come once the room has blossom for them: two hinged wings and a body, flapping in the
+// vertex shader as they wander a loop around the flowering furniture.
+export function buildButterflies(scene, spots) {
+  const pos = [], side = [], idx = [];
+  // wings in the XZ plane, hinge on the Z axis; aSide = -1 | +1 (0 = body)
+  const wing = (s) => { const b = pos.length / 3; pos.push(0, 0, 0.35, s * 1.0, 0, 0.75, s * 0.9, 0, -0.05, 0, 0, -0.1, s * 0.6, 0, -0.75, 0, 0, -0.45); for (let i = 0; i < 6; i++) side.push(s); idx.push(b, b + 1, b + 2, b, b + 2, b + 3, b + 3, b + 2, b + 4, b + 3, b + 4, b + 5); };
+  wing(-1); wing(1);
+  { const b = pos.length / 3; pos.push(0, 0.05, 0.5, -0.06, 0, 0, 0.06, 0, 0, 0, 0.04, -0.55); for (let i = 0; i < 4; i++) side.push(0); idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aSide', new THREE.Float32BufferAttribute(side, 1)); g.setIndex(idx);
+  const nor = new Float32Array(pos.length); for (let i = 1; i < nor.length; i += 3) nor[i] = 1; g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  const N = spots.length, rng = makeRng(77);
+  const aC = new Float32Array(N * 4), aD = new Float32Array(N * 4);
+  const hues = [0.13, 0.58, 0.93, 0.08, 0.75, 0.52];
+  spots.forEach((s, i) => { aC.set([s.x, s.y, s.z, s.r], i * 4); aD.set([rng() * 6.28, rng.range(0.35, 0.6), hues[i % hues.length], 1e9], i * 4); });
+  const attrD = new THREE.InstancedBufferAttribute(aD, 4); attrD.setUsage(THREE.DynamicDrawUsage);
+  g.setAttribute('iC', new THREE.InstancedBufferAttribute(aC, 4)); g.setAttribute('iD', attrD); g.instanceCount = N;
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide });
+  const VERT = /* glsl */`
+    float bt = uTime * iD.y, ph = iD.x;
+    vec3 bp0 = iC.xyz + vec3(cos(bt + ph) * iC.w, sin(bt * 1.7 + ph) * 0.3 + sin(uTime * 2.3 + ph) * 0.06, sin(bt * 1.3 + ph * 2.0) * iC.w * 0.8);
+    float bt1 = bt + 0.06;
+    vec3 bp1 = iC.xyz + vec3(cos(bt1 + ph) * iC.w, sin(bt1 * 1.7 + ph) * 0.3 + sin(uTime * 2.3 + ph) * 0.06, sin(bt1 * 1.3 + ph * 2.0) * iC.w * 0.8);
+    vec3 fw = normalize(bp1 - bp0), rt = normalize(cross(vec3(0.0, 1.0, 0.0), fw)), up = cross(fw, rt);
+    float flap = sin(uTime * 19.0 + ph * 7.0) * 0.95 + 0.25;
+    float ca = cos(flap), sa = sin(flap);
+    vec3 lp = position; vec3 ln = vec3(0.0, 1.0, 0.0);
+    if (aSide != 0.0) { lp = vec3(position.x * ca, abs(position.x) * sa, position.z); ln = vec3(-aSide * sa, ca, 0.0); }
+    float bs = 0.05 * smoothstep(0.0, 2.0, uTime - iD.w);
+  `;
+  mat.onBeforeCompile = (sh) => {
+    bindShared(sh, ['uTime']);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; attribute float aSide; attribute vec4 iC; attribute vec4 iD; varying vec3 vBf;')
+      .replace('#include <beginnormal_vertex>', VERT + 'vec3 objectNormal = rt * ln.x + up * ln.y + fw * ln.z;')
+      .replace('#include <begin_vertex>', 'vec3 transformed = bp0 + (rt * lp.x + up * lp.y + fw * lp.z) * bs; vBf = vec3(position.x, position.z, iD.z);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBf;')
+      .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+        { float h = vBf.z; vec3 base = clamp(abs(fract(h + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); base = mix(vec3(1.0), base, 0.75);
+          float d = length(vBf.xy * vec2(1.0, 0.8)); float edge = smoothstep(0.62, 0.9, d);
+          vec3 c = mix(base, vec3(0.08, 0.05, 0.05), edge); c = mix(c, vec3(1.0, 0.95, 0.8), smoothstep(0.12, 0.0, abs(d - 0.45)) * 0.5);
+          if (abs(vBf.x) < 0.07) c = vec3(0.1, 0.07, 0.06);
+          diffuseColor.rgb = c; }`);
+  };
+  const dmat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  dmat.onBeforeCompile = (sh) => {
+    bindShared(sh, ['uTime']);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; attribute float aSide; attribute vec4 iC; attribute vec4 iD;')
+      .replace('#include <begin_vertex>', VERT + 'vec3 transformed = bp0 + (rt * lp.x + up * lp.y + fw * lp.z) * bs;');
+  };
+  const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.castShadow = true; mesh.customDepthMaterial = dmat; scene.add(mesh);
+  let shown = 0;
+  return { mesh, count: N, shown: () => shown, release(t) { if (shown < N) { aD[shown * 4 + 3] = t; attrD.needsUpdate = true; shown++; } } };
 }

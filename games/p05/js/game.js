@@ -6,15 +6,15 @@ import { buildFurniture, TABLE } from './furniture.js';
 import { buildFloor } from './floor.js';
 import { Flora, PLANTS } from './flora.js';
 import { buildTree } from './tree.js';
-import { buildPetals, buildMotes } from './fx.js';
+import { buildPetals, buildMotes, buildButterflies } from './fx.js';
 import { makeRng, clamp, smoothstep, lerp, vnoise } from './util.js';
 
 const V3 = THREE.Vector3;
 const PRINCESS_POS = new V3(-0.42, 0, 2.3);
 const CAM = {
-  work: { p: new V3(0.35, 1.32, 4.9), q: new V3(0.05, 0.98, 1.5) },
-  table: { p: new V3(0.5, 1.4, 5.2), q: new V3(0.0, 0.95, -0.5) },
-  tree: { p: new V3(0.6, 1.1, 5.55), q: new V3(0.0, 2.75, -3.5) },
+  work: { p: new V3(0.16, 1.3, 5.05), q: new V3(0.1, 0.86, 2.2), fov: 34 },
+  table: { p: new V3(0.5, 1.42, 5.5), q: new V3(0.05, 0.9, 0.0), fov: 38 },
+  tree: { p: new V3(0.6, 1.1, 5.6), q: new V3(0.0, 2.75, -3.5), fov: 42 },
 };
 
 async function loadPrincess(qs) {
@@ -43,9 +43,16 @@ export async function createGame({ renderer, scene, camera, canvas, post, qs }) 
   flora.build(scene);
   const petals = buildPetals(scene, flora);
   const motes = buildMotes(scene);
+  const butterflies = buildButterflies(scene, [
+    { x: 0.6, y: 1.35, z: 2.1, r: 0.7 }, { x: -0.3, y: 1.7, z: 1.6, r: 1.1 }, { x: 1.5, y: 1.5, z: 1.1, r: 0.8 }, { x: -1.6, y: 1.4, z: 0.8, r: 0.8 },
+    { x: 0.0, y: 1.6, z: -2.5, r: 1.3 }, { x: 0.9, y: 2.1, z: 0.2, r: 1.6 }, { x: -1.0, y: 2.3, z: -1.0, r: 1.8 }, { x: 0.2, y: 1.2, z: 3.0, r: 0.9 },
+    { x: 1.8, y: 1.9, z: -3.5, r: 1.5 }, { x: -1.9, y: 1.8, z: -4.5, r: 1.5 }, { x: 0.0, y: 3.0, z: -5.0, r: 2.2 }, { x: 0.3, y: 2.6, z: 1.0, r: 2.0 },
+  ]);
   const princess = await loadPrincess(qs);
-  if (princess) { scene.add(princess.root); princess.root.position.copy(PRINCESS_POS); princess.root.rotation.y = 0.45; }
+  if (princess) { scene.add(princess.root); princess.root.position.copy(PRINCESS_POS); princess.root.rotation.y = 0.2; }
   const heroes = furn.chairs.filter((o) => o.hero);
+  // her key light: the hall's own fill light is moved in front of her face so the skin never sits in murk
+  hall.fill.intensity = 4.4; hall.fill.distance = 6; hall.fill.color.setRGB(1.0, 0.93, 0.84);
 
   renderer.shadowMap.autoUpdate = false;
   let t = 0, frame = 0, shadowEvery = 2;
@@ -151,7 +158,7 @@ export async function createGame({ renderer, scene, camera, canvas, post, qs }) 
   function startDemo(kind, obj) {
     demo.kind = kind; demo.obj = obj; demo.s = 0; demo.seg = 0; demo.lastEmit = -1;
     if (kind === 'table') { demo.path = []; for (let i = 0; i <= 16; i++) demo.path.push(new V3(Math.sin(i * 1.3) * 0.45, TABLE.top + 0.005, TABLE.z1 - 0.15 - i * 0.2)); }
-    else if (kind === 'floor') { const a = demoRng() * 6.28, c = new V3(PRINCESS_POS.x + demoRng.range(0.3, 1.6), 0, PRINCESS_POS.z + demoRng.range(-1.4, 0.5)); demo.path = []; for (let i = 0; i <= 14; i++) demo.path.push(new V3(c.x + Math.cos(a + i * 0.5) * (0.15 + i * 0.03), 0, c.z + Math.sin(a + i * 0.5) * (0.15 + i * 0.03))); }
+    else if (kind === 'floor') { const a = demoRng() * 6.28, c = new V3(PRINCESS_POS.x + demoRng.range(0.5, 1.5) * demoRng.sign() + 0.3, 0, PRINCESS_POS.z + demoRng.range(0.2, 1.1)); demo.path = []; for (let i = 0; i <= 14; i++) demo.path.push(new V3(c.x + Math.cos(a + i * 0.5) * (0.15 + i * 0.03), 0, c.z + Math.sin(a + i * 0.5) * (0.15 + i * 0.03))); }
     else demo.path = chairPath(obj);
     if (princess) princess.react(kind === 'table' ? 'wonder' : 'joy');
   }
@@ -193,10 +200,11 @@ export async function createGame({ renderer, scene, camera, canvas, post, qs }) 
       for (const o of furn.chairs) { if (o.awake) continue; const d = Math.hypot(o.center.x, o.center.z - TABLE.trunkZ); if (d < R * 0.9 + 1.5) furn.wake(o, 0); }
     }
     for (const o of furn.chairs) if (!bloomed.has(o.id) && o.meanLife > 2.2) {
-      bloomed.add(o.id);
+      bloomed.add(o.id); butterflies.release(t); if (o.hero) butterflies.release(t + 1.5);
       if (princess && o.hero) { princess.react('joy'); if (hairFlowers < 40) { const S = PLANTS[o.spec]; const c = S.flower ? S.flower.col(freeRng) : S.leaf.col(freeRng); princess.addHairFlower(new THREE.Color(c[0], c[1], c[2]).getHex()); hairFlowers++; } }
     }
     if (!treeAnnounced && ck > 0.5) { treeAnnounced = true; if (princess) princess.react('wonder'); }
+    if (ck > 34 + butterflies.shown() * 6) butterflies.release(t);
   }
 
   // ------------------------------------------------------------------ air and light
@@ -216,24 +224,26 @@ export async function createGame({ renderer, scene, camera, canvas, post, qs }) 
     hall.hemi.intensity = 0.22 + 0.16 * forest;
     const bloomK = smoothstep(20, 60, ck);
     post.mFinal.uniforms.tint.value.set(1.0, 1.0 - 0.015 * bloomK, 1.0 - 0.03 * bloomK + 0.02 * forest);
-    const rate = (ck > 22 ? 3 + 20 * bloomK : 0) * (0.6 + 2.2 * g);
+    const rate = (ck > 22 ? 4 + 30 * bloomK : 0) * (0.6 + 2.2 * g);
     petals.update(dt, t, rate, wind);
     motes.update();
   }
 
   // ------------------------------------------------------------------ the princess
-  let yaw = 0.45, lookMode = 0, lookT = 0;
+  let yaw = 0.2, lookMode = 0, lookT = 0;
   const lookP = new V3();
   function princessStep(dt) {
     if (!princess) return;
     const ck = tree.clock();
     const busy = t < focus.until;
     let yawT = 0.45, awe = 0, smile = 0.35;
-    if (busy) {
+    if (t < 4.2 && !busy) { lookP.copy(camera.position); smile = 0.75; yawT = 0.2; }
+    else if (busy) {
       lookP.copy(focus.p); smile = 0.6;
-      const dx = focus.p.x - PRINCESS_POS.x, dz = focus.p.z - PRINCESS_POS.z; yawT = clamp(Math.atan2(dx, dz), -0.75, 1.1);
-      if (dz < -0.5) yawT = dx > 0 ? 1.1 : -0.75;
-    } else if (ck > 1 && ck < 9.5) { lookP.set(0.3, 2.0 + ck * 0.45, -7); yawT = -1.05; awe = 1; smile = 0.2; }
+      // turn towards it, but never so far that her face is lost to the camera
+      const dx = focus.p.x - PRINCESS_POS.x, dz = focus.p.z - PRINCESS_POS.z; yawT = clamp(Math.atan2(dx, dz) * 0.7, -0.4, 0.8);
+      if (dz < -0.3) yawT = dx > 0 ? 0.8 : -0.4;
+    } else if (ck > 1 && ck < 9.5) { lookP.set(0.3, 2.0 + ck * 0.45, -7); yawT = 0.85; awe = 1; smile = 0.2; }
     else if (ck >= 9.5 && ck < 40) { lookP.set(0.4 + Math.sin(t * 0.4) * 1.2, 5.2, 2.0 + Math.cos(t * 0.31) * 1.5); yawT = 0.25; awe = 0.7; smile = 0.7; }
     else {
       lookT -= dt; if (lookT <= 0) { lookMode = (lookMode + 1) % 4; lookT = 2.6 + Math.random() * 2.4; }
@@ -242,13 +252,20 @@ export async function createGame({ renderer, scene, camera, canvas, post, qs }) 
       else if (ck > 20) { lookP.set(0.5, 5.0, 2.5); awe = 0.4; } else lookP.set(0, 1.0, -2.2);
       smile = lookMode % 2 === 0 ? 0.55 : 0.4; yawT = lookMode === 3 ? 0.15 : 0.45;
     }
+    headPos();
+    const faceUs = (p) => { // bend a target that lies behind her round to her side
+      const dx = p.x - head.x, dz = p.z - head.z; if (dz >= 0) return p;
+      const L = Math.hypot(dx, dz), sx = (dx >= 0 ? 1 : -1) * Math.max(Math.abs(dx), 0.75 * L);
+      p.x = head.x + sx; p.z = head.z + dz * 0.12; return p;
+    };
+    faceUs(lookP);
     yaw += (yawT - yaw) * (1 - Math.exp(-dt * 1.6));
     princess.root.rotation.y = yaw;
     const fy = floor.heightAt(PRINCESS_POS.x, PRINCESS_POS.z) * 0.9; princess.root.position.y += (fy - princess.root.position.y) * (1 - Math.exp(-dt * 2));
     princess.lookAt(lookP);
     if (t < focus.reachUntil) {
       // touch it if it is within arm's length, otherwise hold the hand out towards it
-      headPos(); tmp.copy(focus.p).sub(tmp2.set(head.x, head.y - 0.22, head.z)); const d = tmp.length();
+      tmp.copy(focus.p); faceUs(tmp); tmp.sub(tmp2.set(head.x, head.y - 0.22, head.z)); const d = tmp.length();
       if (d > 0.62) tmp.multiplyScalar(0.5 / d);
       princess.reach(tmp.add(tmp2));
     } else princess.reach(null);
@@ -260,7 +277,7 @@ export async function createGame({ renderer, scene, camera, canvas, post, qs }) 
 
   // ------------------------------------------------------------------ camera
   const camPos = new V3().copy(CAM.work.p), camTgt = new V3().copy(CAM.work.q), cp = new V3(), cq = new V3();
-  let wide = 0, tableK = 0, devCam = false, intro = 1;
+  let wide = 0, tableK = 0, devCam = false, intro = 1, fovT = 34, fov = 34;
   function cameraStep(dt) {
     if (devCam) return;
     const ck = tree.clock(), idle = t - game.lastTouch;
@@ -273,13 +290,14 @@ export async function createGame({ renderer, scene, camera, canvas, post, qs }) 
     tableK += (tT - tableK) * (1 - Math.exp(-dt * 0.7));
     const w = wide * wide * (3 - 2 * wide), k = tableK * (1 - w);
     cp.copy(CAM.work.p).lerp(CAM.table.p, k).lerp(CAM.tree.p, w); cq.copy(CAM.work.q).lerp(CAM.table.q, k).lerp(CAM.tree.q, w);
+    fovT = lerp(lerp(CAM.work.fov, CAM.table.fov, k), CAM.tree.fov, w);
     // slow breathing drift
     cp.x += Math.sin(t * 0.13) * 0.1; cp.y += Math.sin(t * 0.17 + 1) * 0.03; cq.x += Math.sin(t * 0.09 + 2) * 0.06;
     // opening: close on her face, then ease back
     intro = 1 - smoothstep(1.4, 4.6, t + Math.max(0, 3 - (t - game.lastTouch)) * 0.0);
-    if (intro > 0.001) { headPos(); const e = intro * intro * (3 - 2 * intro); tmp.set(head.x + 0.2, head.y + 0.0, head.z + 1.0); cp.lerp(tmp, e); cq.lerp(tmp2.set(head.x, head.y - 0.02, head.z), e); }
+    if (intro > 0.001) { headPos(); const e = intro * intro * (3 - 2 * intro); tmp.set(head.x + 0.22, head.y + 0.02, head.z + 1.05); cp.lerp(tmp, e); cq.lerp(tmp2.set(head.x, head.y - 0.015, head.z), e); fovT = lerp(fovT, 30, e); }
     const s = dt > 0 ? 1 - Math.exp(-dt * 3.0) : 1;
-    camPos.lerp(cp, t < 0.2 ? 1 : s); camTgt.lerp(cq, t < 0.2 ? 1 : s);
+    camPos.lerp(cp, t < 0.2 ? 1 : s); camTgt.lerp(cq, t < 0.2 ? 1 : s); fov += (fovT - fov) * (t < 0.2 ? 1 : s);
   }
 
   const game = {
@@ -303,12 +321,12 @@ export async function createGame({ renderer, scene, camera, canvas, post, qs }) 
       cameraStep(dt);
     },
     preRender() {
-      const asp = camera.aspect; camera.fov = asp > 1.25 ? 40 : asp > 0.9 ? 48 : 62;
+      const asp = camera.aspect; camera.fov = fov * (asp > 1.25 ? 1 : asp > 0.9 ? 1.2 : 1.55);
       camera.position.copy(camPos); camera.lookAt(camTgt); camera.updateProjectionMatrix();
-      hall.fill.position.copy(camera.position).add(tmp.set(-0.8, 0.5, -0.5));
+      headPos(); tmp.copy(camera.position).sub(head).normalize(); hall.fill.position.copy(head).addScaledVector(tmp, 1.15).add(tmp2.set(-0.4, 0.38, 0.1));
       if (frame % shadowEvery === 0 || game.forceShadow) renderer.shadowMap.needsUpdate = true;
     },
-    onPerf(ms, scale) { if (scale <= 0.72 && ms > 26) shadowEvery = 3; },
+    onPerf(ms, scale) { if (scale <= 0.72 && ms > 26) shadowEvery = 3; if (scale <= 0.62 && ms > 30) shadowEvery = 4; },
     // ---- dev helpers
     forceShadow: !!qs.get('paused') || qs.has('paused'), noAuto: qs.has('noauto'),
     setCam(p, q) { devCam = true; camPos.set(...p); camTgt.set(...q); },

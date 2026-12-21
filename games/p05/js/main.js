@@ -18,7 +18,7 @@ const post = new Post(renderer);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, 4 / 3, 0.12, 220);
 
-let scale = qs.has('scale') ? +qs.get('scale') : Math.min(window.devicePixelRatio || 1, 1.5);
+let scale = qs.has('scale') ? +qs.get('scale') : Math.min(window.devicePixelRatio || 1, 1.0);
 const fixedScale = qs.has('scale');
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -50,7 +50,7 @@ function frame(now) {
     if (acc > 1.5) {
       const ms = (acc / frames) * 1000; acc = 0; frames = 0;
       if (ms > 22) { slow++; fast = 0; } else if (ms < 17.2) { fast++; slow = 0; } else { slow = 0; fast = 0; }
-      if (slow >= 2 && scale > 0.7) { scale = Math.max(0.7, scale * 0.86); slow = 0; resize(); game.onPerf && game.onPerf(ms, scale); }
+      if (slow >= 2 && scale > 0.6) { scale = Math.max(0.6, scale * 0.86); slow = 0; resize(); game.onPerf && game.onPerf(ms, scale); }
       else if (fast >= 6 && scale < Math.min(window.devicePixelRatio || 1, 1.5)) { scale = Math.min(Math.min(window.devicePixelRatio || 1, 1.5), scale * 1.1); fast = 0; resize(); }
     }
   }

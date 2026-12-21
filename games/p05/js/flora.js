@@ -100,7 +100,7 @@ function makeTubeMaterial() {
         {
           int si = int(vTM.y + 0.5);
           vec4 fib = n3v(vTW * vec3(5.0, 300.0, 300.0)); vec4 lowf = n3v(vTW * vec3(1.6, 22.0, 22.0) + 7.3);
-          vec4 bk = barkPattern(vTW, si, fib, lowf);
+          vec4 bk = barkPattern(vTW, si, fib, lowf, log2(max(length(dFdx(vTW)), length(dFdy(vTW))) + 1e-6));
           float k1 = step(0.5, uBarkP[si].z);
           float young = smoothstep(0.02, 0.006, vTM.x) * (1.0 - 0.6 * smoothstep(20.0, 90.0, vTM.z));
           float ageK = smoothstep(1.0, 12.0, vTM.z);
