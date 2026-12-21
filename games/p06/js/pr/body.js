@@ -17,7 +17,7 @@ const f3 = (a) => `vec3(${a.map((v) => v.toFixed(5)).join(', ')})`;
 
 function bodyMat(isHand) {
   return makeMat({
-    name: isHand ? 'hand' : 'body', shq: 1, brdf: BODY_BRDF,
+    name: isHand ? 'hand' : 'body', shq: 1, shFloor: 0.18, brdf: BODY_BRDF,
     uniforms: { uFillCol: PU.uFillCol },
     defines: isHand ? { IS_HAND: 1 } : {},
     vertPars: `attribute float aAO; attribute float aNail; varying float vAO; varying float vNail; varying vec3 vRN;`,

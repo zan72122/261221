@@ -9,8 +9,9 @@ import { Game } from './game.js';
 
 const q = new URLSearchParams(location.search);
 const canvas = document.getElementById('c');
-const lowMem = (navigator.deviceMemory && navigator.deviceMemory <= 4);
-const engine = new Engine(canvas, { paused: q.get('paused') === '1', maxPixelRatio: +(q.get('dpr') || 2), shadow: { size0: +(q.get('sm') || (lowMem ? 2048 : 4096)), sizeN: +(q.get('sn') || 2048) } });
+// tablets: smaller first shadow map and a gentler pixel ratio (the engine still scales resolution dynamically)
+const lowMem = (navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.maxTouchPoints > 1);
+const engine = new Engine(canvas, { paused: q.get('paused') === '1', maxPixelRatio: +(q.get('dpr') || (lowMem ? 1.5 : 2)), shadow: { size0: +(q.get('sm') || (lowMem ? 2048 : 4096)), sizeN: +(q.get('sn') || 2048) } });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 async function boot() {

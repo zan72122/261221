@@ -43,7 +43,7 @@ const hairUniforms = { uHairFill: { value: lin(0xffe6d8, 0.14) }, uSway: { value
 function hairMat(kind) {
   // kind: 'cap' | 'strand' | 'braid'
   return makeMat({
-    name: 'hair-' + kind, shq: 1, brdf: HAIR_BRDF, side: kind === 'cap' ? THREE.FrontSide : THREE.DoubleSide,
+    name: 'hair-' + kind, shq: 1, shFloor: 0.30, brdf: HAIR_BRDF, side: kind === 'cap' ? THREE.FrontSide : THREE.DoubleSide,
     alphaToCoverage: kind === 'cap',
     uniforms: hairUniforms,
     defines: { ['HAIR_' + kind.toUpperCase()]: 1 },

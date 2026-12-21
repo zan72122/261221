@@ -1,6 +1,7 @@
 // Game logic: the draggable light, the shadow persona that reaches for the crown's shadow, the theft, the curtsey,
 // the cabinet that fills up, camera moves, sparkles and the unattended "auto" mode.  No text, no failure state.
 import { THREE, G, makeGlow, makeMat, lin, setCast } from './core.js';
+import { makeHeadwear, HEADWEAR_COUNT } from './crowns.js';
 
 const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -84,18 +85,21 @@ class Dust {
 // ------------------------------------------------------------------------------------------------ game
 const SUB_COL = [[1.0, 0.36, 0.50], [1.0, 0.80, 0.28], [0.30, 0.74, 1.0]];
 const CAM = {
-  wide: { p: [0, 1.62, 7.7], l: [0.1, 1.82, -1], f: 36 },
+  wide: { p: [0, 1.5, 6.0], l: [0.12, 1.80, -1], f: 43 },
   intro: { p: [0.22, 1.50, 1.55], l: [0, 1.47, 0], f: 26 },
-  bow: { p: [0.75, 1.30, 3.2], l: [0.05, 1.18, 0], f: 30 },
-  cab: { p: [-0.5, 1.6, 6.9], l: [-1.0, 1.55, -2], f: 35 },
-  steal: { p: [0.3, 1.62, 7.5], l: [0.55, 1.95, -1], f: 36 },
+  bow: { p: [0.78, 1.28, 3.45], l: [0.05, 1.15, 0], f: 30 },
+  cab: { p: [-0.45, 1.5, 5.7], l: [-1.0, 1.50, -2], f: 42 },
+  steal: { p: [0.25, 1.5, 6.0], l: [0.5, 2.0, -1], f: 44 },
 };
 
 export class Game {
   constructor(engine, { stage, king, pr, dancer }) {
     this.engine = engine; this.stage = stage; this.king = king; this.pr = pr; this.dancer = dancer; this.rig = pr.rig;
     const sc = engine.scene;
-    G.uOrbFall.value = 9.0;
+    G.uOrbFall.value = 20.0;
+    // night: let the floating light dominate so that the wall shadows read strongly
+    G.uAmbSky.value.multiplyScalar(0.80); G.uAmbGround.value.multiplyScalar(0.80); this.candleK = 0.72;
+    this.CAM = CAM;
     // ---- orb
     this.orbPos = new V3(1.9, 2.25, 2.4); this.orbVel = new V3(); this.orbTarget = this.orbPos.clone();
     this.split = 0; this.splitT = 0; this.splitAng = 0;
@@ -126,6 +130,7 @@ export class Game {
     this._bindInput(engine.canvas);
     this.ray = new THREE.Raycaster(); this.ndc = new THREE.Vector2();
     king.onCrowned = () => { this.kingReady = true; };
+    this.loot = []; this.restoreLoot();
     this.kingReady = true;
     this.applyCamera(0);
   }
@@ -179,6 +184,26 @@ export class Game {
 
   setState(s) { this.state = s; this.stateT = 0; }
 
+  // the secret cabinet remembers what was taken (also across visits)
+  lootScale(c) { const R = c.userData.radius || 0.2, H = c.userData.height || 0.25; return Math.min(0.19 / R, 0.24 / H); }
+  restoreLoot() {
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem('p06.loot') || '[]'); } catch (e) { list = []; }
+    if (!Array.isArray(list)) list = [];
+    const slots = this.stage.cabinet.slots;
+    list = list.filter((k) => Number.isInteger(k) && k >= 0 && k < HEADWEAR_COUNT).slice(-slots.length);
+    list.forEach((kind, i) => {
+      const c = makeHeadwear(kind); c.scale.setScalar(this.lootScale(c)); c.rotation.y = ((i * 37) % 11 - 5) * 0.05;
+      slots[i].add(c);
+    });
+    this.loot = list; this.kept = list.length;
+  }
+  saveLoot(kind) {
+    const n = this.stage.cabinet.slots.length;
+    if (this.loot.length >= n) this.loot[(this.kept - 1) % n] = kind; else this.loot.push(kind);
+    try { localStorage.setItem('p06.loot', JSON.stringify(this.loot)); } catch (e) { /* private mode: keep it for this visit only */ }
+  }
+
   // ---------------------------------------------------------------- per-frame
   update(dt, time) {
     this.t += dt; this.stateT += dt; this.idle += dt;
@@ -186,7 +211,8 @@ export class Game {
     // the persona needs the real wrists
     this.realWrist.L.copy(rig.side.L.wristW); this.realWrist.R.copy(rig.side.R.wristW);
     if (this.state === 'intro' && this.stateT > 5.5) this.setState('play');
-    if (this.idle > (this.stolen ? 16 : 20) && !this.ptr) this.auto = true;
+    if (this.idle > (this.stolen ? 16 : 13) && !this.ptr) this.auto = true;
+    for (let k = 0; k < 4; k++) G.uCandleCol.value[k].multiplyScalar(this.candleK);
     this.updateOrb(dt, time);
     this.updateReach(dt);
     this.updateSteal(dt, time);
@@ -195,9 +221,10 @@ export class Game {
     rig.headTop(_a); king.lookTarget.lerp(_b.set(_a.x, _a.y - 0.15, _a.z), Math.min(1, dt * 3));
     // cabinet
     const cab = this.stage.cabinet;
-    const wantOpen = this.flying ? 1 : Math.min(0.85, this.stolen ? 0.30 + 0.05 * this.stolen : 0.0);
+    const have = this.kept;
+    const wantOpen = this.flying ? 1 : Math.min(0.85, have ? 0.30 + 0.05 * have : 0.0);
     this.cabOpen += (wantOpen - this.cabOpen) * Math.min(1, dt * 2); cab.setReveal(this.cabOpen);
-    const wantGlow = this.flying ? 1 : (this.stolen ? 0.42 : 0.10) + 0.05 * Math.sin(time * 0.8);
+    const wantGlow = this.flying ? 1 : (have ? 0.42 : 0.10) + 0.05 * Math.sin(time * 0.8);
     this.cabGlow += (wantGlow - this.cabGlow) * Math.min(1, dt * 2); cab.setGlow(this.cabGlow);
     this.sparks.update(dt, time);
     this.updateCamera(dt, time);
@@ -221,7 +248,7 @@ export class Game {
     this.orbPos.addScaledVector(this.orbVel, dt);
     this.split += (this.splitT - this.split) * Math.min(1, dt * 5); this.splitAng += dt * 0.5;
     const d2 = _b.copy(this.orbPos).sub(this.rig.chestPos).lengthSq();
-    const I = clamp(1.0 * (d2 + G.uOrbFall.value), 8, 34) * (0.97 + 0.03 * Math.sin(time * 9.0) * Math.sin(time * 5.3));
+    const I = clamp(1.0 * (d2 + G.uOrbFall.value), 18, 50) * (0.97 + 0.03 * Math.sin(time * 9.0) * Math.sin(time * 5.3));
     if (this.split > 0.03) {
       G.uOrbCount.value = 3;
       for (let i = 0; i < 3; i++) {
@@ -259,6 +286,11 @@ export class Game {
       // do not flip arms while already reaching
       if (this.pw < 0.15) this.pSide = bs; else { const S = rig.side[this.pSide].shoulderW; _a.copy(C).sub(O); const t = clamp(_b.copy(S).sub(O).dot(_a) / _a.lengthSq(), 0.03, 0.97); this.reachQ.copy(O).addScaledVector(_a, t); best = this.reachQ.distanceTo(S); this._t = t; }
       this.reachDist = best;
+      // slide the grasp point further along the ray, behind her as seen from the light: the arm that only exists in
+      // the shadow passes then never darkens her own face or bodice, and its shadow still lands on the crown's
+      { _a.copy(C).sub(O); const rl = _a.length(); _a.multiplyScalar(1 / rl); const mr = 0.475 * 1.85 + 0.04;
+        const ex = Math.min(0.40, Math.sqrt(Math.max(0, mr * mr - best * best)), Math.max(0, rl * (0.95 - this._t)));
+        this.reachQ.addScaledVector(_a, ex); this.reachLen = Math.hypot(best, ex); }
       const away = this.reachQ.distanceTo(O);
       want = sstep(2.0, 0.95, best) * sstep(0.2, 0.4, away);
       ok = best < 0.86 && away > 0.3 && this._t > 0.04 && this._t < 0.96;
@@ -267,7 +299,7 @@ export class Game {
       this.pw += (want - this.pw) * Math.min(1, dt * 4);
       const S = rig.side[this.pSide].shoulderW;
       // wrist sits a little short of the ray so that the palm covers it
-      const sc = clamp(this.reachDist / 0.46, 1, 1.85);
+      const sc = clamp((this.reachLen || this.reachDist) / 0.46, 1, 1.85);
       _a.copy(this.reachQ).sub(S); const l = _a.length() || 1; const reach = Math.min(l, 0.475 * 1.85 + 0.09);
       _a.multiplyScalar((reach - 0.075 * sc) / l).add(S);
       this.pTarget.copy(this.realWrist[this.pSide]).lerp(_a, this.pw);
@@ -312,7 +344,8 @@ export class Game {
     } else if (this.state === 'carry') {
       const u = sstep(0, 1.7, st); this.carryU = u;
       const S = rig.side[this.pSide].shoulderW;
-      rig.headTop(_a); _a.y += 0.10;                    // above her real head
+      rig.headTop(_a); _a.y += 0.10;                    // above her real head, on the far side from the light
+      _d.copy(_a).sub(O).normalize(); _a.addScaledVector(_d, 0.22 * (1 - sstep(0.75, 1.0, u)));
       _b.copy(this.grabQ).lerp(_a, u); _b.y += 0.35 * Math.sin(Math.PI * u) * (1 - u * 0.5);
       // wrist target: short of the carried point
       _c.copy(_b).sub(S); const l = _c.length() || 1; const sc = clamp(l / 0.46, 1, 1.85);
@@ -347,10 +380,10 @@ export class Game {
       if (Math.random() < dt * 5) { c.getWorldPosition(_a); _a.x += (Math.random() - 0.5) * 0.12; _a.y += 0.03 + Math.random() * 0.08; this.sparks.emit(_a, { speed: 0.05, life: 0.9, size: 0.009, grav: -0.05 }); }
       if (this.onHeadT > 11 && this.state === 'play' && !this.dancer.bowing) {
         this.engine.scene.attach(c); this.headCrown = null;
-        const slot = this.stage.cabinet.slots[(this.stolen - 1) % this.stage.cabinet.slots.length];
-        while (slot.children.length) slot.remove(slot.children[0]);
-        const R = c.userData.radius || 0.2, H = c.userData.height || 0.25;
-        this.flying = { c, slot, t: 0, p0: c.position.clone(), q0: c.quaternion.clone(), s0: c.scale.x, s1: Math.min(0.19 / R, 0.24 / H) };
+        this.kept++;
+        const slot = this.stage.cabinet.slots[(this.kept - 1) % this.stage.cabinet.slots.length];
+        this.saveLoot(c.userData.kind | 0);
+        this.flying = { c, slot, t: 0, p0: c.position.clone(), q0: c.quaternion.clone(), s0: c.scale.x, s1: this.lootScale(c) };
         this.sparks.burst(c.position, 24, { speed: 0.8, life: 1.0, size: 0.016 });
       }
     }
@@ -363,6 +396,7 @@ export class Game {
       _q2.setFromAxisAngle(_up, (1 - u) * 9.0); f.c.quaternion.copy(f.q0).slerp(_q, u).multiply(_q2);
       if (Math.random() < dt * 60) this.sparks.emit(_b, { speed: 0.25, life: 1.3, size: 0.013, grav: 0.6, settle: Math.random() < 0.5, col: [1, 0.86, 0.5] });
       if (f.t >= 2.6) {
+        while (f.slot.children.length) f.slot.remove(f.slot.children[0]);
         f.slot.add(f.c); f.c.position.set(0, 0, 0); f.c.quaternion.identity(); f.c.rotation.y = (Math.random() - 0.5) * 0.5; f.c.scale.setScalar(f.s1);
         this.sparks.burst(_a, 30, { speed: 0.7, life: 1.2, size: 0.016 });
         this.flying = null;

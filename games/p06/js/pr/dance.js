@@ -187,8 +187,8 @@ export class Dancer {
     // blink
     this.blinkT -= dt;
     if (this.blinkT < 0) { this.blinkT = 2.2 + Math.random() * 3.2; this.blink = 1e-3; if (Math.random() < 0.18) this.blinkT = 0.32; }
-    let lid = 0.10;
-    if (this.blink > 0) { this.blink += dt / 0.17; const b = this.blink; lid = b < 0.4 ? b / 0.4 : Math.max(0, 1 - (b - 0.4) / 0.6); lid = 0.10 + 0.90 * lid * lid * (3 - 2 * lid); if (b >= 1) this.blink = 0; }
+    let lid = 0.15;
+    if (this.blink > 0) { this.blink += dt / 0.17; const b = this.blink; lid = b < 0.4 ? b / 0.4 : Math.max(0, 1 - (b - 0.4) / 0.6); lid = 0.15 + 0.85 * lid * lid * (3 - 2 * lid); if (b >= 1) this.blink = 0; }
     const bow = this.bowing ? 1 : 0;
     this.smile += (this.smileT + 0.35 * bow - this.smile) * Math.min(1, dt * 3);
     const low = 0.20 + 0.35 * this.smile;

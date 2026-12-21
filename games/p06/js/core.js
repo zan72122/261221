@@ -30,7 +30,7 @@ export const G = {
   uOrbTrans0: { value: null }, uOrbTrans1: { value: null }, uOrbTrans2: { value: null },
   uOrbCount: { value: 1 },
   uShadowDark: { value: 1.0 },
-  uOrbFall: { value: 0.15 },          // 1 = physically black shadow from the orb, <1 lifts it
+  uOrbFall: { value: 0.15 },          // orb radiance = colour / (d^2 + uOrbFall): larger = flatter falloff
   uMoonDir: { value: v3(-0.5, 0.75, 0.2).normalize() },   // direction TOWARDS the moon
   uMoonCol: { value: lin(0x8fb4ff, 0.0) },
   uMoonVP: { value: new THREE.Matrix4() },
@@ -141,11 +141,11 @@ vec3 orbShadow${i}(vec3 wp, vec3 N, float rnd){
   }
 #else
   float s = 0.0;
-  for (int k = 0; k < 5; k++) {
-    float zb = linZ(texture2D(uOrbDepth${i}, uv + vogel(k, 5.0, rnd) * A.w * 2.0).r, A.x, A.y);
+  for (int k = 0; k < 8; k++) {
+    float zb = linZ(texture2D(uOrbDepth${i}, uv + vogel(k, 8.0, rnd) * A.w * 3.2).r, A.x, A.y);
     s += step(zr - bias - 0.012, zb);
   }
-  vis = s / 5.0;
+  vis = s / 8.0;
 #endif
   // coloured transmittance of thin translucent casters (tulle, gems, glass)
   vec3 tr = vec3(0.0);
@@ -279,7 +279,7 @@ ${[0, 1, 2].map((i) => /* glsl */`
     vec3 Lv = uOrbPos[${i}] - wp; float d2 = dot(Lv, Lv); vec3 L = Lv * inversesqrt(d2);
     vec3 rad = uOrbCol[${i}] / (d2 + uOrbFall);
 #if SHQ > 0
-    rad *= orbShadow${i}(wp, s.Ng * (dot(s.Ng, L) < 0.0 ? -1.0 : 1.0), rnd);
+    rad *= max(orbShadow${i}(wp, s.Ng * (dot(s.Ng, L) < 0.0 ? -1.0 : 1.0), rnd), vec3(SH_FLOOR));
 #endif
     acc += evalLight(s, L, V, rad);
   }`).join('\n')}
@@ -336,6 +336,7 @@ void main(){
 const FRAG_TEMPLATE = (o) => /* glsl */`
 #include <common>
 #define SHQ ${o.shq}
+#define SH_FLOOR ${(o.shFloor || 0).toFixed(3)}
 ${GLSL_LIGHT_PARS}
 varying vec3 vWP; varying vec3 vWN; varying vec3 vOP; varying vec2 vUv;
 ${GLSL_NOISE}

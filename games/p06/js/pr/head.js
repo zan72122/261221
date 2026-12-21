@@ -103,7 +103,7 @@ vec3 evalAmbient(Surf s, vec3 V){
 
 export function makeSkinMat(extra = {}) {
   return makeMat({
-    name: 'skin', shq: 1, brdf: SKIN_BRDF,
+    name: 'skin', shq: 1, shFloor: extra.shFloor === undefined ? 0.40 : extra.shFloor, brdf: SKIN_BRDF,
     uniforms: { uFillCol: PU.uFillCol, uLid: PU.uLid, uEyeC: PU.uEyeC, uExpr: PU.uExpr, uHeadC: PU.uHeadC, ...(extra.uniforms || {}) },
     defines: extra.defines || {},
     vertPars: /* glsl */`
