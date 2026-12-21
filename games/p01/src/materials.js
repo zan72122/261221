@@ -64,29 +64,30 @@ ${NOISE_GLSL}`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
 {
   float lip = vMaskA.x, brow = vMaskA.y, lash = vMaskA.z, blush = vMaskA.w, lidS = vMaskB.z;
-  vec3 base = vec3(0.975, 0.775, 0.70);
+  vec3 base = vec3(0.955, 0.735, 0.655);
   // large scale tone variation (forehead / jaw slightly different)
   float tone = p01Fbm(vRest * 2.3);
   base *= mix(vec3(0.965, 0.955, 0.95), vec3(1.03, 1.0, 0.985), tone);
   // blush (animated a little by uBlush)
   vec3 rosy = vec3(0.98, 0.52, 0.50);
-  base = mix(base, rosy, clamp(blush * (0.36 + 0.22 * uBlush), 0.0, 1.0));
+  base = mix(base, rosy, clamp(blush * (0.85 + 0.35 * uBlush), 0.0, 1.0));
+  base = mix(base, vec3(0.98, 0.60, 0.56), smoothstep(0.10, 0.0, length(vRest - vec3(0.0, -0.50, 1.10))) * 0.14);
   // freckles across nose and cheeks
   vec3 fp = vRest * 62.0; vec3 fi = floor(fp); vec3 ff = fract(fp) - 0.5;
   float fr = p01Hash(fi);
-  float fz = smoothstep(0.92, 0.985, fr) * smoothstep(0.30, 0.10, length(ff + (vec3(p01Hash(fi+7.0), p01Hash(fi+13.0), p01Hash(fi+29.0)) - 0.5) * 0.5));
+  float fz = smoothstep(0.86, 0.96, fr) * smoothstep(0.30, 0.10, length(ff + (vec3(p01Hash(fi+7.0), p01Hash(fi+13.0), p01Hash(fi+29.0)) - 0.5) * 0.5));
   float fzone = smoothstep(0.30, 0.0, abs(vRest.y + 0.36)) * smoothstep(0.62, 0.30, abs(vRest.x)) * smoothstep(0.55, 0.8, vRest.z);
-  base = mix(base, vec3(0.80, 0.52, 0.38), fz * fzone * 0.55);
+  base = mix(base, vec3(0.74, 0.44, 0.30), fz * fzone * 0.85);
   // eyelid shadow (soft lilac-rose)
   base = mix(base, vec3(0.82, 0.56, 0.62), lidS * 0.34);
   // lips
   float lipLines = 0.94 + 0.06 * p01Noise(vec3(vRest.x * 190.0, vRest.y * 9.0, 1.0));
-  vec3 lipCol = mix(vec3(0.86, 0.36, 0.40), vec3(0.93, 0.47, 0.50), smoothstep(-0.86, -0.76, vRest.y)) * lipLines;
+  vec3 lipCol = mix(vec3(0.84, 0.28, 0.36), vec3(0.93, 0.40, 0.46), smoothstep(-0.86, -0.76, vRest.y)) * lipLines;
   base = mix(base, lipCol, smoothstep(0.08, 0.75, lip));
   // brows: fine hair strokes following the arch
   float bh = p01Noise(vec3(vRest.x * 55.0 + vRest.y * 210.0, vRest.y * 30.0 - vRest.x * 60.0, 3.0));
-  float bw = smoothstep(0.10, 0.52, brow * (0.80 + 0.45 * bh));
-  base = mix(base, vec3(0.44, 0.28, 0.13) * (0.8 + 0.4 * bh), bw * 0.95);
+  float bw = smoothstep(0.02, 0.24, brow * (0.80 + 0.45 * bh));
+  base = mix(base, vec3(0.36, 0.21, 0.09) * (0.8 + 0.4 * bh), bw * 0.96);
   // lash line
   base = mix(base, vec3(0.085, 0.045, 0.03), smoothstep(0.15, 0.7, lash));
   diffuseColor.rgb = base;
@@ -205,7 +206,7 @@ varying vec3 vEL; varying vec3 vEV;`);
     sh.vertexShader = rep(sh.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
 vEL = position; vEV = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz - position;`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <common>', `#include <common>
-varying vec3 vEL; varying vec3 vEV; uniform float uIrisR; uniform float uEyeR; uniform float uPupil; uniform float uTime; uniform vec4 uLidOpen; uniform mat3 uEyeRot;
+varying vec3 vEL; varying vec3 vEV; uniform float uIrisR; uniform float uEyeR; uniform float uPupil; uniform float uTime; uniform vec4 uLidOpen; uniform mat3 uEyeRot; uniform vec3 uKeyDir;
 ${NOISE_GLSL}
 float irisMask;`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <color_fragment>', `#include <color_fragment>
@@ -243,7 +244,10 @@ float irisMask;`);
   diffuseColor.rgb = col;
 }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-totalEmissiveRadiance += diffuseColor.rgb * irisMask * 0.10;`);
+totalEmissiveRadiance += diffuseColor.rgb * irisMask * 0.10;
+{ vec3 nV = normalize(vNormal); vec3 vV = normalize(vViewPosition); vec3 kV = normalize((viewMatrix * vec4(uKeyDir, 0.0)).xyz);
+  float sp = pow(max(dot(nV, normalize(kV + vV)), 0.0), 700.0); vec3 k2 = normalize((viewMatrix * vec4(normalize(uKeyDir + vec3(0.9, -0.5, 0.2)), 0.0)).xyz); float sp2 = pow(max(dot(nV, normalize(k2 + vV)), 0.0), 1600.0);
+  totalEmissiveRadiance += vec3(1.0, 0.97, 0.92) * (sp * 5.0 + sp2 * 2.5); }`);
     sh.fragmentShader = rep(sh.fragmentShader, '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix(0.30, 0.55, irisMask);`);
   });

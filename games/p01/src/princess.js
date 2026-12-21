@@ -52,7 +52,8 @@ export async function createPrincess(base) {
 
   // ------------------------------------------------------------ eyes
   const eyes = [];
-  const eyeGeo = makeEyeGeometry(P.eye.R, P.irisR);
+  const IRIS = P.irisR * 1.15;
+  const eyeGeo = makeEyeGeometry(P.eye.R, IRIS);
   for (const side of [1, -1]) {
     const F = side > 0 ? head.meta.eyeL : head.meta.eyeR;
     const socket = new THREE.Group();
@@ -60,7 +61,7 @@ export async function createPrincess(base) {
     socket.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(r, u, f));
     socket.position.copy(V3(F.c));
     headSpace.add(socket);
-    const mat = makeEyeMaterial(P.irisR, P.eye.R);
+    const mat = makeEyeMaterial(IRIS, P.eye.R);
     mat.userData.uniforms.uLidOpen.value.set(head.meta.lid.up0, head.meta.lid.lo0, 0, 0);
     const ball = new THREE.Mesh(eyeGeo, mat);
     ball.receiveShadow = false;
@@ -234,7 +235,7 @@ vec3 p01Breath(vec3 p){ float chest = smoothstep(-1.55, -2.4, p.y); vec3 o = p; 
     smile: 0.25, tsmile: 0.25, brow: 0, tbrow: 0,
     gaze: new THREE.Vector3(0, 0, 8), gazeCur: new THREE.Vector3(0, 0, 8), sacT: 1, sacOff: new THREE.Vector2(),
     lookEarring: 0, breathPhase: 0, sway: new THREE.Vector3(), swayV: new THREE.Vector3(), prevHead: new THREE.Vector3(), prevSet: false,
-    blush: 0, pupil: 0.40,
+    blush: 0, pupil: 0.42,
   };
   const q = new THREE.Quaternion(), e = new THREE.Euler(), tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), m4 = new THREE.Matrix4(), m3 = new THREE.Matrix3();
   const braidProbe = new THREE.Vector3(-0.8, -1.3, -0.5);

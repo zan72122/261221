@@ -43,7 +43,7 @@ const kCam = new THREE.PerspectiveCamera();
 const skyCam = new THREE.PerspectiveCamera(46, 1, 0.3, 60), skyMapCam = new THREE.PerspectiveCamera(46, 1, 0.1, 10);
 
 // ---------------------------------------------------------------- lights
-const key = new THREE.SpotLight(0xffe2c4, 2.5, 0, 0.40, 0.7, 0);
+const key = new THREE.SpotLight(0xffe2c4, 2.2, 0, 0.40, 0.7, 0);
 key.position.set(-4.4, 4.4, 9.5); key.target.position.set(0.1, -0.7, 0);
 key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.camera.near = 6; key.shadow.camera.far = 18; key.shadow.bias = -0.0009; key.shadow.normalBias = 0.03; key.shadow.radius = 5;
 scene.add(key, key.target);
@@ -76,7 +76,7 @@ const plate = new THREE.Mesh(fsGeo, plateMat); plate.frustumCulled = false; plat
 // ---------------------------------------------------------------- the kingdom inside the gem
 const kScene = new THREE.Scene();
 const gemInner = new THREE.Group(); gemInner.matrixAutoUpdate = false; kScene.add(gemInner);
-const kingdom = createKingdom(GEM.KS);
+const kingdom = createKingdom(GEM.KS * GEM.S);
 kingdom.group.position.set(0, GEM.KY, 0); kingdom.group.scale.setScalar(GEM.KS); gemInner.add(kingdom.group);
 gemInner.add(makeBowl(kingdom.uniforms));
 const { planes, geo: gemGeo } = buildGem();
@@ -90,7 +90,7 @@ const rtK = new THREE.WebGLRenderTarget(640, 640, { type: HF, minFilter: THREE.L
 const rtSky = new THREE.WebGLRenderTarget(640, 640, { type: HF, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
 GU.tRoom.value = roomCubeRT.texture; GU.tTop.value = rtTop.texture; GU.tK.value = rtK.texture; GU.tSky.value = rtSky.texture;
 GU.uKeyDir.value.copy(U.uKeyDir.value); GU.uKeyCol.value.copy(U.uKeyCol.value); GU.uRimDir.value.copy(U.uRimDir.value); GU.uRimCol.value.copy(U.uRimCol.value);
-const gold = new THREE.MeshPhysicalMaterial({ color: 0xffc860, metalness: 1.0, roughness: 0.2, envMapIntensity: 1.6 });
+const gold = new THREE.MeshPhysicalMaterial({ color: 0xffc860, metalness: 1.0, roughness: 0.24, envMapIntensity: 1.8, emissive: 0x3a2206 });
 const crystalMat = new THREE.MeshPhysicalMaterial({ color: 0xa8ecff, roughness: 0.03, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 3.0, emissive: 0x1f5f80, flatShading: true });
 const standIn = new THREE.Mesh(gemGeo, crystalMat); standIn.visible = false;
 
@@ -143,7 +143,7 @@ canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 const _ray = new THREE.Vector3(), _ro = new THREE.Vector3(), _inv = new THREE.Matrix4();
 function dive() { if (S.uTarget === 1) return; S.uTarget = 1; S.tsunamiDone = false; S.modeT = 0; S.dives++; if (pose.yaw > -0.25 || pose.yaw < -0.8) { pose.yaw = -0.5; pose.roll = 0.05; pose.pitch = 0.0; } }
-function surface() { if (S.uTarget === 0) return; S.uTarget = 0; S.modeT = 0; }
+function surface() { if (S.uTarget === 0) return; S.uTarget = 0; S.modeT = 0; if (pose.yaw > -0.25 || pose.yaw < -0.8) { pose.yaw = -0.48; pose.roll = 0.05; pose.pitch = 0.0; } }
 function onTap(x, y) {
   S.lastInput = S.t;
   if (S.uTarget === 0) { if (S.u < 0.3) dive(); return; }
@@ -168,9 +168,9 @@ function updateCamera(dt) {
   _kc.set(0, GEM.KY + 0.035, 0).applyMatrix4(g.matrixWorld);             // what the camera travels toward
   _gy.set(0, 1, 0).transformDirection(g.matrixWorld); _q.setFromUnitVectors(UPV, _gy); _qi.copy(IDQ).slerp(_q, 0.5);
   const bob = Math.sin(S.t * 0.23) * 0.06, bob2 = Math.sin(S.t * 0.31 + 1.0) * 0.03;
-  _ip.set(0.82, 0.50 + bob2, 0.14 + bob).multiplyScalar(GEM.KS).applyQuaternion(_qi).add(_ko);
+  _ip.set(0.82, 0.50 + bob2, 0.14 + bob).multiplyScalar(GEM.KS * GEM.S).applyQuaternion(_qi).add(_ko);
   const lookUp = 0.26 + 0.08 * Math.sin(S.t * 0.17 + 0.5);
-  _il.set(-0.35, lookUp, -0.02).multiplyScalar(GEM.KS).applyQuaternion(_qi).add(_ko);
+  _il.set(-0.35, lookUp, -0.02).multiplyScalar(GEM.KS * GEM.S).applyQuaternion(_qi).add(_ko);
   _d1.subVectors(_ip, _kc); const dist1 = _d1.length(); _d1.normalize();
   _d0.subVectors(mirrorRig.position, _kc); const dist0 = _d0.length(); _d0.normalize();
   _q.setFromUnitVectors(_d0, _d1); _qi.copy(IDQ).slerp(_q, sstep(z, 0.12, 0.88));
@@ -241,7 +241,7 @@ function simulate(dt) {
   room.update(dt, S.t, kingdom.state.progress);
   updateCamera(dt);
   S.flash = Math.max(0, S.flash - dt * 2.2);
-  const pu = post.uniforms; if (pu.uFlash) pu.uFlash.value = S.flash * 0.35; if (pu.uCA) pu.uCA.value = 0.0012 + 0.005 * Math.sin(Math.PI * S.z) + 0.004 * S.flash;
+  const pu = post.uniforms; if (pu.uFlash) pu.uFlash.value = S.flash * 0.22; if (pu.uBloom) pu.uBloom.value = lerp(0.05, 0.036, S.z); if (pu.uCA) pu.uCA.value = 0.0012 + 0.005 * Math.sin(Math.PI * S.z) + 0.004 * S.flash;
 }
 
 // ---------------------------------------------------------------- render
@@ -249,7 +249,7 @@ const _crop = new THREE.Matrix4(), _c = new THREE.Vector3(), CLEAR0 = new THREE.
 function setupKCam() {
   kCam.position.copy(camera.position); kCam.quaternion.copy(camera.quaternion); kCam.updateMatrixWorld();
   _c.set(0, 0.055, 0).applyMatrix4(hero.gem.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
-  const w = -_c.z, th = Math.tan(camera.fov * Math.PI / 360), R = 0.275;
+  const w = -_c.z, th = Math.tan(camera.fov * Math.PI / 360), R = 0.275 * GEM.S;
   let sx = 1, sy = 1, cx = 0, cy = 0;
   if (w > R * 1.3) { const ry = R / (w * th) * 1.1, rx = ry / camera.aspect; if (rx < 1 && ry < 1) { sx = rx; sy = ry; cx = _c.x / (w * th * camera.aspect); cy = _c.y / (w * th); } }
   _crop.set(1 / sx, 0, 0, -cx / sx, 0, 1 / sy, 0, -cy / sy, 0, 0, 1, 0, 0, 0, 0, 1);
@@ -314,7 +314,7 @@ function loop(now) {
 window.__dbg = {
   S, pose, U, GU, scene, kScene, camera, mirrorRig, renderer, kingdom, get princess() { return princess; }, get hero() { return hero; },
   step(sec, dt = 1 / 60) { const n = Math.round(sec / dt); for (let i = 0; i < n; i++) simulate(dt); render(); },
-  render, dive, surface,
+  render, dive, surface, sim(sec, dt = 1 / 60) { const n = Math.round(sec / dt); for (let i = 0; i < n; i++) simulate(dt); },
   top() { gemSky.visible = false; renderer.setRenderTarget(null); renderer.render(kScene, kingdom.topCam); },
   view(px, py, pz, tx, ty, tz, fov) { mirrorRig.position.set(px, py, pz); MIRROR_LOOK.set(tx, ty, tz); mirrorRig.lookAt(tx, ty, tz); mirrorRig.updateMatrixWorld(); },
 };

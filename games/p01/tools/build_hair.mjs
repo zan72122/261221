@@ -179,6 +179,9 @@ function addFringe(cps, w0, id, lift) {
     const f = (x, y, z) => Math.min(skinSDF(x, y, z), capSDF(x, y, z));
     ups.push(grad(f, p[0], p[1], p[2], 0.01));
   }
+  // relax the path so the ribbon edges read as combed hair instead of following every bump of the cap
+  for (let it = 0; it < 6; it++) { const q = pts.map((p) => p.slice()); for (let i = 1; i < pts.length - 1; i++) for (let c = 0; c < 3; c++) pts[i][c] = q[i][c] * 0.5 + (q[i - 1][c] + q[i + 1][c]) * 0.25; }
+  for (let it = 0; it < 3; it++) { const q = ups.map((p) => p.slice()); for (let i = 1; i < ups.length - 1; i++) for (let c = 0; c < 3; c++) ups[i][c] = q[i][c] * 0.5 + (q[i - 1][c] + q[i + 1][c]) * 0.25; }
   tube(pts, rr, 6, [id, 1, 1], locks, 0.5, ups);
 }
 function catmullF(P_, t) {

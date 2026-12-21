@@ -110,7 +110,7 @@ export function createKingdom(scale = 1) {
         fL[q] = l; fR[q] = r; fT[q] = t; fB[q] = u;
       }
     }
-    const fd = Math.max(0, 1 - 1.5 * dt);
+    const fd = Math.max(0, 1 - 2.2 * dt);
     for (let j = 1; j < N - 1; j++) for (let i = 1, q = j * N + 1; i < N - 1; i++, q++) {
       if (!mask[q]) continue;
       const dv = fR[q - 1] + fL[q + 1] + fB[q - N] + fT[q + N] - (fL[q] + fR[q] + fT[q] + fB[q]);
@@ -147,7 +147,17 @@ export function createKingdom(scale = 1) {
   KU.tSim.value = simTex;
   const toH = THREE.DataUtils.toHalfFloat;
   function uploadTex() {
-    for (let q = 0, o = 0; q < NN; q++, o += 4) { texData[o] = toH(b[q] + d[q]); texData[o + 1] = toH(d[q]); texData[o + 2] = toH(foam[q]); texData[o + 3] = toH(wet[q]); }
+    for (let q = 0, o = 0; q < NN; q++, o += 4) {
+      let h = b[q] + d[q];
+      if (d[q] < 0.0008 && q > N && q < NN - N - 1) {
+        // dry cell next to water: keep the water sheet level there (the bank hides it) instead of climbing the bank
+        let s = 0, n = 0;
+        if (d[q - 1] > 0.0008) { s += b[q - 1] + d[q - 1]; n++; } if (d[q + 1] > 0.0008) { s += b[q + 1] + d[q + 1]; n++; }
+        if (d[q - N] > 0.0008) { s += b[q - N] + d[q - N]; n++; } if (d[q + N] > 0.0008) { s += b[q + N] + d[q + N]; n++; }
+        if (n) h = Math.min(h, s / n);
+      }
+      texData[o] = toH(h); texData[o + 1] = toH(d[q]); texData[o + 2] = toH(foam[q]); texData[o + 3] = toH(wet[q]);
+    }
     simTex.needsUpdate = true;
   }
 
@@ -227,16 +237,16 @@ void main(){
   N.xz += (vec2(kNoise(rp + tt * vec2(0.9, 0.5)), kNoise(rp * 1.3 - tt * vec2(0.4, 0.8))) - 0.5) * 0.16 + (vec2(kNoise(rp * 3.1 + tt), kNoise(rp * 2.7 - tt)) - 0.5) * 0.07;
   N = normalize(N);
   vec3 V = normalize(uCam - vP);
-  float F = min(0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 5.0), 0.55);
+  float F = min(0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 5.0), 0.40);
   vec3 Rr = reflect(-V, N);
-  vec3 sky = mix(vec3(0.16, 0.22, 0.52), uSkyHi * 1.1, smoothstep(0.0, 0.8, Rr.y));
+  vec3 sky = mix(vec3(0.10, 0.18, 0.50), uSkyHi, smoothstep(0.0, 0.8, Rr.y));
   float sd = max(dot(Rr, uSun), 0.0);
   float spec = pow(sd, 220.0) * 9.0 + pow(sd, 20.0) * 0.30;
-  vec3 body = mix(vec3(0.10, 0.74, 0.78), vec3(0.02, 0.26, 0.62), smoothstep(0.0, 0.075, depth)) * (0.62 + 0.55 * max(dot(N, uSun), 0.0));
+  vec3 body = mix(vec3(0.06, 0.70, 0.76), vec3(0.01, 0.22, 0.62), smoothstep(0.0, 0.075, depth)) * (0.75 + 0.55 * max(dot(N, uSun), 0.0));
   float ca = kNoise(vP.xz * 80.0 + N.xz * 6.0 + tt * 0.6); body += vec3(0.5, 0.9, 0.9) * smoothstep(0.62, 0.9, ca) * 0.20 * smoothstep(0.05, 0.0, depth);
   body += vec3(1.0, 0.55, 0.25) * uGlow * 0.22;
   vec3 col = mix(body, sky, F) + uSunCol * spec;
-  float fm = clamp(s.b * 1.3, 0.0, 1.0) * (0.6 + 0.4 * kNoise(vP.xz * 120.0 + tt));
+  float fm = smoothstep(0.25, 1.0, s.b) * (0.5 + 0.5 * kNoise(vP.xz * 120.0 + tt));
   col = mix(col, vec3(0.92, 0.97, 1.0) * 0.95, fm * 0.85);
   float al = max(smoothstep(0.0010, 0.007, depth) * mix(0.82, 1.0, F), fm);
   gl_FragColor = vec4(col, al);
@@ -341,7 +351,7 @@ void main(){ vec3 N = normalize(vN); vec3 c = kLight(vC, N);
     for (const s of bridges) if (Math.hypot(s.x - x, s.z - z) < 0.075) { ok = false; break; }
     if (!ok) continue;
     const blossom = R() < 0.22;
-    treePos.push({ x, z, y: terrainH(x, z) - 0.002, q: cellAt(x, z), s: 0.8 + R() * 0.7, ry: R() * 6, g: 0.0, col: blossom ? [1.0, 0.62, 0.78] : [0.25 + R() * 0.2, 0.62 + R() * 0.2, 0.25 + R() * 0.1] });
+    treePos.push({ x, z, y: terrainH(x, z) - 0.002, q: cellAt(x, z), s: 0.62 + R() * 0.5, ry: R() * 6, g: 0.0, col: blossom ? [1.0, 0.62, 0.78] : [0.25 + R() * 0.2, 0.62 + R() * 0.2, 0.25 + R() * 0.1] });
   }
   const trees = instanced(treeGeo, treePos.length);
   treePos.forEach((t, i) => { trees.userData.data.setXYZW(i, t.col[0], t.col[1], t.col[2], 0); setInst(trees, i, t.x, t.y, t.z, t.ry, t.s * 0.3); });
@@ -537,10 +547,10 @@ void main(){ vec3 c = vK > 1.5 ? vec3(1.0, 0.80, 0.42) * 3.0 : vCol * vCol * mix
     }
     state.justBuilt = 0;
     buildCool -= dt;
-    for (const s of bridges) { if (!s.built) { if (d[cellAt(s.x, s.z)] > 0.010) { s.t += dt; if (s.t > 2.2 && buildCool <= 0) { s.built = 1; buildCool = 2.6; state.justBuilt++; burst(s.x, s.z); } } } else if (s.anim < 1) { s.anim = Math.min(1, s.anim + dt / 1.1); changed = true; } built += s.built; }
+    for (const s of bridges) { if (!s.built) { if (d[cellAt(s.x, s.z)] > 0.010) { s.t += dt; if (s.t > 2.2 && buildCool <= 0) { s.built = 1; buildCool = 4.0; state.justBuilt++; burst(s.x, s.z); } } } else if (s.anim < 1) { s.anim = Math.min(1, s.anim + dt / 1.1); changed = true; } built += s.built; }
     for (const s of wheels) {
       const q = cellAt(s.x, s.z);
-      if (!s.built) { if (d[q] > 0.010) { s.t += dt; if (s.t > 2.2 && buildCool <= 0) { s.built = 1; buildCool = 2.6; state.justBuilt++; burst(s.x, s.z); } } } else if (s.anim < 1) s.anim = Math.min(1, s.anim + dt / 1.1);
+      if (!s.built) { if (d[q] > 0.010) { s.t += dt; if (s.t > 2.2 && buildCool <= 0) { s.built = 1; buildCool = 4.0; state.justBuilt++; burst(s.x, s.z); } } } else if (s.anim < 1) s.anim = Math.min(1, s.anim + dt / 1.1);
       built += s.built;
       if (s.built) { const ca = Math.cos(s.a), sa = Math.sin(s.a), dd = L * Math.max(d[q], 0.012) * 2; const vx = (fR[q - 1] - fL[q] + fR[q] - fL[q + 1]) / dd, vz = (fB[q - N] - fT[q] + fB[q] - fT[q + N]) / dd; const flow = vx * ca + vz * sa; s.w += ((0.9 + flow * 30) * (d[q] > 0.004 ? 1 : 0.1) - s.w) * Math.min(dt * 2, 1); s.ang -= s.w * dt; changed = true; }
     }

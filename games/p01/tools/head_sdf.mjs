@@ -10,7 +10,7 @@ export const P = {
   A0: 0.78,
   eye: { x: 0.345, y: -0.10, z: 0.612, R: 0.295, yawOut: 9 * DEG, tilt: 5 * DEG, thW: 0.78, ph0: -0.10, Hu: 0.445, Hl: 0.335, lid: 0.020, gap: 0.004 },
   irisR: 0.134,
-  nose: { tip: [0, -0.505, 1.112], rTip: 0.064 },
+  nose: { tip: [0, -0.500, 1.108], rTip: 0.058 },
   mouth: { y: -0.79, z: 0.915, halfW: 0.19 },
   ear: { O: [0.735, -0.165, -0.14], yaw: 30 * DEG, back: 14 * DEG, scale: 0.92 },
   neckPivotA: [0, -1.60, -0.40], neckPivotB: [0, -1.18, -0.31], headPivot: [0, -0.76, -0.22],
@@ -158,7 +158,7 @@ function sdEar(x, y, z) {
 // ---------------------------------------------------------------- nose
 function sdNoseBridge(x, y, z) {
   const T = P.nose.tip;
-  return sdRoundCone(Math.abs(x), y, z, 0, -0.12, 0.775, 0, -0.415, T[2] - 0.135, 0.115, 0.060);
+  return sdRoundCone(Math.abs(x), y, z, 0, -0.12, 0.775, 0, -0.415, T[2] - 0.135, 0.098, 0.050);
 }
 function sdNose(x, y, z) {
   const ax = Math.abs(x);
@@ -166,7 +166,7 @@ function sdNose(x, y, z) {
   // tip (slightly upturned)
   let d = sdSphere(ax, y, z, 0, T[1], T[2] - P.nose.rTip, P.nose.rTip);
   // alae (wings)
-  d = smin(d, sdEllipsoid(ax - 0.070, y + 0.553, z - 0.985, 0.046, 0.042, 0.062), 0.05);
+  d = smin(d, sdEllipsoid(ax - 0.060, y + 0.550, z - 0.985, 0.036, 0.034, 0.054), 0.05);
   // columella
   d = smin(d, sdRoundCone(ax, y, z, 0, -0.558, T[2] - 0.05, 0, -0.60, 0.955, 0.030, 0.034), 0.03);
   return d;
@@ -235,7 +235,7 @@ export function skinSDF(x, y, z) {
   const e = P.eye;
   let d = sdBase(ax, y, z);
   // cheeks ("apple")
-  d = smin(d, sdEllipsoid(ax - 0.36, y + 0.40, z - 0.69, 0.20, 0.19, 0.20), 0.16);
+  d = smin(d, sdEllipsoid(ax - 0.37, y + 0.41, z - 0.70, 0.215, 0.20, 0.215), 0.16);
   // chin
   d = smin(d, sdEllipsoid(ax, y + 1.0, z - 0.72, 0.17, 0.13, 0.16), 0.12);
   // brow ridge (soft)
@@ -256,7 +256,7 @@ export function skinSDF(x, y, z) {
   // nose
   if (ax < 0.4 && y > -0.9 && y < 0.25 && z > 0.5) { d = smin(d, sdNoseBridge(x, y, z), 0.13); d = smin(d, sdNose(x, y, z), 0.06); }
   // nostrils
-  d = smax(d, -sdEllipsoid(ax - 0.040, y + 0.597, z - 1.005, 0.021, 0.019, 0.042), 0.018);
+  d = smax(d, -sdEllipsoid(ax - 0.034, y + 0.590, z - 1.005, 0.018, 0.016, 0.040), 0.018);
   // philtrum
   d = smax(d, -sdCapsule(ax, y, z, 0, -0.625, 0.985, 0, -0.715, 0.972, 0.018), 0.03);
   // lips

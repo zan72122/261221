@@ -5,7 +5,7 @@ import * as THREE from '../lib/three.min.js';
 
 export const GEM = {
   profile: [[0.30, 0], [0.17, 0.066], [0.05, 0.118], [-0.05, 0.146], [-0.12, 0.128], [-0.17, 0.078], [-0.19, 0]],
-  M: 8, KS: 0.128, KY: -0.10, chain: 0.13, len: 0.30,
+  M: 8, KS: 0.128, KY: -0.10, chain: 0.13, len: 0.30, S: 1.3,
 };
 const NPL = (GEM.profile.length - 1) * GEM.M;
 
@@ -79,8 +79,8 @@ vec3 envOut(vec3 dl){
   vec4 sc = uSkyM * vec4(dw, 0.0);
   if (sc.w > 0.0) { vec2 uv = sc.xy / sc.w * uSkyZoom; float m = max(abs(uv.x), abs(uv.y)); if (m < 1.0) { vec4 s = texture2D(tSky, uv * 0.5 + 0.5); c = mix(c, s.rgb, s.a * smoothstep(1.0, 0.86, m) * uSkyMix); } }
   // the lamps: tight highlights that flash as facets swing through them
-  c += uKeyCol * (pow(max(dot(dw, uKeyDir), 0.0), 900.0) * 90.0 + pow(max(dot(dw, uKeyDir), 0.0), 40.0) * 0.6);
-  c += uRimCol * (pow(max(dot(dw, uRimDir), 0.0), 500.0) * 40.0);
+  c += uKeyCol * (pow(max(dot(dw, uKeyDir), 0.0), 700.0) * 110.0 + pow(max(dot(dw, uKeyDir), 0.0), 30.0) * 1.1);
+  c += uRimCol * (pow(max(dot(dw, uRimDir), 0.0), 400.0) * 60.0 + pow(max(dot(dw, uRimDir), 0.0), 16.0) * 0.9);
   // more and more tiny coloured glints as the kingdom grows
   vec3 g = dw * 7.0; vec3 gi = floor(g); float h = gHash(gi);
   float st = step(1.0 - 0.07 - 0.30 * uRich, h) * smoothstep(0.30, 0.0, length(fract(g) - 0.5));
@@ -116,7 +116,7 @@ vec3 traceInside(vec3 p, vec3 d, bool first){
   }
   return col + thr * envOut(d) * 0.3;
 }
-vec3 gemTint(float y){ return mix(vec3(0.78, 0.95, 1.0), vec3(1.0, 0.86, 0.96), smoothstep(-0.12, 0.28, y)); }
+vec3 gemTint(float y){ return mix(vec3(0.72, 0.95, 1.0), vec3(1.0, 0.84, 0.97), smoothstep(-0.12, 0.28, y)) * 1.15; }
 `;
 
 export function makeGemMaterial(GU, inside) {
@@ -190,7 +190,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 export function createEarring({ scene, anchor, headSpace, gemObject, gold, gravity = 34 }) {
   const p0 = new THREE.Vector3(), p1 = new THREE.Vector3(), p2 = new THREE.Vector3(), q1 = new THREE.Vector3(), q2 = new THREE.Vector3();
   const st = { alpha: 0, alphaV: 0, init: false, vel: new THREE.Vector3(), acc: new THREE.Vector3(), gx: 0, gz: 0, speed: 0, p0, p1, p2 };
-  const gem = new THREE.Group(); gem.add(gemObject); scene.add(gem);
+  const gem = new THREE.Group(); gem.add(gemObject); gem.scale.setScalar(GEM.S); scene.add(gem);
+  const LEN = GEM.len * GEM.S;
   // cap + bail on the gem's tip
   const cap = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.085, 8, 1, true), gold); cap.position.y = 0.262; gem.add(cap);
   const capRing = new THREE.Mesh(new THREE.TorusGeometry(0.047, 0.008, 6, 16), gold); capRing.rotation.x = Math.PI / 2; capRing.position.y = 0.222; gem.add(capRing);
@@ -213,15 +214,15 @@ export function createEarring({ scene, anchor, headSpace, gemObject, gold, gravi
     fwd.set(0, 0, 1).transformDirection(headSpace.matrixWorld);
     headC.set(0, -0.22, 0.02).applyMatrix4(headSpace.matrixWorld);
     neckB.set(0, -0.95, -0.20).applyMatrix4(headSpace.matrixWorld); neckA.set(0, -1.95, -0.42);
-    if (!st.init) { p1.copy(p0).y -= GEM.chain; p2.copy(p1).y -= GEM.len; q1.copy(p1); q2.copy(p2); st.alpha = Math.atan2(fwd.x, fwd.z); st.init = true; }
+    if (!st.init) { p1.copy(p0).y -= GEM.chain; p2.copy(p1).y -= LEN; q1.copy(p1); q2.copy(p2); st.alpha = Math.atan2(fwd.x, fwd.z); st.init = true; }
     const sub = 3, h = dt / sub, damp = Math.max(0, 1 - 0.55 * h);
     const before = _x.copy(p2);
     for (let s = 0; s < sub; s++) {
       for (const [p, q] of [[p1, q1], [p2, q2]]) { _v.subVectors(p, q).multiplyScalar(damp); q.copy(p); p.add(_v); p.y -= gravity * h * h; }
       for (let it = 0; it < 5; it++) {
         _d.subVectors(p1, p0); let l = _d.length() || 1e-5; p1.copy(p0).addScaledVector(_d, GEM.chain / l);
-        _d.subVectors(p2, p1); l = _d.length() || 1e-5; const df = (l - GEM.len) / l; p1.addScaledVector(_d, df * 0.2); p2.addScaledVector(_d, -df * 0.8);
-        pushSphere(p2, headC, 0.80 + 0.13); pushCapsule(p2, neckA, neckB, 0.42 + 0.13);
+        _d.subVectors(p2, p1); l = _d.length() || 1e-5; const df = (l - LEN) / l; p1.addScaledVector(_d, df * 0.2); p2.addScaledVector(_d, -df * 0.8);
+        pushSphere(p2, headC, 0.80 + 0.16); pushCapsule(p2, neckA, neckB, 0.42 + 0.16);
         mid.lerpVectors(p1, p2, 0.5); mid0.copy(mid); pushSphere(mid, headC, 0.80 + 0.07); pushCapsule(mid, neckA, neckB, 0.42 + 0.07); mid.sub(mid0); p2.add(mid); p1.addScaledVector(mid, 0.5);
       }
       _d.subVectors(p1, p0); const l = _d.length() || 1e-5; p1.copy(p0).addScaledVector(_d, GEM.chain / l);
@@ -257,10 +258,11 @@ export function makeCharms(gemGroup, gold) {
   const charms = [];
   for (let k = 0; k < 6; k++) {
     const g = new THREE.Group(); const an = k * Math.PI / 3 + 0.3;
-    g.position.set(Math.cos(an) * 0.058, 0.212, Math.sin(an) * 0.058);
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.0025, 0.0025, 0.05, 5), gold); stem.position.y = -0.025; g.add(stem);
-    const drop = new THREE.Mesh(new THREE.OctahedronGeometry(0.02, 0), new THREE.MeshPhysicalMaterial({ color: cols[k], roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.5, emissive: new THREE.Color(cols[k]).multiplyScalar(0.55), flatShading: true }));
-    drop.scale.set(0.8, 1.5, 0.8); drop.position.y = -0.075; g.add(drop);
+    g.position.set(Math.cos(an) * 0.062, 0.214, Math.sin(an) * 0.062); g.rotation.order = 'YXZ';
+    const arm = new THREE.Group(); arm.rotation.z = 0.62; arm.rotation.order = 'YXZ'; const yaw = new THREE.Group(); yaw.rotation.y = -an; yaw.add(arm); g.add(yaw);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.06, 5), gold); stem.position.y = -0.03; arm.add(stem);
+    const drop = new THREE.Mesh(new THREE.OctahedronGeometry(0.02, 0), new THREE.MeshPhysicalMaterial({ color: cols[k], roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.5, emissive: new THREE.Color(cols[k]).multiplyScalar(0.9), flatShading: true }));
+    drop.scale.set(1.3, 2.3, 1.3); drop.position.y = -0.098; arm.add(drop);
     g.scale.setScalar(0.0001); g.userData = { s: 0, ph: k * 1.7, an }; gemGroup.add(g); charms.push(g);
   }
   return {
@@ -268,7 +270,7 @@ export function makeCharms(gemGroup, gold) {
       charms.forEach((g, k) => {
         const tg = progress * 6.2 > k + 0.6 ? 1 : 0; const u = g.userData; u.s += (tg - u.s) * Math.min(dt * 3, 1);
         g.scale.setScalar(Math.max(u.s * (1 + 0.25 * Math.sin(Math.min(u.s, 1) * Math.PI)), 0.0001));
-        g.rotation.set(Math.sin(t * 2.3 + u.ph) * 0.25 * (0.3 + swing), 0, Math.cos(t * 1.9 + u.ph) * 0.25 * (0.3 + swing));
+        g.rotation.set(Math.sin(t * 2.3 + u.ph) * 0.22 * (0.3 + swing), 0, Math.cos(t * 1.9 + u.ph) * 0.22 * (0.3 + swing));
       });
     },
   };
